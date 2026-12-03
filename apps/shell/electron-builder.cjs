@@ -1,0 +1,796 @@
+const { Buffer } = require('node:buffer')
+const { execFileSync } = require('node:child_process')
+const { closeSync, existsSync, openSync, readFileSync, readSync, rmSync, statSync } = require('node:fs')
+const { join } = require('node:path')
+
+function normalizeHttpsBaseUrl(name, value) {
+  if (!value || !value.trim()) return null
+  try {
+    const url = new URL(value.trim())
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+      throw new Error('invalid')
+    }
+    return `${url.origin}${url.pathname.replace(/\/+$/, '')}`
+  } catch {
+    throw new Error(`${name} must be an HTTPS base URL without credentials, query, or fragment`)
+  }
+}
+
+const fontCdnUrl = normalizeHttpsBaseUrl(
+  'NEUPROSE_FONT_CDN_URL',
+  process.env.NEUPROSE_FONT_CDN_URL,
+)
+
+const includeMacX64 = process.env.NEUPROSE_MAC_X64 === '1'
+
+const winArm64 = process.env.NEUPROSE_WIN_ARM64 === '1'
+
+if (winArm64 && !process.env.ELECTRON_BUILDER_7Z_FILTER) {
+  process.env.ELECTRON_BUILDER_7Z_FILTER = 'BCJ'
+}
+const winArch = winArm64 ? 'arm64' : 'x64'
+const winSidecarTarget = winArm64 ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-gnu'
+
+const winSidecarCandidates = [
+  `../sheets/native/xlsx-engine/target/${winSidecarTarget}/release/xlsx-sidecar.exe`,
+  ...(process.platform === 'win32' && (process.arch === 'arm64') === winArm64
+    ? ['../sheets/native/xlsx-engine/target/release/xlsx-sidecar.exe']
+    : []),
+]
+const WIN_SIDECAR =
+  winSidecarCandidates.find((rel) => existsSync(join(__dirname, rel))) ?? winSidecarCandidates[0]
+
+const linuxArm64 = process.env.NEUPROSE_LINUX_ARM64 === '1'
+const linuxSidecarTarget = linuxArm64 ? 'aarch64-unknown-linux-gnu' : 'x86_64-unknown-linux-gnu'
+
+const linuxSidecarCandidates = [
+  `../sheets/native/xlsx-engine/target/${linuxSidecarTarget}/release/xlsx-sidecar`,
+  ...(process.platform === 'linux' && (process.arch === 'arm64') === linuxArm64
+    ? ['../sheets/native/xlsx-engine/target/release/xlsx-sidecar']
+    : []),
+]
+const LINUX_SIDECAR =
+  linuxSidecarCandidates.find((rel) => existsSync(join(__dirname, rel))) ??
+  linuxSidecarCandidates[0]
+
+function assertExtraResourceSources() {
+  for (const rel of [
+    '../../node_modules/electron/dist/LICENSES.chromium.html',
+    '../../node_modules/@embedpdf/pdfium/dist/pdfium.wasm',
+    '../pdf/node_modules/harfbuzzjs/hb-subset.wasm',
+    '../../node_modules/@rhwp/core/rhwp_bg.wasm',
+  ]) {
+    if (!existsSync(join(__dirname, rel))) {
+      throw new Error(
+        `electron-builder extraResources source missing: ${rel} (npm hoisting changed?)`,
+      )
+    }
+  }
+}
+
+function assertLinuxSidecarArch(sidecarPath, wantArm64) {
+  const fd = openSync(sidecarPath, 'r')
+  try {
+    const header = Buffer.alloc(20)
+    if (
+      readSync(fd, header, 0, 20, 0) < 20 ||
+      header.subarray(0, 4).toString('latin1') !== '\x7fELF'
+    ) {
+      throw new Error(`not an ELF binary: ${sidecarPath}`)
+    }
+    const machine = header.readUInt16LE(18)
+    const got = machine === 0xb7 ? 'aarch64' : machine === 0x3e ? 'x86_64' : `e_machine=${machine}`
+    const want = wantArm64 ? 'aarch64' : 'x86_64'
+    if (got !== want) {
+      throw new Error(
+        `linux sidecar is ${got} but this package ships ${want}: ${sidecarPath} — ` +
+          (wantArm64
+            ? 'cross-build it (cargo zigbuild --target aarch64-unknown-linux-gnu) or build natively on an arm64 host'
+            : 'rebuild it for x64'),
+      )
+    }
+  } finally {
+    closeSync(fd)
+  }
+}
+
+const VISION_OCR_HELPER = '../../packages/pdf2docx/ocr-helper/vision-ocr'
+
+function compileVisionOcr({ universalOnly } = { universalOnly: false }) {
+  const src = join(__dirname, `${VISION_OCR_HELPER}.swift`)
+  const out = join(__dirname, VISION_OCR_HELPER)
+  try {
+    try {
+      const slices = ['arm64', 'x86_64'].map((arch) => {
+        const slice = `${out}.${arch}`
+        execFileSync('swiftc', ['-O', src, '-target', `${arch}-apple-macos12`, '-o', slice], {
+          stdio: 'inherit',
+        })
+        return slice
+      })
+      execFileSync('lipo', ['-create', ...slices, '-output', out], { stdio: 'inherit' })
+      for (const slice of slices) rmSync(slice, { force: true })
+    } catch (err) {
+      if (universalOnly) throw err
+
+      execFileSync('swiftc', ['-O', src, '-o', out], { stdio: 'inherit' })
+    }
+  } catch (err) {
+    throw new Error(`vision-ocr helper compile failed: ${err}`, { cause: err })
+  }
+}
+
+const WIN_OCR_HELPER = '../../packages/pdf2docx/ocr-helper/win-ocr.exe'
+const WIN_LATEX_SANDBOX = '../latex/native/win-sandbox/out/NeuProseLatexSandbox.exe'
+
+function ensurePlatformHelpers() {
+  if (process.platform === 'darwin' && !existsSync(join(__dirname, VISION_OCR_HELPER))) {
+    compileVisionOcr()
+  }
+  if (process.platform === 'win32' && !existsSync(join(__dirname, WIN_OCR_HELPER))) {
+    try {
+      execFileSync(
+        process.execPath,
+        [join(__dirname, '../../packages/pdf2docx/ocr-helper/build-win.mjs')],
+        { stdio: 'inherit' },
+      )
+    } catch (err) {
+      throw new Error(`win-ocr helper compile failed: ${err}`, { cause: err })
+    }
+  }
+}
+
+function ensureWindowsLatexSandbox() {
+  if (winArm64) return
+  const helper = join(__dirname, WIN_LATEX_SANDBOX)
+  const sourceRoot = join(__dirname, '../latex/native/win-sandbox')
+  const buildScript = join(sourceRoot, 'build.ps1')
+  const stale =
+    !existsSync(helper) ||
+    [buildScript, join(sourceRoot, 'Program.cs')].some(
+      (source) => statSync(source).mtimeMs > statSync(helper).mtimeMs,
+    )
+  if (process.platform === 'win32' && stale) {
+    execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        buildScript,
+      ],
+      { stdio: 'inherit' },
+    )
+  }
+  if (!existsSync(helper) || (process.platform !== 'win32' && stale)) {
+    throw new Error('The Windows x64 LaTeX sandbox helper must be built before packaging.')
+  }
+}
+
+function assertUniversalVisionOcr() {
+  const helper = join(__dirname, VISION_OCR_HELPER)
+  const wanted = ['x86_64', 'arm64']
+  const archsOf = () =>
+    existsSync(helper)
+      ? execFileSync('lipo', ['-archs', helper], { encoding: 'utf8' }).trim().split(/\s+/)
+      : []
+  if (!wanted.every((w) => archsOf().includes(w))) {
+    rmSync(helper, { force: true })
+    compileVisionOcr({ universalOnly: true })
+  }
+  const archs = archsOf()
+  for (const want of wanted) {
+    if (!archs.includes(want)) {
+      throw new Error(
+        `vision-ocr helper is [${archs.join(', ')}] but both mac arch packages ship it`,
+      )
+    }
+  }
+}
+
+function assertUniversalSidecar() {
+  const sidecar = join(__dirname, '../sheets/native/xlsx-engine/target/release/xlsx-sidecar')
+  if (!existsSync(sidecar)) {
+    throw new Error(
+      `mac extraResources source missing: ${sidecar} (run "npm run native:build:universal -w @neuprose/sheets" first)`,
+    )
+  }
+  const archs = execFileSync('lipo', ['-archs', sidecar], { encoding: 'utf8' }).trim().split(/\s+/)
+  for (const want of ['x86_64', 'arm64']) {
+    if (!archs.includes(want)) {
+      throw new Error(
+        `xlsx-sidecar is [${archs.join(', ')}] but both mac arch packages ship it — ` +
+          'run "npm run native:build:universal -w @neuprose/sheets" before packaging mac',
+      )
+    }
+  }
+}
+
+function assertModuleTreesPresent() {
+  for (const rel of [
+    '../docs/out',
+    '../sheets/out',
+    '../slides/out',
+    '../pdf/out',
+    '../markdown/out',
+    '../latex/out',
+    '../../packages/cli/dist/neuprose.cjs',
+    '../../packages/cli/dist/node_modules/jsdom',
+  ]) {
+    if (!existsSync(join(__dirname, rel))) {
+      throw new Error(
+        `electron-builder extraResources source missing: ${rel} (run npm run build:all first)`,
+      )
+    }
+  }
+}
+
+const CLI_BUNDLE_REL = '../../packages/cli/dist/neuprose.cjs'
+const CLI_BUILD_REL = '../../packages/cli/build.mjs'
+const CLI_VERSION_ENV = 'NEUPROSE_APP_VERSION'
+const CLI_VERSION_BANNER = /^const __cliAppVersion = ("(?:[^"\\]|\\.)*");$/m
+
+function packagedAppVersion() {
+  const injected = config.extraMetadata && config.extraMetadata.version
+  if (typeof injected === 'string' && injected.trim()) return injected.trim()
+  return require('./package.json').version
+}
+
+function bundledCliVersion(bundlePath) {
+  const baked = CLI_VERSION_BANNER.exec(readFileSync(bundlePath, 'utf-8'))
+  if (!baked) return null
+  try {
+    return JSON.parse(baked[1])
+  } catch {
+    return null
+  }
+}
+
+function ensureCliBundleCarriesAppVersion() {
+  const bundlePath = join(__dirname, CLI_BUNDLE_REL)
+  const appVersion = packagedAppVersion()
+  if (bundledCliVersion(bundlePath) === appVersion) return
+  execFileSync(process.execPath, [join(__dirname, CLI_BUILD_REL)], {
+    stdio: 'inherit',
+    env: { ...process.env, [CLI_VERSION_ENV]: appVersion },
+  })
+  const baked = bundledCliVersion(bundlePath)
+  if (baked !== appVersion) {
+    throw new Error(
+      `packaged neuprose CLI reports ${baked ?? 'no version'} but the app ships ${appVersion} ` +
+        `(rebuild it with ${CLI_VERSION_ENV}=${appVersion})`,
+    )
+  }
+}
+
+const NOTICE_PATH = join(__dirname, 'build/THIRD-PARTY-NOTICES.txt')
+const PDFIUM_NOTICE_TERMS = ['@embedpdf/pdfium', 'Copyright 2014 PDFium Authors', 'Apache License']
+
+function hasValidThirdPartyNotice() {
+  if (!existsSync(NOTICE_PATH)) return false
+  try {
+    const text = readFileSync(NOTICE_PATH, 'utf8')
+    return PDFIUM_NOTICE_TERMS.every((term) => text.includes(term))
+  } catch {
+    return false
+  }
+}
+
+function ensureThirdPartyNotices() {
+  if (!hasValidThirdPartyNotice()) {
+    execFileSync(process.execPath, [join(__dirname, '../../tools/gen-third-party-notices.mjs')], {
+      stdio: 'inherit',
+    })
+  }
+  if (!hasValidThirdPartyNotice()) {
+    throw new Error('third-party notice missing PDFium redistribution terms')
+  }
+}
+
+/** @type {import('electron-builder').Configuration} */
+
+const WIN_OPEN_WITH_ONLY_EXTS = new Set(['txt', 'json', 'doc', 'dot'])
+const FILE_ASSOCIATIONS = [
+  {
+    ext: 'docx',
+    name: 'Word Document',
+    description: 'Word Document',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  },
+  {
+
+    ext: 'doc',
+    name: 'Word 97-2003 Document',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/msword',
+  },
+  {
+
+    ext: 'dot',
+    name: 'Word 97-2003 Template',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/msword',
+  },
+  {
+    ext: 'xlsx',
+    name: 'Excel Workbook',
+    description: 'Excel Workbook',
+    role: 'Editor',
+    icon: 'xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  },
+  {
+    ext: 'xlsm',
+    name: 'Excel Macro-Enabled Workbook',
+    role: 'Editor',
+    icon: 'xlsx',
+    mimeType: 'application/vnd.ms-excel.sheet.macroEnabled.12',
+  },
+  {
+    ext: 'pptx',
+    name: 'PowerPoint Presentation',
+    description: 'PowerPoint Presentation',
+    role: 'Editor',
+    icon: 'pptx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  },
+  {
+    ext: 'xls',
+    name: 'Excel 97-2003 Workbook',
+    role: 'Editor',
+    icon: 'xlsx',
+    mimeType: 'application/vnd.ms-excel',
+  },
+  {
+    ext: 'csv',
+    name: 'CSV Document',
+    role: 'Editor',
+    icon: 'xlsx',
+    mimeType: 'text/csv',
+  },
+  {
+
+    ext: 'tsv',
+    name: 'TSV Document',
+    role: 'Editor',
+    icon: 'xlsx',
+    mimeType: 'text/tab-separated-values',
+  },
+  {
+
+    ext: 'ods',
+    name: 'OpenDocument Spreadsheet',
+    role: 'Editor',
+    icon: 'xlsx',
+    mimeType: 'application/vnd.oasis.opendocument.spreadsheet',
+  },
+  {
+    ext: 'ots',
+    name: 'OpenDocument Spreadsheet Template',
+    role: 'Editor',
+    icon: 'xlsx',
+    mimeType: 'application/vnd.oasis.opendocument.spreadsheet-template',
+  },
+  {
+
+    ext: 'odt',
+    name: 'OpenDocument Text',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/vnd.oasis.opendocument.text',
+  },
+  {
+    ext: 'ott',
+    name: 'OpenDocument Text Template',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/vnd.oasis.opendocument.text-template',
+  },
+  {
+
+    ext: 'hwpx',
+    name: 'Hancom HWPX Document',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/hwp+zip',
+  },
+  {
+
+    ext: 'hwp',
+    name: 'Hancom HWP Document',
+    role: 'Editor',
+    icon: 'docx',
+    mimeType: 'application/x-hwp',
+  },
+  {
+
+    ext: 'odp',
+    name: 'OpenDocument Presentation',
+    role: 'Editor',
+    icon: 'pptx',
+    mimeType: 'application/vnd.oasis.opendocument.presentation',
+  },
+  {
+    ext: 'otp',
+    name: 'OpenDocument Presentation Template',
+    role: 'Editor',
+    icon: 'pptx',
+    mimeType: 'application/vnd.oasis.opendocument.presentation-template',
+  },
+  {
+    ext: 'pdf',
+    name: 'PDF Document',
+    role: 'Editor',
+    icon: 'pdf',
+    mimeType: 'application/pdf',
+  },
+  {
+    ext: 'tex',
+    name: 'LaTeX Document',
+    role: 'Editor',
+    icon: 'md',
+    mimeType: 'application/x-tex',
+  },
+  {
+    ext: 'md',
+    name: 'Markdown Document',
+    role: 'Editor',
+    icon: 'md',
+    mimeType: 'text/markdown',
+  },
+  {
+    ext: 'markdown',
+    name: 'Markdown Document',
+    role: 'Editor',
+    icon: 'md',
+    mimeType: 'text/markdown',
+  },
+  {
+    ext: 'txt',
+    name: 'Text Document',
+    description: 'Text Document',
+    role: 'Editor',
+    icon: 'txt',
+    mimeType: 'text/plain',
+  },
+  {
+    ext: 'json',
+    name: 'JSON Document',
+    description: 'JSON Document',
+    role: 'Editor',
+    icon: 'json',
+    mimeType: 'application/json',
+  },
+]
+
+const config = {
+  appId: 'com.neuprose.app',
+  productName: 'Neuprose',
+
+  electronVersion: require('electron/package.json').version,
+  directories: {
+    output: process.env.BUILD_DIR || 'release',
+  },
+  files: ['out/**', '!**/garbage/**'],
+  extraResources: [
+
+    {
+      from: '../../tools/runtime',
+      to: 'agent-runtime',
+      filter: [
+        'node.exe',
+        'node',
+        'host.mjs',
+        'carrier.mjs',
+        'provider-compat.mjs',
+        'deepseek-account.mjs',
+        'product-profile.json',
+        'owned-process-driver.ps1',
+        'manifest.json',
+        'package.json',
+        'package-lock.json',
+        'NOTICE',
+        'LICENSE*',
+        'skills/**/*',
+        'release-lock/**/*',
+        '!**/.cache/**',
+        '!**/garbage/**',
+      ],
+    },
+
+    {
+      from: '../../tools/runtime/node_modules',
+      to: 'agent-runtime/node_modules',
+      filter: ['**/*', '!**/.cache/**', '!**/garbage/**'],
+    },
+    {
+      from: 'build/THIRD-PARTY-NOTICES.txt',
+      to: 'THIRD-PARTY-NOTICES.txt',
+    },
+    {
+      from: '../../node_modules/electron/dist/LICENSES.chromium.html',
+      to: 'LICENSES.chromium.html',
+    },
+    {
+      from: '../docs/out',
+      to: 'modules/docs',
+    },
+    {
+      from: '../sheets/out',
+      to: 'modules/sheets',
+    },
+    {
+      from: '../slides/out',
+      to: 'modules/slides',
+    },
+    {
+      from: '../pdf/out',
+      to: 'modules/pdf',
+    },
+    {
+      from: '../markdown/out',
+      to: 'modules/markdown',
+    },
+    {
+      from: '../latex/out',
+      to: 'modules/latex',
+    },
+
+    {
+      from: '../../node_modules/@embedpdf/pdfium/dist/pdfium.wasm',
+      to: 'wasm/pdfium.wasm',
+    },
+    {
+      from: '../pdf/node_modules/harfbuzzjs/hb-subset.wasm',
+      to: 'wasm/hb-subset.wasm',
+    },
+
+    {
+      from: '../../node_modules/@rhwp/core/rhwp_bg.wasm',
+      to: 'wasm/rhwp_bg.wasm',
+    },
+
+    {
+      from: '../../packages/pdf2docx/ocr-helper/vision-ocr',
+      to: 'ocr/vision-ocr',
+    },
+    {
+      from: '../../packages/pdf2docx/ocr-helper/win-ocr.exe',
+      to: 'ocr/win-ocr.exe',
+    },
+
+    {
+      from: '../../packages/cli/dist/neuprose.cjs',
+      to: 'cli/neuprose.cjs',
+    },
+    {
+      from: '../../packages/cli/bin/neuprose',
+      to: 'cli/neuprose',
+    },
+    {
+      from: '../../packages/cli/bin/neuprose.cmd',
+      to: 'cli/neuprose.cmd',
+    },
+
+    {
+      from: '../../packages/cli/package.json',
+      to: 'cli/package.json',
+    },
+    {
+      from: '../../skills/neuprose/SKILL.md',
+      to: 'cli/skills/neuprose/SKILL.md',
+    },
+
+    {
+      from: '../../packages/cli/dist/node_modules',
+      to: 'cli/node_modules',
+    },
+  ],
+
+  npmRebuild: false,
+  mac: {
+    fileAssociations: FILE_ASSOCIATIONS,
+
+    target: [
+      { target: 'dmg', arch: includeMacX64 ? ['arm64', 'x64'] : ['arm64'] },
+      { target: 'zip', arch: includeMacX64 ? ['arm64', 'x64'] : ['arm64'] },
+    ],
+    category: 'public.app-category.productivity',
+    hardenedRuntime: true,
+    gatekeeperAssess: false,
+    entitlements: 'build/entitlements.mac.plist',
+    entitlementsInherit: 'build/entitlements.mac.plist',
+
+    extendInfo: {
+      NSMicrophoneUsageDescription:
+        'Neuprose records your narration when you record a slide show.',
+    },
+    notarize: true,
+    extraResources: [
+      {
+        from: '../sheets/native/xlsx-engine/target/release/xlsx-sidecar',
+        to: 'native/xlsx-sidecar',
+      },
+    ],
+  },
+  win: {
+    target: [
+      {
+        target: 'nsis',
+        arch: [winArch],
+      },
+    ],
+    fileAssociations: FILE_ASSOCIATIONS.filter((a) => !WIN_OPEN_WITH_ONLY_EXTS.has(a.ext)).map(
+      (a) => ({ ...a, name: `Neuprose.${a.ext}`, description: a.description || a.name }),
+    ),
+    extraResources: [
+
+      {
+        from: '../../tools/image2ppt-runtime',
+        to: 'image2ppt-runtime',
+        filter: ['**/*', '!**/.build/**', '!**/__pycache__/**', '!**/*.pyc'],
+      },
+      {
+        from: WIN_SIDECAR,
+        to: 'native/xlsx-sidecar.exe',
+      },
+      ...(winArm64
+        ? []
+        : [{ from: WIN_LATEX_SANDBOX, to: 'latex/win-sandbox/NeuProseLatexSandbox.exe' }]),
+      {
+        from: 'build/shell-new',
+        to: 'shell-new',
+        filter: ['*.docx', '*.xlsx', '*.pptx'],
+      },
+    ],
+  },
+
+  linux: {
+    fileAssociations: FILE_ASSOCIATIONS,
+
+    target: [
+      { target: 'AppImage', arch: [linuxArm64 ? 'arm64' : 'x64'] },
+      { target: 'deb', arch: [linuxArm64 ? 'arm64' : 'x64'] },
+      { target: 'rpm', arch: [linuxArm64 ? 'arm64' : 'x64'] },
+    ],
+
+    maintainer: 'Neuprose Contributors',
+    vendor: 'Neuprose',
+    category: 'Office',
+
+    icon: 'build/icons',
+
+    executableName: 'neuprose',
+
+    syncDesktopName: true,
+    extraResources: [
+      {
+        from: LINUX_SIDECAR,
+        to: 'native/xlsx-sidecar',
+      },
+
+      {
+        from: 'build/shell-new',
+        to: 'shell-new',
+        filter: ['*.docx', '*.xlsx', '*.pptx'],
+      },
+    ],
+  },
+
+  deb: {
+    artifactName: 'neuprose_${version}_${arch}.deb',
+    packageName: 'neuprose',
+
+    afterInstall: 'build/linux-after-install.sh',
+    afterRemove: 'build/linux-after-remove.sh',
+  },
+
+  rpm: {
+    artifactName: 'neuprose-${version}.${arch}.rpm',
+    packageName: 'neuprose',
+    publish: null,
+    afterInstall: 'build/linux-after-install.sh',
+    afterRemove: 'build/linux-after-remove.sh',
+
+    fpm: ['--rpm-rpmbuild-define=_build_id_links none'],
+  },
+  nsis: {
+    oneClick: false,
+    allowToChangeInstallationDirectory: true,
+  },
+  beforePack: async (context) => {
+    ensurePlatformHelpers()
+    if (context.electronPlatformName === 'win32') ensureWindowsLatexSandbox()
+    assertExtraResourceSources()
+    ensureThirdPartyNotices()
+    assertModuleTreesPresent()
+    ensureCliBundleCarriesAppVersion()
+    const targetArch =
+      typeof context.arch === 'number'
+        ? ['ia32', 'x64', 'armv7l', 'arm64', 'universal'][context.arch]
+        : context.arch || (context.electronPlatformName === 'win32' ? winArch : process.arch)
+    require('../../tools/check-agent-runtime.cjs').verifyAgentRuntimeResources({
+      root: join(__dirname, '../../tools/runtime'),
+      platform: context.electronPlatformName,
+      arch: targetArch,
+      sourceRoot: join(__dirname, '../..'),
+    })
+    if (!existsSync(join(__dirname, '../../skills/neuprose-ppt/SKILL.md'))) {
+      throw new Error('Agent runtime package: builtin neuprose-ppt Skill is missing')
+    }
+    if (!existsSync(join(__dirname, '../../skills/neuprose/SKILL.md'))) {
+      throw new Error('Agent runtime package: builtin neuprose Skill is missing')
+    }
+    if (context.electronPlatformName === 'darwin' && includeMacX64) {
+      assertUniversalSidecar()
+      assertUniversalVisionOcr()
+    }
+    if (context.electronPlatformName === 'win32' && !existsSync(join(__dirname, WIN_SIDECAR))) {
+      throw new Error(
+        `win extraResources source missing: ${winSidecarCandidates.join(' or ')} ` +
+          `(run "npm run native:build -w @neuprose/sheets", or cargo build --target ${winSidecarTarget})`,
+      )
+    }
+    if (context.electronPlatformName === 'linux') {
+      const sidecar = join(__dirname, LINUX_SIDECAR)
+      if (!existsSync(sidecar)) {
+
+        const hint = linuxArm64
+          ? 'cross-build with "cargo zigbuild --release --target aarch64-unknown-linux-gnu", ' +
+            'or build natively on an arm64 Linux host'
+          : 'run "npm run native:build -w @neuprose/sheets" on an x64 Linux host, ' +
+            'or cross-build with "cargo zigbuild --release --target x86_64-unknown-linux-gnu"'
+        throw new Error(
+          `linux extraResources source missing: ${linuxSidecarCandidates.join(' or ')} (${hint})`,
+        )
+      }
+      assertLinuxSidecarArch(sidecar, linuxArm64)
+    }
+  },
+  afterPack: async (context) => {
+    const targetArch =
+      typeof context.arch === 'number'
+        ? ['ia32', 'x64', 'armv7l', 'arm64', 'universal'][context.arch]
+        : context.arch || (context.electronPlatformName === 'win32' ? winArch : process.arch)
+    require('../../tools/check-agent-runtime.cjs').verifyAgentRuntimeResources({
+      root: join(context.packager.getResourcesDir(context.appOutDir), 'agent-runtime'),
+      platform: context.electronPlatformName,
+      arch: targetArch,
+    })
+  },
+  dmg: {
+    sign: true,
+  },
+  afterAllArtifactBuild: 'build/notarize-dmg.js',
+}
+
+const winSignMode = process.env.NEUPROSE_WIN_SIGN_MODE
+if (winSignMode) {
+  if (winSignMode !== 'test' && winSignMode !== 'production') {
+    throw new Error(`NEUPROSE_WIN_SIGN_MODE must be "test" or "production", got "${winSignMode}"`)
+  }
+  config.win.signtoolOptions = {
+
+    signingHashAlgorithms: ['sha256'],
+    sign: (configuration) => {
+      execFileSync(
+        process.execPath,
+        [join(__dirname, '../../scripts/win-sign.cjs'), winSignMode, configuration.path],
+        { stdio: 'inherit' },
+      )
+      return Promise.resolve()
+    },
+  }
+}
+
+const extraMetadata = {}
+if (fontCdnUrl) extraMetadata.neuproseFontCdn = { baseUrl: fontCdnUrl }
+if (Object.keys(extraMetadata).length) config.extraMetadata = extraMetadata
+
+module.exports = config

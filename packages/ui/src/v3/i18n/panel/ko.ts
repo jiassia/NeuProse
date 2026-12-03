@@ -1,0 +1,28 @@
+import type { zh } from './zh'
+
+export const ko = {
+  panelOptions: '패널 옵션',
+  dockLeft: '왼쪽에 고정',
+  dockRight: '오른쪽에 고정',
+  dockFloating: '자유 플로팅',
+  showAiChanges: 'AI 변경 사항 표시',
+  subagentCatalogCount: '하위 에이전트 {count}개',
+  subagentCatalogRunning: '하위 에이전트 {count}개 · {running}개 실행 중',
+  subagentCatalogTitle: '하위 에이전트 목록',
+  subagentStop: '중지',
+  subagentStopping: '중지 중',
+  subagentStopped: '중지됨',
+  subagentViewTranscript: '대화 보기',
+  subagentTranscriptTitle: '하위 에이전트 대화 기록',
+  subagentNoMessages: '메시지 기록이 없습니다',
+  subagentLoading: '대화 기록 불러오는 중…',
+  subagentLoadFailed: '대화 기록을 불러오지 못했습니다',
+  toolErrorBadge: '실패',
+  toolStepsExecuted: '{count}단계 실행됨',
+  commandModeAsk: '매번 묻기',
+  commandModeAuto: '자동 승인',
+  commandModeFull: '모두 허용',
+  commandModeTipAsk: '명령 실행 방식: 매번 묻기 (실행 전 확인하며 샌드박스 내에서 실행됩니다. 설정에서 변경 가능)',
+  commandModeTipAuto: '명령 실행 방식: 자동 승인 (샌드박스 내에서 자동 실행됩니다. 설정에서 변경 가능)',
+  commandModeTipFull: '명령 실행 방식: 모두 허용 (샌드박스 제한 없이 실행됩니다. 신뢰할 수 있는 작업에만 사용하세요. 설정에서 변경 가능)',
+} satisfies Record<keyof typeof zh, string>

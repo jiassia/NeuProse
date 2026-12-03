@@ -1,0 +1,28 @@
+import type { zh } from './zh'
+
+export const id = {
+  panelOptions: 'Opsi panel',
+  dockLeft: 'Sematkan di kiri',
+  dockRight: 'Sematkan di kanan',
+  dockFloating: 'Mengambang',
+  showAiChanges: 'Tampilkan perubahan AI',
+  subagentCatalogCount: '{count} subagen',
+  subagentCatalogRunning: '{count} subagen · {running} berjalan',
+  subagentCatalogTitle: 'Subagen',
+  subagentStop: 'Hentikan',
+  subagentStopping: 'Menghentikan',
+  subagentStopped: 'Dihentikan',
+  subagentViewTranscript: 'Transkrip',
+  subagentTranscriptTitle: 'Transkrip subagen',
+  subagentNoMessages: 'Belum ada pesan',
+  subagentLoading: 'Memuat transkrip…',
+  subagentLoadFailed: 'Gagal memuat transkrip',
+  toolErrorBadge: 'Gagal',
+  toolStepsExecuted: 'Menjalankan {count} langkah',
+  commandModeAsk: 'Ask every time',
+  commandModeAuto: 'Auto-approve',
+  commandModeFull: 'Allow everything',
+  commandModeTipAsk: 'Command mode: Ask every time (commands ask for confirmation and still run sandboxed; change in Settings)',
+  commandModeTipAuto: 'Command mode: Auto-approve (commands run automatically in the sandbox; change in Settings)',
+  commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
+} satisfies Record<keyof typeof zh, string>

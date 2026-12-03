@@ -1,0 +1,64 @@
+{
+  "name": "@neuprose/ui",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared renderer UI components for the office apps (AI panel composer, icons); styling stays per-app via the shared class names",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ai-panel-prefs": "./src/ai-panel-prefs.ts",
+    "./tokens.css": "./src/tokens.css",
+    "./v2-surface.css": "./src/v2-surface.css",
+    "./screentip.css": "./src/screentip.css",
+    "./color-picker.css": "./src/color-picker.css",
+    "./dropdown.css": "./src/dropdown.css",
+    "./find-panel.css": "./src/find-panel.css",
+    "./ribbon-collapse.css": "./src/ribbon-collapse.css",
+    "./ribbon-v2.css": "./src/ribbon-v2.css",
+    "./markdown.css": "./src/markdown.css",
+    "./markdown-mermaid": "./src/markdown-mermaid.ts",
+    "./markdown-wavedrom": "./src/markdown-wavedrom.ts",
+    "./ai-panel-prefs.css": "./src/ai-panel-prefs.css",
+    "./ai-scope-quote.css": "./src/ai-scope-quote.css",
+    "./ai-queue-strip.css": "./src/ai-queue-strip.css",
+    "./ai-usage.css": "./src/ai-usage.css",
+    "./image-dialogs.css": "./src/image-dialogs.css",
+    "./image-viewer.css": "./src/image-viewer.css",
+    "./fonts/*": "./src/fonts/*",
+    "./ai-model-picker.css": "./src/ai-model-picker.css",
+    "./ai-skills.css": "./src/ai-skills.css",
+    "./ai-review": "./src/ai-review/review.ts",
+    "./ai-review.css": "./src/ai-review/ai-review.css",
+    "./inline-completion": "./src/inline-completion/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "@tiptap/core": "3.31.0",
+    "@tiptap/pm": "3.31.0"
+  },
+  "peerDependenciesMeta": {
+    "@tiptap/core": { "optional": true },
+    "@tiptap/pm": { "optional": true }
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.14",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  },
+  "dependencies": {
+    "@neuprose/agent-core": "*",
+    "@neuprose/ai-provider": "*",
+    "@neuprose/i18n": "*",
+    "@neuprose/pptx-render": "*",
+    "json5": "^2.2.3",
+    "katex": "^0.18.10",
+    "lucide-react": "^1.79.0",
+    "mermaid": "^11.17.2",
+    "wavedrom": "^3.8.0"
+  }
+}

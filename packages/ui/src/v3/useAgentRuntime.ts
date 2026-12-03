@@ -1,0 +1,1711 @@
+import { onExtensionChanges } from './extension-changes'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Lang } from '@neuprose/i18n'
+import { AI_CHANGE_EVENT, type AiChangeEventDetail } from '../ai-review/review'
+import type { MarkdownNav } from '../Markdown'
+import type {
+  AgentRuntimeSnapshot,
+  AgentUiCommand,
+  AgentUiEvent,
+  AgentUiReply,
+  AgentRunStatus,
+  AgentConversationView,
+  AgentConversationProjection,
+  AgentSkillProjection,
+  AgentSubtaskTranscript,
+  AgentMessageProjection,
+  AgentSelectionQuote,
+  AgentToolArgumentProjection,
+} from '../../../../packages/agent-runtime/src/ui-contracts'
+import { prepareAgentSelectionQuote } from '../../../../packages/agent-runtime/src/ui-contracts'
+import type {
+  AiV3PanelProps,
+  QuotedMessageItem,
+  SubagentTask,
+  TaskStatus,
+  TaskCardState,
+} from './types'
+import { RuntimeStreamProjection } from './runtime-stream-projection'
+import { projectMessages } from './message-projection'
+
+export interface UseAgentRuntimeOptions {
+  initialPrompt?: string
+  presetPrompt?: string
+  presetKey?: string | number
+  autoRun?: boolean
+  scopeQuote?: AiV3PanelProps['scopeQuote']
+  onOpenModelSettings?: AiV3PanelProps['onOpenModelSettings']
+  renderModelPicker?: AiV3PanelProps['renderModelPicker']
+  navs?: readonly MarkdownNav[]
+  onCollapse?: () => void
+  onExpand?: () => void
+  open?: boolean
+  hideRail?: boolean
+  className?: string
+  onQuickTask?: (taskName: string) => void
+  captureFocus?: () => string | undefined
+  captureUnquotedFocus?: boolean
+  beforeRun?: () => void | Promise<void>
+  onRunDone?: () => void
+
+  onActiveRunChange?: (active: boolean) => void
+  onUndo?: () => void
+  lang?: Lang | undefined
+
+  onToolArgumentStreams?: (
+    streams: readonly AgentToolArgumentProjection[],
+    snapshot: AgentRuntimeSnapshot | null,
+  ) => void
+}
+
+interface OptimisticSend {
+  readonly scope: string
+  readonly requestId: string
+  readonly runId?: string | undefined
+  readonly text: string
+  readonly scopeQuote?: AgentSelectionQuote | undefined
+
+  readonly baseUserCount: number
+}
+
+const active = (status: AgentRunStatus) =>
+  ['queued', 'running', 'waiting', 'fencing'].includes(status)
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : '操作失败')
+const keyOf = (documentId: string, conversationId?: string) =>
+  documentId + ':' + (conversationId ?? '')
+const id = () =>
+  globalThis.crypto?.randomUUID?.() ??
+  String(Date.now()) + '-' + Math.random().toString(36).slice(2)
+
+function afterNextPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame !== 'function' || document.visibilityState === 'hidden') {
+      setTimeout(resolve, 0)
+      return
+    }
+    let done = false
+    const finish = () => {
+      if (done) return
+      done = true
+      resolve()
+    }
+    const fallback = setTimeout(finish, 100)
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        clearTimeout(fallback)
+        finish()
+      }, 0)
+    })
+  })
+}
+
+function statusOf(task: AgentRuntimeSnapshot['tasks'][number], stopping: boolean): TaskStatus {
+  if (stopping || task.status === 'fencing') return 'stopping'
+  if (task.status === 'queued' || task.status === 'running' || task.status === 'waiting')
+    return 'running'
+  if (task.status !== 'completed') return task.status
+  return task.artifactState === 'ready' ||
+    task.artifactState === 'saved' ||
+    task.artifactState === 'partial'
+    ? task.artifactState
+    : 'completed'
+}
+
+export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
+  const bridge = typeof window === 'undefined' ? undefined : window.agentRuntime
+  const [snapshot, setSnapshot] = useState<AgentRuntimeSnapshot | null>(null)
+  const snapshotRef = useRef<AgentRuntimeSnapshot | null>(null)
+  const selected = useRef<{ documentId?: string; conversationId?: string }>({})
+  const generation = useRef(0)
+  const [bridgeStatus, setBridgeStatus] =
+    useState<NonNullable<AiV3PanelProps['bridgeStatus']>>('connecting')
+  const [bridgeNotice, setBridgeNotice] = useState<string>()
+  const [composerPrompt, setComposerPrompt] = useState(
+    options.initialPrompt ?? options.presetPrompt ?? '',
+  )
+  const promptRef = useRef(composerPrompt)
+  const drafts = useRef(new Map<string, string>())
+  const commandModeSeqRef = useRef(0)
+  const confirmedCommandModeRef = useRef<'ask' | 'auto' | 'full' | undefined>(undefined)
+  const appliedPresetIdRef = useRef<string | undefined>(undefined)
+  const [attachedSkillIds, setAttachedSkillIds] = useState<readonly string[]>([])
+  const [stopping, setStopping] = useState(false)
+  const [stoppingSubtasks, setStoppingSubtasks] = useState<ReadonlySet<string>>(() => new Set())
+  const [subtaskStopErrors, setSubtaskStopErrors] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  )
+  const [, tickSending] = useState(0)
+  const sendPending = useRef(new Set<string>())
+  const cancelledRequests = useRef(new Set<string>())
+  const pendingStopFallback = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [optimisticSends, setOptimisticSends] = useState<readonly OptimisticSend[]>([])
+  const optimisticSendsRef = useRef<readonly OptimisticSend[]>(optimisticSends)
+  optimisticSendsRef.current = optimisticSends
+  const lastSubmission = useRef<
+    | {
+        scope: string
+        text: string
+        skills: string
+        quoteKey: string
+        editTargetDocumentId?: string
+        requestId: string
+        focusToken?: string
+        scopeQuote?: AgentSelectionQuote
+      }
+    | undefined
+  >(undefined)
+  const streams = useRef(new RuntimeStreamProjection())
+  const [streamTick, rerenderStreams] = useState(0)
+  const pendingInteractions = useRef(new Set<string>())
+  const answeredInteractions = useRef(new Set<string>())
+  const observedActiveRuns = useRef(new Set<string>())
+  const replayPending = useRef(false)
+  const lastReplay = useRef(0)
+  const projectionWatermarks = useRef(new Map<string, number>())
+  const [legacyPage, setLegacyPage] = useState<Extract<AgentUiReply, { ok: true }>['legacyPage']>()
+  const [legacyTitle, setLegacyTitle] = useState('')
+  const [resourcePreview, setResourcePreview] =
+    useState<Extract<AgentUiReply, { ok: true }>['resourcePreview']>()
+  const legacySelection = useRef<string | undefined>(undefined)
+  const [switching, setSwitching] = useState(false)
+  const [conversationPage, setConversationPage] = useState<{
+    items: AgentConversationProjection[]
+    next?: string | undefined
+  }>()
+  const [skillPage, setSkillPage] = useState<{
+    items: AgentSkillProjection[]
+    next?: number | undefined
+  }>()
+  const catalogFilters = useRef({ conversationQuery: '', includeArchived: false, skillQuery: '' })
+  const catalogRequests = useRef({ conversations: 0, skills: 0 })
+  const [olderHistory, setOlderHistory] = useState<{
+    messages: AgentMessageProjection[]
+    next?: string | undefined
+  }>()
+  const selectionQuote = useMemo(
+    () => options.scopeQuote ? prepareAgentSelectionQuote(options.scopeQuote) : undefined,
+    [options.scopeQuote?.label, options.scopeQuote?.excerpt],
+  )
+  const currentContentKey = useMemo(
+    () =>
+      selectionQuote
+        ? JSON.stringify([selectionQuote.label, selectionQuote.excerpt ?? null, options.scopeQuote?.focusToken ?? null])
+        : undefined,
+    [selectionQuote, options.scopeQuote?.focusToken],
+  )
+  const [consumedContentKey, setConsumedContentKey] = useState<string | undefined>()
+  const [quotedMessage, setQuotedMessage] = useState<QuotedMessageItem | undefined>()
+  const onDismissQuoteRef = useRef(options.scopeQuote?.onDismiss)
+  onDismissQuoteRef.current = options.scopeQuote?.onDismiss
+  const onActiveRunChangeRef = useRef(options.onActiveRunChange)
+  onActiveRunChangeRef.current = options.onActiveRunChange
+  const lastActiveRunRef = useRef(false)
+  const syncActiveRun = useCallback((nextSnapshot = snapshotRef.current) => {
+    const isRunning =
+      sendPending.current.size > 0 ||
+      Boolean(nextSnapshot?.tasks.some((task) => active(task.status)))
+    if (lastActiveRunRef.current === isRunning) return
+    lastActiveRunRef.current = isRunning
+    onActiveRunChangeRef.current?.(isRunning)
+  }, [])
+  useEffect(
+    () => () => {
+      if (pendingStopFallback.current) {
+        clearTimeout(pendingStopFallback.current)
+        pendingStopFallback.current = null
+      }
+      if (lastActiveRunRef.current) {
+        lastActiveRunRef.current = false
+        onActiveRunChangeRef.current?.(false)
+      }
+    },
+    [],
+  )
+  onDismissQuoteRef.current = options.scopeQuote?.onDismiss
+  useEffect(() => {
+    if (consumedContentKey !== undefined && currentContentKey !== consumedContentKey) {
+      setConsumedContentKey(undefined)
+    }
+  }, [currentContentKey, consumedContentKey])
+  const visibleSelectionQuote =
+    selectionQuote && currentContentKey !== consumedContentKey ? selectionQuote : undefined
+
+  const rememberDraft = useCallback((text: string) => {
+    promptRef.current = text
+    setComposerPrompt(text)
+    const scope = selected.current
+    if (!scope.conversationId) return
+    drafts.current.set(scope.conversationId, text)
+    while (drafts.current.size > 64) drafts.current.delete(drafts.current.keys().next().value!)
+  }, [])
+
+  const applySnapshot = useCallback((next: AgentRuntimeSnapshot, allowSelection = false) => {
+    const scope = selected.current
+    if (scope.documentId && scope.documentId !== next.document.documentId) return false
+    if (!allowSelection && scope.conversationId !== next.selectedConversationId) return false
+    const key = keyOf(next.document.documentId, next.selectedConversationId)
+    const projectionRevision = next.projectionRevision
+    const previous = projectionWatermarks.current.get(key)
+    if (projectionRevision !== undefined && previous !== undefined && projectionRevision < previous)
+      return false
+    if (projectionRevision !== undefined) projectionWatermarks.current.set(key, projectionRevision)
+    const previousSnapshot = snapshotRef.current
+    const documentChanged = previousSnapshot !== null &&
+      previousSnapshot.document.documentId !== next.document.documentId
+    const conversationChanged = previousSnapshot?.selectedConversationId !== next.selectedConversationId
+    if (documentChanged || conversationChanged) {
+      streams.current.clear()
+      pendingInteractions.current.clear()
+      answeredInteractions.current.clear()
+      setResourcePreview(undefined)
+    }
+    if (conversationChanged) {
+      setLegacyPage(undefined)
+      setOlderHistory(undefined)
+      if (pendingStopFallback.current) {
+        clearTimeout(pendingStopFallback.current)
+        pendingStopFallback.current = null
+      }
+      setStopping(false)
+      legacySelection.current = undefined
+      setQuotedMessage(undefined)
+    }
+
+    if (scope.conversationId !== next.selectedConversationId) {
+      const nextId = next.selectedConversationId
+      if (!previousSnapshot && nextId && !drafts.current.has(nextId) && promptRef.current.length > 0) {
+        drafts.current.set(nextId, promptRef.current)
+      } else {
+        const draft = nextId ? drafts.current.get(nextId) ?? '' : ''
+        promptRef.current = draft
+        setComposerPrompt(draft)
+      }
+    }
+    const catalogScopeChanged = documentChanged ||
+      previousSnapshot?.conversationView !== next.conversationView ||
+      previousSnapshot?.projectWorkspaceId !== next.projectWorkspaceId
+    if (catalogScopeChanged) catalogRequests.current.conversations++
+    selected.current = {
+      documentId: next.document.documentId,
+      ...(next.selectedConversationId ? { conversationId: next.selectedConversationId } : {}),
+    }
+    streams.current.reconcile(next)
+    const previousRuntimeState = snapshotRef.current?.runtime.state
+    const prevRoots = snapshotRef.current?.tasks.filter((item) => !item.parentTaskId) ?? []
+    const prevActiveRoot = prevRoots.find((item) => active(item.status))
+    const prevLatestRoot = prevActiveRoot ?? prevRoots.at(-1)
+    const nextRoots = next.tasks.filter((item) => !item.parentTaskId)
+    const nextActiveRoot = nextRoots.find((item) => active(item.status))
+    const nextLatestRoot = nextActiveRoot ?? nextRoots.at(-1)
+    if (next.commandMode !== undefined) {
+      confirmedCommandModeRef.current = next.commandMode
+    }
+    snapshotRef.current = next
+    syncActiveRun(next)
+    setSnapshot(next)
+    setConversationPage((previous) => {
+      if (!previous || catalogScopeChanged) return undefined
+      const byId = new Map(next.conversations.map((item) => [item.conversationId, item]))
+      const hasAnyUpdate = previous.items.some((item) => {
+        const fresh = byId.get(item.conversationId)
+        return fresh && (
+          fresh.title !== item.title || fresh.status !== item.status ||
+          fresh.updatedAt !== item.updatedAt || fresh.projectWorkspaceId !== item.projectWorkspaceId
+        )
+      })
+      if (!hasAnyUpdate) return previous
+      return {
+        ...previous,
+        items: previous.items.map((item) => byId.get(item.conversationId) ?? item),
+      }
+    })
+    setBridgeStatus(
+      next.runtime.state === 'ready'
+        ? 'connected'
+        : next.runtime.state === 'starting'
+          ? 'pending'
+          : 'error',
+    )
+    if (next.runtime.state !== 'ready') setBridgeNotice(next.runtime.detail ?? 'AI 服务暂不可用')
+    else if (
+      previousRuntimeState !== 'ready' ||
+      (nextActiveRoot && nextActiveRoot.taskId !== prevActiveRoot?.taskId) ||
+      (prevLatestRoot?.status !== 'completed' && nextLatestRoot?.status === 'completed')
+    ) {
+
+      setBridgeNotice(undefined)
+    }
+    if (!next.tasks.some((t) => active(t.status))) {
+      if (pendingStopFallback.current) {
+        clearTimeout(pendingStopFallback.current)
+        pendingStopFallback.current = null
+      }
+      setStopping(false)
+    }
+
+    while (answeredInteractions.current.size > 256)
+      answeredInteractions.current.delete(answeredInteractions.current.values().next().value!)
+    while (projectionWatermarks.current.size > 128)
+      projectionWatermarks.current.delete(projectionWatermarks.current.keys().next().value!)
+    return true
+  }, [])
+
+  const invoke = useCallback(
+    async (
+      command: AgentUiCommand,
+      config: { allowSelection?: boolean; generation?: number; apply?: boolean } = {},
+    ): Promise<Extract<AgentUiReply, { ok: true }> | undefined> => {
+      if (!bridge) return undefined
+      const startedGeneration = config.generation ?? generation.current
+      const startedDocument = selected.current.documentId
+      const startedConversation = selected.current.conversationId
+      const reply = await bridge.invoke(command)
+      if (
+        startedGeneration !== generation.current ||
+        startedDocument !== selected.current.documentId ||
+        (!config.allowSelection && startedConversation !== selected.current.conversationId)
+      )
+        return undefined
+      if (!reply.ok) throw Object.assign(new Error(reply.error.message), { code: reply.error.code, sideEffect: reply.error.sideEffect })
+      if (reply.snapshot && config.apply !== false)
+        applySnapshot(reply.snapshot, config.allowSelection)
+      if (reply.notice) setBridgeNotice(reply.notice)
+      return reply
+    },
+    [bridge, applySnapshot],
+  )
+
+  const synchronize = useCallback(
+    async (force = false) => {
+      const scope = selected.current
+      if (!bridge || !scope.conversationId || replayPending.current) return
+      if (!force && Date.now() - lastReplay.current < 1500) return
+      replayPending.current = true
+      lastReplay.current = Date.now()
+      try {
+        await invoke({ type: 'events.replay', conversationId: scope.conversationId })
+      } catch (error) {
+        setBridgeNotice(messageOf(error))
+      } finally {
+        replayPending.current = false
+      }
+    },
+    [bridge, invoke],
+  )
+
+  useEffect(
+    () =>
+      bridge?.onConfigurationChanged?.(() => {
+        void synchronize(true)
+      }),
+    [bridge, synchronize],
+  )
+
+  useEffect(() => {
+    if (!bridge) {
+      setBridgeStatus('error')
+      setBridgeNotice('AI 服务接口不可用')
+      return
+    }
+    let disposed = false
+    let bootstrapped = false
+    const initialGeneration = generation.current
+    const buffered: AgentUiEvent[] = []
+    let bufferedText = 0
+    let streamRafId = 0
+    let streamPending = false
+
+    const cancelStreamFrame = () => {
+      if (streamRafId !== 0 && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(streamRafId)
+      }
+      streamRafId = 0
+      streamPending = false
+    }
+
+    const scheduleStreamRender = () => {
+      if (typeof requestAnimationFrame !== 'function') {
+        rerenderStreams((value) => value + 1)
+        return
+      }
+      if (streamRafId === 0) {
+        rerenderStreams((value) => value + 1)
+        const onFrame = () => {
+          streamRafId = 0
+          if (disposed || !streamPending) return
+          streamPending = false
+          rerenderStreams((value) => value + 1)
+          streamRafId = requestAnimationFrame(onFrame)
+        }
+        streamRafId = requestAnimationFrame(onFrame)
+      } else {
+        streamPending = true
+      }
+    }
+
+    const process = (event: AgentUiEvent) => {
+      if (disposed) return
+      const scope = selected.current
+      if (event.type === 'snapshot') {
+        if (
+          event.documentId !== event.snapshot.document.documentId ||
+          event.conversationId !== event.snapshot.selectedConversationId
+        ) return
+        if (event.documentId !== scope.documentId) {
+          if (!scope.documentId || event.replacesDocumentId !== scope.documentId) return
+          generation.current++
+          cancelStreamFrame()
+          selected.current = scope.conversationId ? { conversationId: scope.conversationId } : {}
+          setSwitching(false)
+          setBridgeNotice(undefined)
+          applySnapshot(event.snapshot, true)
+          return
+        }
+        if (event.conversationId !== scope.conversationId) {
+          if (!scope.conversationId || event.replacesConversationId !== scope.conversationId) return
+          generation.current++
+          cancelStreamFrame()
+          setSwitching(false)
+          setQuotedMessage(undefined)
+          setBridgeNotice(undefined)
+          applySnapshot(event.snapshot, true)
+          return
+        }
+        cancelStreamFrame()
+        applySnapshot(event.snapshot)
+      } else if (event.documentId === scope.documentId && event.conversationId === scope.conversationId) {
+        if (event.type === 'reset') {
+          cancelStreamFrame()
+          streams.current.clear()
+          rerenderStreams((value) => value + 1)
+          void synchronize(true)
+          return
+        }
+        const current = snapshotRef.current
+        if (!current) return
+
+        if (!current.tasks.some((task) => task.runId === event.runId)) {
+          void synchronize()
+          return
+        }
+        const result = streams.current.accept(event, current)
+        if (result !== 'ignored') {
+          if (event.type === 'tool.arguments' && event.kind === 'complete') {
+            cancelStreamFrame()
+            rerenderStreams((value) => value + 1)
+          } else {
+            scheduleStreamRender()
+          }
+        }
+        if (result === 'replay' || result === 'overflow') void synchronize()
+      }
+    }
+    const unsubscribe = bridge.subscribe((event) => {
+      if (!bootstrapped) {
+        const size =
+          event.type === 'message.delta'
+            ? event.text.length
+            : event.type === 'tool.arguments' && event.kind === 'delta'
+              ? event.argumentsDelta.length
+              : event.type === 'tool.arguments' && event.kind === 'complete'
+                ? event.argumentsText.length
+                : 0
+        if (buffered.length < 50 && bufferedText + size <= RuntimeStreamProjection.maxTextUnits) {
+          buffered.push(event)
+          bufferedText += size
+        }
+        return
+      }
+      process(event)
+    })
+    void bridge
+      .invoke({ type: 'bootstrap' })
+      .then((reply) => {
+        if (disposed || initialGeneration !== generation.current) return
+        if (!reply.ok) throw new Error(reply.error.message)
+        if (reply.snapshot) applySnapshot(reply.snapshot, true)
+        bootstrapped = true
+        for (const event of buffered) process(event)
+        buffered.length = 0
+      })
+      .catch((error) => {
+        if (disposed || initialGeneration !== generation.current) return
+        setBridgeStatus('error')
+        setBridgeNotice(messageOf(error))
+      })
+    return () => {
+      disposed = true
+      cancelStreamFrame()
+      unsubscribe()
+      buffered.length = 0
+    }
+  }, [bridge, applySnapshot, synchronize])
+
+  const selectConversation = useCallback(
+    async (conversationId: string) => {
+      if (!bridge || !selected.current.documentId || selected.current.conversationId === conversationId) return
+      const previous = { ...selected.current }
+      if (previous.conversationId) drafts.current.set(previous.conversationId, promptRef.current)
+      const currentGeneration = ++generation.current
+      setSwitching(true)
+      setQuotedMessage(undefined)
+      selected.current = { documentId: previous.documentId!, conversationId }
+      streams.current.clear()
+      const draft = drafts.current.get(conversationId) ?? ''
+      promptRef.current = draft
+      setComposerPrompt(draft)
+      try {
+        await invoke(
+          { type: 'conversations.select', conversationId },
+          { generation: currentGeneration, allowSelection: true },
+        )
+        setBridgeNotice(undefined)
+      } catch (error) {
+        if (currentGeneration !== generation.current) return
+        selected.current = previous
+        rememberDraft(
+          previous.conversationId ? drafts.current.get(previous.conversationId) ?? '' : '',
+        )
+        setBridgeNotice(messageOf(error))
+      } finally {
+        if (currentGeneration === generation.current) setSwitching(false)
+      }
+    },
+    [bridge, invoke, rememberDraft],
+  )
+
+  const changeConversation = useCallback(
+    async (command: AgentUiCommand) => {
+      const currentGeneration = ++generation.current
+      setSwitching(true)
+      try {
+        const reply = await invoke(command, { generation: currentGeneration, allowSelection: true })
+        if (!reply) return
+        setConversationPage((previous) => {
+          if (!previous) return previous
+          let items = previous.items
+          if (command.type === 'conversations.delete')
+            items = items.filter((item) => item.conversationId !== command.conversationId)
+          if (command.type === 'conversations.archive')
+            items = items.map((item) =>
+              item.conversationId === command.conversationId
+                ? { ...item, status: command.archived ? 'archived' : 'active' }
+                : item,
+            )
+          const chosen = reply.snapshot?.conversations.find(
+            (item) => item.conversationId === reply.snapshot?.selectedConversationId,
+          )
+          if (chosen && !items.some((item) => item.conversationId === chosen.conversationId))
+            items = [...items, chosen]
+          return { ...previous, items }
+        })
+      } catch (error) {
+        if (currentGeneration === generation.current) setBridgeNotice(messageOf(error))
+      } finally {
+        if (currentGeneration === generation.current) setSwitching(false)
+      }
+    },
+    [invoke],
+  )
+
+  const action = useCallback(
+    async (command: AgentUiCommand) => {
+      const currentGeneration = generation.current
+      try {
+        return await invoke(command)
+      } catch (error) {
+        if (currentGeneration === generation.current) setBridgeNotice(messageOf(error))
+        return undefined
+      }
+    },
+    [invoke],
+  )
+
+  const selectWorkspaceView = useCallback(
+    (view: AgentConversationView, projectWorkspaceId?: string) => {
+      const current = snapshotRef.current
+      if (
+        !current || switching ||
+        ((current.conversationView ?? 'document') === view && current.projectWorkspaceId === projectWorkspaceId)
+      ) return
+      void changeConversation({
+        type: 'workspace.select',
+        view,
+        ...(projectWorkspaceId ? { projectWorkspaceId } : {}),
+      })
+    },
+    [changeConversation, switching],
+  )
+
+  const queryConversations = useCallback(
+    async (query: string, includeArchived: boolean, cursor?: string) => {
+      const request = ++catalogRequests.current.conversations
+      catalogFilters.current.conversationQuery = query
+      catalogFilters.current.includeArchived = includeArchived
+      try {
+        const reply = await invoke(
+          { type: 'conversations.list', query, includeArchived, ...(cursor ? { cursor } : {}) },
+          { apply: false },
+        )
+        if (request !== catalogRequests.current.conversations || !reply?.snapshot) return
+        const page = reply.snapshot
+        setConversationPage((previous) => {
+          const values = cursor
+            ? [...(previous?.items ?? []), ...page.conversations]
+            : page.conversations
+          const byId = new Map(values.map((item) => [item.conversationId, item]))
+          const selectedRecord = snapshotRef.current?.conversations.find(
+            (item) => item.conversationId === selected.current.conversationId,
+          )
+          if (selectedRecord && !byId.has(selectedRecord.conversationId))
+            byId.set(selectedRecord.conversationId, selectedRecord)
+          return { items: [...byId.values()], next: page.nextConversationCursor }
+        })
+      } catch (error) {
+        if (request === catalogRequests.current.conversations) setBridgeNotice(messageOf(error))
+      }
+    },
+    [invoke],
+  )
+
+  useEffect(() => {
+    const { conversationQuery, includeArchived } = catalogFilters.current
+    if (conversationQuery || includeArchived)
+      void queryConversations(conversationQuery, includeArchived)
+  }, [
+    queryConversations,
+    snapshot?.document.documentId,
+    snapshot?.conversationView,
+    snapshot?.projectWorkspaceId,
+  ])
+
+  const querySkills = useCallback(
+    async (query: string, offset?: number) => {
+      const request = ++catalogRequests.current.skills
+      catalogFilters.current.skillQuery = query
+      try {
+        const reply = await invoke(
+          { type: 'skills.list', query, ...(offset !== undefined ? { offset } : {}) },
+          { apply: false },
+        )
+        if (request !== catalogRequests.current.skills || !reply?.snapshot) return
+        const page = reply.snapshot
+        setSkillPage((previous) => ({
+          items: [
+            ...new Map(
+              (offset ? [...(previous?.items ?? []), ...page.skills] : page.skills).map((item) => [
+                item.skillId,
+                item,
+              ]),
+            ).values(),
+          ],
+          next: page.nextSkillOffset,
+        }))
+      } catch (error) {
+        if (request === catalogRequests.current.skills) setBridgeNotice(messageOf(error))
+      }
+    },
+    [invoke],
+  )
+
+  const loadMoreHistory = useCallback(async () => {
+    const current = snapshotRef.current
+    const cursor = olderHistory ? olderHistory.next : current?.nextHistoryCursor
+    if (!current?.selectedConversationId || !cursor) return
+    try {
+      const reply = await invoke(
+        { type: 'history', conversationId: current.selectedConversationId, cursor },
+        { apply: false },
+      )
+      if (reply?.snapshot) {
+        const page = reply.snapshot
+        setOlderHistory((previous) => ({
+          messages: [
+            ...new Map(
+              [...page.messages, ...(previous?.messages ?? [])].map((item) => [
+                item.messageId,
+                item,
+              ]),
+            ).values(),
+          ],
+          next: page.nextHistoryCursor,
+        }))
+      }
+    } catch (error) {
+      setBridgeNotice(messageOf(error))
+    }
+  }, [invoke, olderHistory])
+
+  const send = useCallback(
+    async (text: string) => {
+      const current = snapshotRef.current
+      const conversationId = current?.selectedConversationId
+      if (
+        !bridge ||
+        !current ||
+        !conversationId ||
+        !text.trim() ||
+        current.runtime.state !== 'ready' ||
+        current.document.revision === 'unknown' ||
+        switching ||
+        selected.current.conversationId !== conversationId
+      )
+        return
+      const scope = keyOf(current.document.documentId, conversationId)
+      const editTargetDocumentId = current.editTarget?.documentId
+      if (sendPending.current.has(scope)) return
+      const currentGeneration = generation.current
+      const root = current.tasks.find((task) => !task.parentTaskId && active(task.status))
+      const skillKey = JSON.stringify(attachedSkillIds)
+      const activeQuotedMessage = quotedMessage
+      const outboundText = activeQuotedMessage
+        ? `> 引用${activeQuotedMessage.label}：\n${activeQuotedMessage.excerpt
+            .trim()
+            .slice(0, 1200)
+            .split('\n')
+            .map((line) => `> ${line}`)
+            .join('\n')}\n\n${text}`
+        : text
+      const quote = visibleSelectionQuote ? { ...visibleSelectionQuote } : undefined
+      const quoteKey = JSON.stringify([quote ?? null, quote ? (options.scopeQuote?.selectionKey ?? null) : null, quote ? (options.scopeQuote?.focusToken ?? null) : null])
+      let submission = lastSubmission.current
+      let steerFocusToken: string | undefined
+      if (
+        !root &&
+        (!submission ||
+          submission.scope !== scope ||
+          submission.text !== outboundText ||
+          submission.skills !== skillKey ||
+          submission.editTargetDocumentId !== editTargetDocumentId ||
+          submission.quoteKey !== quoteKey)
+      ) {
+        let focusToken: string | undefined
+        try {
+          focusToken = quote ? (options.scopeQuote?.focusToken ?? options.captureFocus?.()) :
+            options.captureUnquotedFocus ? options.captureFocus?.() : undefined
+        } catch (error) {
+          setBridgeNotice(messageOf(error))
+          return
+        }
+        if ((quote || options.captureUnquotedFocus) && !focusToken) {
+          setBridgeNotice(quote ? '选区引用暂不可用，请重新选择内容后发送' : '文档状态暂不可用，请稍后重试')
+          return
+        }
+        submission = {
+          scope,
+          text: outboundText,
+          skills: skillKey,
+          quoteKey,
+          requestId: id(),
+          ...(editTargetDocumentId ? { editTargetDocumentId } : {}),
+          ...(focusToken ? { focusToken } : {}),
+          ...(quote ? { scopeQuote: quote } : {}),
+        }
+        lastSubmission.current = submission
+      }
+      if (root && quote) {
+        try {
+          steerFocusToken = options.scopeQuote?.focusToken ?? options.captureFocus?.()
+        } catch (error) {
+          setBridgeNotice(messageOf(error))
+          return
+        }
+      }
+      if (quote && !(root ? steerFocusToken : submission?.focusToken)) {
+        setBridgeNotice('选区引用暂不可用，请重新选择内容后发送')
+        return
+      }
+      sendPending.current.add(scope)
+      syncActiveRun()
+      tickSending((value) => value + 1)
+      const optimisticId = root ? `steer-${id()}` : submission!.requestId
+      const existingUserCount = current.messages.filter((item) => item.role === 'user').length
+
+      setOptimisticSends((previous) => [
+        ...previous,
+        {
+          scope,
+          requestId: optimisticId,
+          text: outboundText,
+          ...(quote ? { scopeQuote: quote } : {}),
+          baseUserCount: existingUserCount,
+        },
+      ])
+      rememberDraft('')
+      setQuotedMessage(undefined)
+
+      if (quote && currentContentKey) {
+        setConsumedContentKey(currentContentKey)
+      }
+      const abandonBeforeStart = () => {
+        setOptimisticSends((previous) => previous.filter((item) => item.requestId !== optimisticId))
+        if (!drafts.current.get(conversationId)) drafts.current.set(conversationId, text)
+        if (selected.current.conversationId === conversationId && !promptRef.current) {
+          rememberDraft(text)
+          setConsumedContentKey(undefined)
+        }
+        if (lastSubmission.current?.requestId === optimisticId) lastSubmission.current = undefined
+      }
+      try {
+        await afterNextPaint()
+        if (currentGeneration !== generation.current) {
+          abandonBeforeStart()
+          return
+        }
+        if (!root && cancelledRequests.current.has(optimisticId)) {
+          setOptimisticSends((previous) => previous.filter((item) => item.requestId !== optimisticId))
+          if (!promptRef.current) rememberDraft(text)
+          lastSubmission.current = undefined
+          return
+        }
+        await options.beforeRun?.()
+        if (currentGeneration !== generation.current) {
+          abandonBeforeStart()
+          return
+        }
+        if (!root && cancelledRequests.current.has(optimisticId)) {
+          setOptimisticSends((previous) => previous.filter((item) => item.requestId !== optimisticId))
+          if (!promptRef.current) rememberDraft(text)
+          lastSubmission.current = undefined
+          return
+        }
+        const reply = await invoke(
+          root
+            ? {
+                type: 'run.steer',
+                conversationId,
+                runId: root.runId,
+                message: outboundText,
+                ...(editTargetDocumentId ? { editTargetDocumentId } : {}),
+                ...(quote ? { scopeQuote: quote, focusToken: steerFocusToken! } : {}),
+              }
+            : {
+                type: 'run.start',
+                conversationId,
+                requestId: submission!.requestId,
+                prompt: outboundText,
+                ...(editTargetDocumentId ? { editTargetDocumentId } : {}),
+                ...(submission?.focusToken ? { focusToken: submission.focusToken } : {}),
+                ...(submission?.scopeQuote ? { scopeQuote: submission.scopeQuote } : {}),
+                ...(attachedSkillIds.length ? { skillIds: [...attachedSkillIds] } : {}),
+              },
+        )
+        if (currentGeneration !== generation.current) {
+          setOptimisticSends((previous) => previous.filter((item) => item.requestId !== optimisticId))
+          return
+        }
+        const replyRunId = reply?.runId
+        if (!root && cancelledRequests.current.has(optimisticId)) {
+          setOptimisticSends((previous) => previous.filter((item) => item.requestId !== optimisticId))
+          lastSubmission.current = undefined
+          if (replyRunId) {
+            void invoke({
+              type: 'run.stop',
+              conversationId,
+              runId: replyRunId,
+              requestId: optimisticId,
+            }).catch(() => {})
+          }
+          return
+        }
+        if (replyRunId) {
+          observedActiveRuns.current.add(replyRunId)
+          setOptimisticSends((previous) =>
+            previous.map((item) =>
+              item.requestId === optimisticId ? { ...item, runId: replyRunId } : item,
+            ),
+          )
+        }
+        lastSubmission.current = undefined
+        setBridgeNotice(undefined)
+
+        if (quote) {
+          onDismissQuoteRef.current?.()
+        }
+      } catch (error) {
+        setOptimisticSends((previous) => previous.filter((item) => item.requestId !== optimisticId))
+        if (!root && options.captureUnquotedFocus && !quote && error && typeof error === 'object' &&
+          'code' in error && 'sideEffect' in error && error.sideEffect === 'none' &&
+          ['REVISION_CONFLICT', 'HOST_EPOCH_STALE', 'HANDLE_STALE'].includes(String(error.code))) {
+          lastSubmission.current = undefined
+        }
+        if (cancelledRequests.current.has(optimisticId)) {
+          if (currentGeneration === generation.current && !promptRef.current) {
+            rememberDraft(text)
+            setConsumedContentKey(undefined)
+            if (activeQuotedMessage) setQuotedMessage(activeQuotedMessage)
+          }
+          return
+        }
+        if (currentGeneration === generation.current || !drafts.current.get(conversationId)) {
+          drafts.current.set(conversationId, text)
+        }
+        if (currentGeneration === generation.current) {
+          rememberDraft(text)
+          setConsumedContentKey(undefined)
+          if (activeQuotedMessage) setQuotedMessage(activeQuotedMessage)
+          setBridgeNotice(messageOf(error))
+        }
+      } finally {
+        sendPending.current.delete(scope)
+        syncActiveRun()
+        tickSending((value) => value + 1)
+      }
+    },
+    [
+      bridge,
+      invoke,
+      attachedSkillIds,
+      rememberDraft,
+      options.captureFocus,
+      options.captureUnquotedFocus,
+      options.beforeRun,
+      options.scopeQuote?.selectionKey,
+      options.scopeQuote?.focusToken,
+      visibleSelectionQuote,
+      currentContentKey,
+      switching,
+    ],
+  )
+
+  const stop = useCallback(async () => {
+    const current = snapshotRef.current
+    if (!current?.selectedConversationId || stopping) return
+    const root = current.tasks.find((task) => !task.parentTaskId && active(task.status))
+    const scope = keyOf(current.document.documentId, current.selectedConversationId)
+    const pendingOptimistic = optimisticSendsRef.current.find((item) => item.scope === scope)
+    const requestId =
+      pendingOptimistic?.requestId ??
+      (sendPending.current.has(scope) ? lastSubmission.current?.requestId : undefined)
+    const runId = root?.runId ?? pendingOptimistic?.runId
+    if (!root && !pendingOptimistic && !sendPending.current.has(scope)) return
+
+    const currentGeneration = generation.current
+    setStopping(true)
+    if (pendingStopFallback.current) {
+      clearTimeout(pendingStopFallback.current)
+      pendingStopFallback.current = null
+    }
+
+    if (!root) {
+      if (pendingOptimistic) cancelledRequests.current.add(pendingOptimistic.requestId)
+      if (requestId) cancelledRequests.current.add(requestId)
+      sendPending.current.delete(scope)
+      setOptimisticSends((previous) => previous.filter((item) => item.scope !== scope))
+      syncActiveRun()
+      tickSending((value) => value + 1)
+    }
+    try {
+      await invoke({
+        type: 'run.stop',
+        conversationId: current.selectedConversationId,
+        ...(runId ? { runId } : {}),
+        ...(requestId ? { requestId } : {}),
+      })
+    } catch (error) {
+      if (currentGeneration === generation.current) {
+        setBridgeNotice(messageOf(error))
+      }
+    } finally {
+      if (currentGeneration === generation.current) {
+        if (!root) {
+          setStopping(false)
+        } else {
+          pendingStopFallback.current = setTimeout(() => {
+            pendingStopFallback.current = null
+            if (currentGeneration === generation.current) {
+              setStopping(false)
+            }
+          }, 4500)
+        }
+      }
+    }
+  }, [invoke, stopping, syncActiveRun])
+
+  const stopSubtask = useCallback(
+    async (subagent: SubagentTask) => {
+      const current = snapshotRef.current
+      const childSessionId = subagent.childSessionId || subagent.id
+      const runId =
+        subagent.runId ||
+        current?.tasks.find((item) => item.taskId === subagent.id || item.childSessionId === childSessionId)
+          ?.runId ||
+        current?.tasks.find((item) => !item.parentTaskId && active(item.status))?.runId
+      if (!current?.selectedConversationId || !runId || !childSessionId) return
+      const currentGeneration = generation.current
+      setStoppingSubtasks((prev) => new Set(prev).add(subagent.id))
+      setSubtaskStopErrors((prev) => {
+        if (!prev.has(subagent.id)) return prev
+        const next = new Map(prev)
+        next.delete(subagent.id)
+        return next
+      })
+      try {
+        await invoke({
+          type: 'subtask.stop',
+          conversationId: current.selectedConversationId,
+          runId,
+          childSessionId,
+        })
+      } catch (error) {
+        if (currentGeneration === generation.current) {
+          setSubtaskStopErrors((prev) => new Map(prev).set(subagent.id, messageOf(error)))
+        }
+      } finally {
+        if (currentGeneration === generation.current) {
+          setStoppingSubtasks((prev) => {
+            if (!prev.has(subagent.id)) return prev
+            const next = new Set(prev)
+            next.delete(subagent.id)
+            return next
+          })
+        }
+      }
+    },
+    [invoke],
+  )
+
+  const loadSubtaskTranscript = useCallback(
+    async (subagent: SubagentTask): Promise<AgentSubtaskTranscript> => {
+      const current = snapshotRef.current
+      const childSessionId = subagent.childSessionId || subagent.id
+      const runId =
+        subagent.runId ||
+        current?.tasks.find((item) => item.taskId === subagent.id || item.childSessionId === childSessionId)
+          ?.runId ||
+        current?.tasks.find((item) => !item.parentTaskId)?.runId
+      if (!current?.selectedConversationId || !runId || !childSessionId) {
+        throw new Error('SUBTASK_UNAVAILABLE: missing run or child session identity')
+      }
+      const reply = await invoke({
+        type: 'subtask.transcript',
+        conversationId: current.selectedConversationId,
+        runId,
+        childSessionId,
+        limit: 100,
+      })
+      return (
+        reply?.subtaskTranscript ?? {
+          childSessionId,
+          messages: [],
+        }
+      )
+    },
+    [invoke],
+  )
+
+  const answerInteraction = useCallback(
+    async (
+      interactionId: string,
+      answer: string,
+      decision?: 'allow' | 'allow-task' | 'deny' | 'cancel',
+    ) => {
+      const current = snapshotRef.current
+      const interaction = current?.interactions.find((item) => item.interactionId === interactionId)
+      if (
+        !current?.selectedConversationId ||
+        !interaction ||
+        pendingInteractions.current.has(interactionId) ||
+        answeredInteractions.current.has(interactionId)
+      )
+        return
+      if (
+        !Number.isFinite(Date.parse(interaction.expiresAt)) ||
+        Date.parse(interaction.expiresAt) <= Date.now()
+      ) {
+        setBridgeNotice('交互请求已过期')
+        return
+      }
+      const currentGeneration = generation.current
+      pendingInteractions.current.add(interactionId)
+      try {
+        await invoke({
+          type: 'interaction.answer',
+          conversationId: current.selectedConversationId,
+          runId: interaction.runId,
+          interactionId,
+          answer,
+          ...(decision ? { decision } : {}),
+        })
+        if (currentGeneration === generation.current)
+          answeredInteractions.current.add(interactionId)
+      } catch (error) {
+        if (currentGeneration === generation.current) setBridgeNotice(messageOf(error))
+      } finally {
+        pendingInteractions.current.delete(interactionId)
+      }
+    },
+    [invoke],
+  )
+
+  const currentScope = snapshot?.selectedConversationId
+    ? keyOf(snapshot.document.documentId, snapshot.selectedConversationId)
+    : undefined
+  const scopeOptimisticSends = useMemo(
+    () => (currentScope ? optimisticSends.filter((item) => item.scope === currentScope) : []),
+    [currentScope, optimisticSends],
+  )
+
+  const projectSubagent = useCallback(
+    (item: AgentRuntimeSnapshot['tasks'][number]): SubagentTask => {
+      const stopPending = stoppingSubtasks.has(item.taskId)
+      const stopError = subtaskStopErrors.get(item.taskId)
+      const subStatus: SubagentTask['status'] =
+        stopPending || item.status === 'fencing'
+          ? 'stopping'
+          : item.status === 'completed'
+            ? 'completed'
+            : item.status === 'failed'
+              ? 'failed'
+              : item.status === 'unknown' || item.status === 'interrupted'
+                ? item.status
+                : item.status === 'stopped'
+                  ? 'stopped'
+                  : active(item.status)
+                    ? 'running'
+                    : 'idle'
+      return {
+        id: item.taskId,
+        runId: item.runId,
+        ...(item.parentTaskId ? { parentTaskId: item.parentTaskId } : {}),
+        ...(item.childSessionId ? { childSessionId: item.childSessionId } : {}),
+        name: item.title,
+        ...(item.role ? { role: item.role } : {}),
+        goal: item.goal ?? item.detail ?? item.title,
+        ...(item.progressText ? { progressText: item.progressText } : {}),
+        ...(item.error ? { error: item.error } : {}),
+        ...(item.cancellable !== undefined ? { cancellable: item.cancellable } : {}),
+        ...(stopPending ? { stopPending: true } : {}),
+        ...(stopError ? { stopError } : {}),
+        ...(item.startedAt ? { startedAt: item.startedAt } : {}),
+        ...(item.endedAt ? { endedAt: item.endedAt } : {}),
+        ...(item.activeTurnStartedAt ? { activeTurnStartedAt: item.activeTurnStartedAt } : {}),
+        ...(item.lastTurnCompleted !== undefined ? { lastTurnCompleted: item.lastTurnCompleted } : {}),
+        ...(item.finalSummary ? { finalSummary: item.finalSummary } : {}),
+        ...(item.tokenUsage ? { tokenUsage: item.tokenUsage } : {}),
+        ...(item.toolCalls ? { toolCalls: item.toolCalls } : {}),
+        status: subStatus,
+      }
+    },
+    [stoppingSubtasks, subtaskStopErrors],
+  )
+
+  const allSubagents = useMemo<SubagentTask[]>(() => {
+    if (!snapshot) return []
+    return snapshot.tasks
+      .filter((item) => Boolean(item.childSessionId || (item.parentTaskId && item.parentTaskId !== item.taskId)))
+      .map(projectSubagent)
+  }, [snapshot, projectSubagent])
+
+  const task = useMemo<TaskCardState | null>(() => {
+    if (!snapshot) return null
+    const roots = snapshot.tasks.filter((item) => !item.parentTaskId)
+    const activeRoot = roots.find((item) => active(item.status))
+    if (!activeRoot && scopeOptimisticSends.length > 0) {
+      return {
+        goal: '文档任务',
+        currentStep: '正在发送指令并启动 AI 运行环境…',
+        status: 'running',
+        subagents: [],
+      }
+    }
+    const root = activeRoot ?? roots.at(-1)
+    if (!root) return null
+    const descendantIds = new Set([root.taskId])
+    let changed = true
+    while (changed) {
+      changed = false
+      for (const item of snapshot.tasks)
+        if (
+          item.parentTaskId &&
+          descendantIds.has(item.parentTaskId) &&
+          !descendantIds.has(item.taskId)
+        ) {
+          descendantIds.add(item.taskId)
+          changed = true
+        }
+    }
+    const taskStatus = statusOf(root, stopping)
+    const isSlides = snapshot.document.kind === 'slides'
+    const failureNotice = isSlides && ['failed', 'partial', 'blocked', 'interrupted', 'unknown'].includes(taskStatus)
+      ? root.error?.trim() || root.detail?.trim()
+      : undefined
+    const visualReviewFailed = isSlides && root.quality?.failed?.includes('visual-review') ? true : undefined
+    const visualReviewed = visualReviewFailed ? true : !isSlides ? undefined : root.quality?.notRun.includes('visual-review')
+      ? false
+      : root.quality?.checked.includes('visual-review') ? true : undefined
+    return {
+      goal: root.title,
+      currentStep: root.detail,
+      status: taskStatus,
+      subagents: snapshot.tasks
+        .filter((item) => item.taskId !== root.taskId && descendantIds.has(item.taskId))
+        .map(projectSubagent),
+      usage: snapshot.usage?.filter((item) => item.runId === root.runId),
+      artifactState: root.artifactState,
+      quality: root.quality,
+      missingDataNotice: failureNotice,
+      visualReviewed,
+      visualReviewFailed,
+      visualReviewNotice: visualReviewFailed
+        ? '部分页面未通过视觉检查，请修复并复核。'
+        : visualReviewed === false ? '视觉检查未完成，请核对最终页面。' : undefined,
+      savedRevision: root.savedRevision,
+      stillDirty: root.stillDirty,
+      receiptId: root.receiptIds[0],
+    }
+  }, [snapshot, stopping, scopeOptimisticSends.length, projectSubagent])
+
+  const messageSnapshot =
+    snapshot && olderHistory
+      ? {
+          ...snapshot,
+          messages: [
+            ...new Map(
+              [...olderHistory.messages, ...snapshot.messages].map((item) => [
+                item.messageId,
+                item,
+              ]),
+            ).values(),
+          ],
+        }
+      : snapshot
+  const messageConversationId = snapshot?.selectedConversationId ?? ''
+  const serverMessages = messageSnapshot
+    ? projectMessages(
+        streams.current.messages(messageSnapshot),
+        messageConversationId,
+        streams.current.arguments(),
+      )
+    : []
+  const snapshotUserMessages = snapshot?.messages.filter((item) => item.role === 'user') ?? []
+  const pendingOptimisticMessages = scopeOptimisticSends.filter((item, index) => {
+    if (item.runId && snapshotUserMessages.some((msg) => msg.runId === item.runId)) return false
+    return snapshotUserMessages.length <= item.baseUserCount + index
+  })
+
+  useEffect(() => {
+    if (!currentScope || scopeOptimisticSends.length === 0) return
+    const allConfirmed = pendingOptimisticMessages.length === 0
+    if (allConfirmed) {
+      setOptimisticSends((previous) => previous.filter((item) => item.scope !== currentScope))
+    }
+  }, [currentScope, scopeOptimisticSends.length, pendingOptimisticMessages.length])
+
+  const messages = pendingOptimisticMessages.length
+    ? [
+        ...serverMessages,
+        ...pendingOptimisticMessages.map((item) => ({
+          id: `optimistic:${item.requestId}`,
+          conversationId: messageConversationId,
+          createdAt: '',
+          role: 'user' as const,
+          text: item.text,
+          ...(item.scopeQuote ? { scopeQuote: item.scopeQuote } : {}),
+          streaming: false,
+        })),
+      ]
+    : serverMessages
+
+  const exportConversation = useCallback(
+    async (conversationId: string, format: 'markdown' | 'json') => {
+      const reply = await action({
+        type: 'conversations.export',
+        conversationId,
+        format,
+        includeToolDetails: false,
+      })
+      if (!reply || reply.exportText === undefined) return
+      try {
+        const url = URL.createObjectURL(
+          new Blob([reply.exportText], {
+            type: format === 'json' ? 'application/json' : 'text/markdown;charset=utf-8',
+          }),
+        )
+        const link = document.createElement('a')
+        link.href = url
+        link.download = 'conversation.' + (format === 'json' ? 'json' : 'md')
+        link.click()
+        URL.revokeObjectURL(url)
+        setBridgeNotice('会话导出完成')
+      } catch (error) {
+        setBridgeNotice(messageOf(error))
+      }
+    },
+    [action],
+  )
+
+  const readLegacy = useCallback(
+    async (resourceId: string, cursor?: string) => {
+      const current = snapshotRef.current
+      if (!current?.selectedConversationId) return
+      legacySelection.current = resourceId
+      const reply = await action({
+        type: 'legacy.read',
+        conversationId: current.selectedConversationId,
+        resourceId,
+        ...(cursor ? { cursor } : {}),
+      })
+      if (reply?.legacyPage && legacySelection.current === resourceId) {
+        setLegacyTitle(
+          current.legacyHistories?.find((item) => item.resourceId === resourceId)?.title ??
+            '旧会话',
+        )
+        setLegacyPage((previous) =>
+          cursor && previous?.resourceId === resourceId
+            ? { ...reply.legacyPage!, records: [...previous.records, ...reply.legacyPage!.records] }
+            : reply.legacyPage,
+        )
+      }
+    },
+    [action],
+  )
+
+  const branchFromMessage = useCallback(
+    (messageId: string, excerpt: string) => {
+      const current = snapshotRef.current
+      if (!current?.selectedConversationId || switching) return
+      const cleaned = excerpt.replace(/\s+/g, ' ').trim()
+      const title = cleaned ? `${cleaned.slice(0, 16)}${cleaned.length > 16 ? '…' : ''} · 分支` : '新分支会话'
+      void changeConversation({
+        type: 'conversations.branch',
+        conversationId: current.selectedConversationId,
+        throughMessageId: messageId,
+        creationKey: id(),
+        title,
+      })
+    },
+    [changeConversation, switching],
+  )
+
+  const activeConversation = snapshot?.conversations.find(
+    (item) => item.conversationId === snapshot.selectedConversationId,
+  )
+
+  const panelProps: AiV3PanelProps = {
+    document: snapshot
+      ? { ...snapshot.document }
+      : { documentId: '', kind: 'docs', title: '正在加载文档' },
+    ...(options.lang ? { lang: options.lang } : {}),
+    conversations: (conversationPage?.items ?? snapshot?.conversations ?? []).map((item) => ({
+      ...item,
+      documentId: snapshot?.document.documentId ?? '',
+    })),
+    activeConversationId: snapshot?.selectedConversationId ?? '',
+    onSelectConversation: selectConversation,
+    onCreateConversation: () =>
+      changeConversation({ type: 'conversations.create', creationKey: id(), title: '新会话' }),
+    workspaceNavigation: snapshot?.workspaces ? {
+      workspaces: snapshot.workspaces,
+      projectWorkspaceId: snapshot.projectWorkspaceId,
+      view: snapshot.conversationView ?? 'document',
+      pending: switching,
+      onSelect: selectWorkspaceView,
+      onCreate: () => void changeConversation({ type: 'workspace.create' }),
+      onRelink: (projectWorkspaceId) => void changeConversation({ type: 'workspace.relink', projectWorkspaceId }),
+      ...(activeConversation && !activeConversation.projectWorkspaceId ? {
+        onAttachConversation: (projectWorkspaceId: string) => void changeConversation({
+          type: 'workspace.attachConversation',
+          conversationId: activeConversation.conversationId,
+          projectWorkspaceId,
+        }),
+      } : {}),
+    } : undefined,
+    editTarget: snapshot?.workspaces ? snapshot.editTarget ?? null : snapshot?.editTarget,
+    activeEditTarget: snapshot?.activeEditTarget,
+    onRenameConversation: (conversationId, title) =>
+      action({ type: 'conversations.rename', conversationId, title }),
+    onArchiveConversation: (conversationId, archived) =>
+      changeConversation({ type: 'conversations.archive', conversationId, archived }),
+    onExportConversation: exportConversation,
+    onDeleteConversation: (conversationId) =>
+      changeConversation({ type: 'conversations.delete', conversationId, confirmed: true }),
+    scopeQuote: options.scopeQuote && visibleSelectionQuote ? { ...options.scopeQuote, ...visibleSelectionQuote } : undefined,
+    quotedMessage,
+    onQuoteMessage: setQuotedMessage,
+    onDismissQuotedMessage: () => setQuotedMessage(undefined),
+
+    onBranchFromMessage: branchFromMessage,
+    references: snapshot?.references?.map((reference) => ({
+      ...reference,
+      sourceKind:
+        reference.kind === 'conversation-excerpt'
+          ? 'conversation-excerpt'
+          : reference.kind === 'shared-preference'
+            ? 'shared-preference'
+            : 'document-snapshot',
+      canRead: reference.status === 'active',
+      canWrite: false,
+    })),
+    onRemoveReference: (referenceId) => {
+      const conversationId = snapshotRef.current?.selectedConversationId
+      if (conversationId)
+        void action({ type: 'references.revoke', conversationId, referenceId }).then((reply) => {
+          if (reply && resourcePreview?.referenceId === referenceId) setResourcePreview(undefined)
+        })
+    },
+    onViewReference: (referenceId) => {
+      const conversationId = snapshotRef.current?.selectedConversationId
+      if (conversationId)
+        void action({ type: 'resources.preview', conversationId, referenceId }).then((reply) => {
+          if (reply?.resourcePreview) setResourcePreview(reply.resourcePreview)
+        })
+    },
+    messages,
+    task,
+    allSubagents,
+    onStopTask: stop,
+    onStopSubtask: stopSubtask,
+    onLoadSubtaskTranscript: loadSubtaskTranscript,
+    onUndoLastAction: options.onUndo,
+    skillsCatalog: (skillPage?.items ?? snapshot?.skills ?? []).map((skill) => ({
+      ...skill,
+      source: 'runtime',
+    })),
+    onSearchConversations: queryConversations,
+    onSearchSkills: (query) => {
+      void querySkills(query)
+    },
+    attachedSkillIds,
+    onToggleSkill: (skillId) =>
+      setAttachedSkillIds((previous) =>
+        previous.includes(skillId)
+          ? previous.filter((item) => item !== skillId)
+          : [...previous, skillId],
+      ),
+    composerPrompt,
+    onComposerPromptChange: rememberDraft,
+    onSend: send,
+    busy: Boolean(snapshot?.tasks.some((item) => active(item.status))) || stopping || scopeOptimisticSends.length > 0,
+    canSend:
+      Boolean(
+        bridge &&
+        snapshot?.selectedConversationId &&
+        snapshot.runtime.state === 'ready' &&
+        snapshot.document.revision !== 'unknown',
+      ) &&
+      !sendPending.current.has(
+        keyOf(snapshot?.document.documentId ?? '', snapshot?.selectedConversationId),
+      ) &&
+      !stopping &&
+      !switching,
+    bridgeStatus,
+    bridgeNotice: bridgeNotice ?? snapshot?.document.authorityError?.message,
+    commandMode: snapshot?.commandMode,
+    onChangeCommandMode: (mode: 'ask' | 'auto' | 'full') => {
+
+      const seq = ++commandModeSeqRef.current
+      const fallbackMode = confirmedCommandModeRef.current ?? snapshotRef.current?.commandMode
+      if (snapshotRef.current) {
+        snapshotRef.current = { ...snapshotRef.current, commandMode: mode }
+      }
+      setSnapshot((prev) => (prev ? { ...prev, commandMode: mode } : prev))
+      void action({ type: 'settings.commandMode', commandMode: mode }).then((reply) => {
+        if (reply || commandModeSeqRef.current !== seq) return
+        if (fallbackMode !== undefined) {
+          if (snapshotRef.current) {
+            snapshotRef.current = { ...snapshotRef.current, commandMode: fallbackMode }
+          }
+          setSnapshot((prev) => (prev ? { ...prev, commandMode: fallbackMode } : prev))
+        }
+        void synchronize(true)
+      })
+    },
+    onPickAttachments: () => {
+      const conversationId = snapshotRef.current?.selectedConversationId
+      if (conversationId) void action({ type: 'resources.pick', conversationId })
+    },
+    onPickDirectory: () => {
+      const conversationId = snapshotRef.current?.selectedConversationId
+      if (conversationId)
+        void action({ type: 'resources.pick', conversationId, selection: 'directory' })
+    },
+    onListTools: async () => {
+      const conversationId = snapshotRef.current?.selectedConversationId
+      if (!conversationId) return []
+      const reply = await invoke({ type: 'tools.list', conversationId }, { apply: false })
+      return reply?.toolPalette ?? []
+    },
+    open: options.open ?? true,
+    hideRail: options.hideRail ?? false,
+    onCollapse: options.onCollapse,
+    onExpand: options.onExpand,
+    className: options.className,
+    onOpenModelSettings: options.onOpenModelSettings,
+    renderModelPicker: options.renderModelPicker,
+    navs: options.navs,
+    onExtensionsChanged: () => {
+      void querySkills(catalogFilters.current.skillQuery)
+      void synchronize(true)
+    },
+  }
+
+  useEffect(() => onExtensionChanges(() => { void querySkills(catalogFilters.current.skillQuery); void synchronize(true) }), [querySkills, synchronize])
+  const autoRunKey = useRef<string | undefined>(undefined)
+  const notifiedRuns = useRef(new Set<string>())
+  useEffect(() => {
+    for (const item of snapshot?.tasks ?? []) {
+      if (!item.parentTaskId && active(item.status)) observedActiveRuns.current.add(item.runId)
+      if (
+        !item.parentTaskId &&
+        !active(item.status) &&
+        observedActiveRuns.current.has(item.runId) &&
+        item.receiptIds.length &&
+        !notifiedRuns.current.has(item.runId)
+      ) {
+        notifiedRuns.current.add(item.runId)
+        try {
+          options.onRunDone?.()
+        } catch (error) {
+          setBridgeNotice(messageOf(error))
+        }
+      }
+    }
+    while (notifiedRuns.current.size > 64)
+      notifiedRuns.current.delete(notifiedRuns.current.values().next().value!)
+  }, [snapshot, options.onRunDone])
+  useEffect(() => {
+    const text = options.presetPrompt ?? options.initialPrompt
+    if (
+      !options.autoRun ||
+      !text ||
+      !snapshot?.selectedConversationId ||
+      snapshot.runtime.state !== 'ready' ||
+      snapshot.document.revision === 'unknown'
+    )
+      return
+    const key = snapshot.document.documentId + ':' + (options.presetKey ?? text)
+    if (autoRunKey.current === key) return
+    autoRunKey.current = key
+    void send(text)
+  }, [
+    options.autoRun,
+    options.presetPrompt,
+    options.presetKey,
+    options.initialPrompt,
+    snapshot,
+    send,
+  ])
+  useEffect(() => {
+    if (!options.presetPrompt) return
+    const presetToken = `${options.presetKey ?? ''}::${options.presetPrompt}`
+    if (appliedPresetIdRef.current === presetToken) return
+
+    if (!options.autoRun || (snapshot && snapshot.runtime.state !== 'ready')) {
+      appliedPresetIdRef.current = presetToken
+      rememberDraft(options.presetPrompt)
+    }
+  }, [
+    options.presetKey,
+    options.presetPrompt,
+    options.autoRun,
+    snapshot?.runtime.state,
+    rememberDraft,
+  ])
+
+  const reportedReviewsRef = useRef(new Set<string>())
+  useEffect(() => {
+    if (typeof window === 'undefined' || !bridge) return
+    const onAiChange = (event: Event) => {
+      const detail = (event as CustomEvent<AiChangeEventDetail>).detail
+      if (!detail) return
+      if (detail.phase !== 'settling' && detail.phase !== 'idle') return
+      if (detail.reason !== 'keep' && detail.reason !== 'revert') return
+      const current = snapshotRef.current
+      const conversationId = current?.selectedConversationId ?? selected.current.conversationId
+      if (!conversationId) return
+
+      const decision = detail.reason === 'keep' ? 'accept' : 'revert'
+      const dedupeKey = detail.reviewId
+        ? `${conversationId}:${detail.reviewId}:${decision}`
+        : detail.callId
+          ? `${conversationId}:${detail.callId}:${decision}`
+          : `${conversationId}:${decision}:${detail.at}`
+      if (reportedReviewsRef.current.has(dedupeKey)) return
+      reportedReviewsRef.current.add(dedupeKey)
+      while (reportedReviewsRef.current.size > 128) {
+        reportedReviewsRef.current.delete(reportedReviewsRef.current.values().next().value!)
+      }
+
+      let resolvedRunId = detail.runId
+      if (!resolvedRunId && detail.callId && current) {
+        const msgWithCall = current.messages.find(
+          (m) =>
+            m.toolCallId === detail.callId ||
+            m.toolCalls?.some((c) => c.toolCallId === detail.callId),
+        )
+        resolvedRunId = msgWithCall?.runId
+      }
+      if (!resolvedRunId && current) {
+        resolvedRunId = current.tasks.filter((t) => !t.parentTaskId).at(-1)?.runId
+      }
+
+      const operationId = detail.operationId ?? detail.callId
+      const summary =
+        detail.summary ??
+        (detail.replace
+          ? decision === 'revert'
+            ? 'Reverted AI rewrite'
+            : 'Accepted AI rewrite'
+          : decision === 'revert'
+            ? 'Reverted AI insertion'
+            : 'Accepted AI insertion')
+
+      void action({
+        type: 'review.decision',
+        conversationId,
+        ...(resolvedRunId ? { runId: resolvedRunId } : {}),
+        decision,
+        ...(operationId ? { operationId } : {}),
+        ...(summary ? { summary } : {}),
+      })
+    }
+    window.addEventListener(AI_CHANGE_EVENT, onAiChange)
+    return () => {
+      window.removeEventListener(AI_CHANGE_EVENT, onAiChange)
+    }
+  }, [bridge, action])
+
+  const argumentStreamsCallbackRef = useRef(options.onToolArgumentStreams)
+  argumentStreamsCallbackRef.current = options.onToolArgumentStreams
+  useEffect(() => {
+    argumentStreamsCallbackRef.current?.(streams.current.arguments(), snapshot)
+  }, [streamTick, snapshot])
+
+  return {
+    snapshot,
+    argumentStreams: streams.current.arguments(),
+    panelProps,
+    answerInteraction,
+    refresh: () => synchronize(true),
+    action,
+    legacyPage,
+    legacyTitle,
+    readLegacy,
+    closeLegacy: () => {
+      legacySelection.current = undefined
+      setLegacyPage(undefined)
+    },
+    resourcePreview,
+    closeResourcePreview: () => setResourcePreview(undefined),
+    nextHistoryCursor: olderHistory ? olderHistory.next : snapshot?.nextHistoryCursor,
+    nextConversationCursor: conversationPage
+      ? conversationPage.next
+      : snapshot?.nextConversationCursor,
+    nextSkillOffset: skillPage ? skillPage.next : snapshot?.nextSkillOffset,
+    loadMoreHistory,
+    loadMoreConversations: () => {
+      const cursor = conversationPage ? conversationPage.next : snapshot?.nextConversationCursor
+      if (cursor)
+        void queryConversations(
+          catalogFilters.current.conversationQuery,
+          catalogFilters.current.includeArchived,
+          cursor,
+        )
+    },
+    loadMoreSkills: () => {
+      const offset = skillPage ? skillPage.next : snapshot?.nextSkillOffset
+      if (offset !== undefined) void querySkills(catalogFilters.current.skillQuery, offset)
+    },
+  }
+}

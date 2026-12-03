@@ -1,0 +1,87 @@
+@import 'katex/dist/katex.min.css';
+
+.ai-md-math-block {
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.ai-md-diagram {
+  max-width: 100%;
+  margin: 8px 0 14px;
+  overflow: auto;
+}
+
+.ai-md-diagram img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.ai-md-diagram-error {
+  color: var(--as-secondary);
+  font-size: var(--as-text-compact);
+  overflow-wrap: anywhere;
+}
+
+.ai-md-table-wrap {
+  overflow-x: auto;
+  margin: 8px 0 14px;
+  border-radius: var(--as-radius-row);
+  border: 1px solid var(--as-separator);
+  background: var(--as-surface);
+}
+
+.ai-md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--as-text-control);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-md-table th,
+.ai-md-table td {
+  border-bottom: 1px solid var(--as-separator);
+  border-right: 1px solid var(--as-separator);
+  padding: 7px 11px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.ai-md-table th:last-child,
+.ai-md-table td:last-child {
+  border-right: none;
+}
+
+.ai-md-table tr:last-child td {
+  border-bottom: none;
+}
+
+.ai-md-table th {
+  background: var(--as-surface-subtle);
+  color: var(--as-text);
+  font-weight: 600;
+}
+
+.ai-md-pre {
+  margin: 8px 0 14px;
+  padding: 12px 14px;
+  border-radius: var(--as-radius-row);
+  background: var(--as-code-background);
+  color: var(--as-code-text);
+  overflow-x: auto;
+  line-height: 1.55;
+  font-size: var(--as-text-compact);
+  font-family: var(--as-font-mono);
+}
+
+.ai-md .ai-md-pre code {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  white-space: pre;
+}

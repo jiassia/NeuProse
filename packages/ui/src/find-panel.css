@@ -1,0 +1,139 @@
+@keyframes as-ios-find-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.find-panel {
+  position: relative;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 12px 6px;
+  padding: 9px 14px;
+  border-radius: var(--as-radius-smallCard);
+  border: 1px solid var(--as-chrome-rim);
+  background: var(--as-chrome-tint);
+  backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
+  -webkit-backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
+  color: var(--as-text);
+  box-shadow: var(--as-shadow-chrome);
+  font-family: var(--as-font-ui);
+  animation: as-ios-find-in var(--as-motion-medium) var(--as-spring-snappy);
+}
+
+.find-row,
+.find-field-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.find-input {
+  flex: 1 1 180px;
+  min-width: 150px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  background: var(--as-surface-subtle);
+  color: var(--as-text);
+  font-family: inherit;
+  font-size: var(--as-text-compact);
+  outline: none;
+  transition: border-color var(--as-motion-fast) ease, background var(--as-motion-fast) ease;
+}
+
+.find-input:focus {
+  border-color: var(--as-accent);
+  background: var(--as-surface);
+}
+
+.find-count {
+  min-width: 44px;
+  text-align: center;
+  font-size: var(--as-text-caption);
+  color: var(--as-secondary);
+  font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+}
+
+.find-opt,
+.find-btn,
+.find-nav,
+.find-close,
+.find-toggle,
+.find-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--as-radius-field);
+  background: transparent;
+  color: var(--as-text);
+  font-family: inherit;
+  font-size: var(--as-text-compact);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--as-motion-fast) ease, color var(--as-motion-fast) ease, border-color var(--as-motion-fast) ease;
+}
+
+.find-opt:hover:not(:disabled),
+.find-btn:hover:not(:disabled),
+.find-nav:hover:not(:disabled),
+.find-close:hover:not(:disabled),
+.find-toggle:hover:not(:disabled),
+.find-action:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.find-opt.on,
+.find-toggle.active,
+.find-toggle[aria-pressed='true'] {
+  background: var(--as-selection);
+  color: var(--as-selection-text);
+  border-color: rgba(0, 102, 214, 0.16);
+}
+
+.find-action {
+  border-color: var(--as-separator);
+  background: var(--as-surface-subtle);
+}
+
+.find-action.primary {
+  border-color: var(--as-action);
+  background: var(--as-action);
+  color: var(--as-on-action);
+}
+
+.find-action.primary:hover:not(:disabled) {
+  background: var(--as-action-hover);
+}
+
+.find-btn:disabled,
+.find-nav:disabled,
+.find-action:disabled {
+  color: var(--as-secondary);
+  opacity: 0.4;
+  cursor: default;
+}
+
+.search-hit {
+  background: var(--search-hit-bg);
+  border-radius: var(--as-radius-compact);
+}
+
+.search-hit-active {
+  background: var(--search-hit-active-bg);
+  color: var(--search-hit-active-ink);
+}

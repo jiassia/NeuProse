@@ -1,0 +1,28 @@
+import type { zh } from './zh'
+
+export const en = {
+  panelOptions: 'Panel options',
+  dockLeft: 'Dock left',
+  dockRight: 'Dock right',
+  dockFloating: 'Floating',
+  showAiChanges: 'Show AI changes',
+  subagentCatalogCount: '{count} subagents',
+  subagentCatalogRunning: '{count} subagents · {running} running',
+  subagentCatalogTitle: 'Subagents',
+  subagentStop: 'Stop',
+  subagentStopping: 'Stopping',
+  subagentStopped: 'Stopped',
+  subagentViewTranscript: 'Transcript',
+  subagentTranscriptTitle: 'Subagent transcript',
+  subagentNoMessages: 'No messages yet',
+  subagentLoading: 'Loading transcript…',
+  subagentLoadFailed: 'Failed to load transcript',
+  toolErrorBadge: 'Failed',
+  toolStepsExecuted: 'Executed {count} steps',
+  commandModeAsk: 'Ask every time',
+  commandModeAuto: 'Auto-approve',
+  commandModeFull: 'Allow everything',
+  commandModeTipAsk: 'Execution approval: Ask every time (confirm before running sandboxed commands; click to switch)',
+  commandModeTipAuto: 'Execution approval: Auto-approve (run commands automatically in sandbox; click to switch)',
+  commandModeTipFull: 'Execution approval: Allow everything (unrestricted access for trusted tasks; click to switch)',
+} satisfies Record<keyof typeof zh, string>

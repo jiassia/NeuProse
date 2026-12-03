@@ -1,0 +1,3931 @@
+:root {
+  --accent: #c43e1c;
+  --accent-dark: #a33517;
+  --accent-soft: #fbeae5;
+
+  --pdf-error: var(--as-error);
+  --pdf-ok: var(--as-success);
+  --pdf-sig-warn: var(--as-warning);
+  --pdf-swatch-ring: rgba(0, 0, 0, 0.14);
+
+  --pdf-paper: #ffffff;
+  --pdf-on-accent: #ffffff;
+  --pdf-select: #c43e1c;
+  --pdf-select-glow: rgba(196, 62, 28, 0.85);
+  --pdf-ink-highlight: #ffde59;
+  --pdf-ink-underline: #2b66ff;
+  --pdf-ink-strike: #db3830;
+  --pdf-redaction-stripe-dark: rgba(0, 0, 0, 0.72);
+  --pdf-redaction-stripe-light: rgba(58, 58, 58, 0.78);
+  --pdf-redaction-border: #d93333;
+  --pdf-form-border: rgba(60, 120, 216, 0.55);
+  --pdf-form-bg: rgba(235, 243, 255, 0.55);
+  --pdf-form-text: #222222;
+  --pdf-form-control-border: #333333;
+  --pdf-form-control-mark: #111111;
+  --pdf-sign-drop-bg: rgba(196, 62, 28, 0.06);
+  --pdf-search-hit-bg: rgba(255, 214, 0, 0.35);
+  --pdf-search-hit-cur-bg: rgba(255, 150, 50, 0.55);
+  --pdf-search-hit-cur-outline: #f08c00;
+  --pdf-link-hover-bg: rgba(196, 62, 28, 0.12);
+  --pdf-link-hover-ring: rgba(196, 62, 28, 0.35);
+  --pdf-text-selection: rgba(56, 108, 255, 0.32);
+  --pdf-page-hover-outline: rgba(0, 0, 0, 0.35);
+  --pdf-textedit-paper: #ffffff;
+  --pdf-textedit-ink: #111111;
+  --pdf-textedit-ring: rgba(196, 62, 28, 0.9);
+  --pdf-textedit-hover-bg: rgba(196, 62, 28, 0.1);
+  --pdf-textblock-ring: rgba(96, 99, 102, 0.4);
+  --pdf-textblock-ring-hover: rgba(196, 62, 28, 0.65);
+  --pdf-textblock-hover-bg: rgba(196, 62, 28, 0.05);
+  --pdf-imgedit-hover-bg: rgba(196, 62, 28, 0.08);
+  --pdf-imgedit-veil-bg: rgba(255, 255, 255, 0.62);
+  --pdf-imgedit-ghost-bg: rgba(196, 62, 28, 0.06);
+  --pdf-checkerboard-a: #d5d5d5;
+  --pdf-checkerboard-b: #ffffff;
+  --pdf-shadow-pin: 0 2px 6px rgba(0, 0, 0, 0.26);
+
+  --pdf-toast-bg: rgba(28, 28, 32, 0.92);
+  --pdf-toast-text: #f5f5f7;
+  --pdf-toast-action: #7ab8ff;
+
+  --pdf-sign-surface: var(--pdf-paper);
+}
+
+[data-theme='dark'] {
+  --accent: #e8663f;
+  --accent-dark: #d4552f;
+  --accent-soft: #43261d;
+  --pdf-swatch-ring: rgba(255, 255, 255, 0.28);
+  --pdf-sign-surface: var(--as-surface-subtle);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='dark']) {
+    --accent: #e8663f;
+    --accent-dark: #d4552f;
+    --accent-soft: #43261d;
+    --pdf-swatch-ring: rgba(255, 255, 255, 0.28);
+    --pdf-sign-surface: var(--as-surface-subtle);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+:root {
+  --ui-cjk: 'PingFang SC', 'Microsoft YaHei';
+}
+
+:root:lang(ja) {
+  --ui-cjk: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Yu Gothic', 'Meiryo';
+}
+
+:root:lang(ko) {
+  --ui-cjk: 'Apple SD Gothic Neo', 'Malgun Gothic';
+}
+
+:root:lang(zh-TW) {
+  --ui-cjk: 'PingFang TC', 'Microsoft JhengHei';
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--as-font-ui);
+  font-size: var(--as-text-compact);
+  color: var(--as-text);
+  background: var(--as-workspace);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font-family: inherit;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--as-workspace);
+  color: var(--as-text);
+}
+
+.app-main {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  background: var(--as-workspace);
+}
+
+.app-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  background: var(--as-workspace);
+}
+
+.pdf-placeholder {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--as-secondary);
+  font-size: var(--as-text-body);
+}
+
+.app .ribbon:not([data-ribbon-body]) {
+  flex-shrink: 0;
+  background: transparent;
+  border-bottom: none;
+  margin: var(--np-ribbon-margin);
+  padding-bottom: 0;
+  user-select: none;
+}
+
+.app .ribbon .ribbon-tabs {
+  height: var(--np-ribbon-bar-height);
+  min-height: var(--np-ribbon-bar-height);
+  margin: 0;
+  padding: var(--np-ribbon-bar-padding);
+  gap: 6px;
+  border-radius: var(--as-radius-capsule);
+}
+
+.ribbon-tabs-spacer {
+  flex: 1;
+}
+
+.app .ribbon .ribbon-tab {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--as-radius-capsule);
+  border-bottom: none;
+  font-size: var(--as-text-tab);
+  font-weight: 500;
+  color: var(--as-secondary);
+  transition:
+    background-color var(--as-motion-fast) var(--as-spring-ease),
+    color var(--as-motion-fast) var(--as-spring-ease),
+    box-shadow var(--as-motion-medium) var(--as-spring-ease),
+    transform var(--as-motion-fast) var(--as-spring-press);
+}
+
+.app .ribbon .ribbon-tab:hover:not(.active):not(:disabled) {
+  background: var(--as-ribbon-btn-hover);
+  color: var(--as-text);
+}
+
+.app .ribbon .ribbon-tab.active {
+  background: var(--as-ribbon-tab-active);
+  color: var(--as-text);
+  font-weight: 600;
+  border-color: var(--as-chrome-stroke);
+  box-shadow: var(--as-ribbon-tab-shadow);
+}
+
+.app .ribbon .ribbon-tab.active::after {
+  display: none;
+  content: none;
+}
+
+.app .ribbon .qa-btn {
+  width: 30px;
+  height: 30px;
+  border: none;
+  background: transparent;
+  border-radius: var(--as-radius-capsule);
+  color: var(--as-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-exit),
+    transform var(--as-motion-fast) var(--as-spring-press);
+}
+
+.app .ribbon .qa-btn:hover:not(:disabled) {
+  background: var(--as-ribbon-btn-hover);
+}
+
+.app .ribbon .qa-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.app .ribbon .qa-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.app .ribbon .qa-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--as-ribbon-divider);
+  flex-shrink: 0;
+}
+
+.app .ribbon .tb-readonly,
+.app .ribbon .tb-save-pending,
+.app .ribbon .tb-save-ok,
+.app .ribbon .tb-save-error,
+.app .ribbon .tb-form-warning {
+  padding: 2px 9px;
+  border-radius: var(--as-radius-capsule);
+  font-size: var(--as-text-caption);
+  font-weight: 500;
+  margin-right: 4px;
+  white-space: nowrap;
+}
+
+.tb-readonly,
+.tb-save-pending {
+  color: var(--as-secondary);
+}
+
+.tb-save-ok {
+  color: var(--pdf-ok);
+}
+
+.tb-save-error {
+  color: var(--pdf-error);
+}
+
+.app .ribbon .tb-form-warning {
+  background: var(--as-danger-soft);
+  color: var(--pdf-error);
+  font-weight: 600;
+}
+
+.app .ribbon .file-tab-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.app .ribbon .ribbon-tab-file {
+  margin-right: 2px;
+}
+
+.app .ribbon .ribbon-mode-cluster {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+  flex-shrink: 0;
+}
+
+.app .ribbon .ribbon-density-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: var(--as-radius-capsule);
+  color: var(--as-text);
+}
+
+.app .ribbon .ribbon-density-btn.active {
+  background: var(--as-selection);
+  color: var(--as-selection-text);
+}
+
+.app .ribbon:not(.ribbon-compact) .ribbon-body {
+  height: var(--as-ribbon-deck-height, 124px);
+  min-height: var(--as-ribbon-deck-height, 124px);
+  max-height: var(--as-ribbon-deck-height, 124px);
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--np-ribbon-deck-padding);
+  gap: 6px;
+  border-radius: var(--as-radius-card);
+}
+
+.app .ribbon .ribbon-group {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: var(--as-ribbon-island);
+  border: none;
+  border-radius: var(--as-radius-smallCard);
+  padding: 4px 7px;
+  box-shadow: none;
+  flex-shrink: 0;
+  transition: background-color var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.app .ribbon .ribbon-group + .ribbon-group::before {
+  content: '';
+  position: absolute;
+  left: -3px;
+  top: 14%;
+  bottom: 16%;
+  width: 1px;
+  background: var(--as-ribbon-divider);
+  pointer-events: none;
+}
+
+.app .ribbon .ribbon-group:hover {
+  background: var(--as-ribbon-island-hover);
+}
+
+.app .ribbon .ribbon-group-items {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: 1;
+}
+
+.app .ribbon .ribbon-group > .ribbon-group-label {
+  order: 2;
+  margin-top: 3px;
+  font-size: var(--as-text-caption);
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--as-secondary);
+  text-align: center;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.app .ribbon .ribbon-sep {
+  display: none;
+}
+
+.app .ribbon .rb-big {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  border-radius: var(--as-radius-field);
+  padding: 5px 9px 6px;
+  font-size: var(--as-text-caption);
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--as-text);
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-exit),
+    color var(--as-motion-fast) var(--as-ease-exit),
+    transform var(--as-motion-fast) var(--as-spring-press);
+}
+
+.app .ribbon .rb-big > span:last-child {
+  font-size: var(--as-text-caption);
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.app .ribbon .rb-big-icon {
+  min-height: 28px;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  color: inherit;
+  border-radius: var(--as-radius-field);
+  padding: 2px 4px;
+  margin: 0 -2px;
+}
+
+.app .ribbon .rb-big .rb-big-icon svg:not(.rb-caret) {
+  width: var(--as-ribbon-icon-large);
+  height: var(--as-ribbon-icon-large);
+}
+
+.app .ribbon .rb-big:hover:not(:disabled) {
+  background: var(--as-ribbon-btn-hover);
+}
+
+.app .ribbon .rb-big:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.app .ribbon .rb-big:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.app .ribbon .rb-big.active,
+.app .ribbon .rb-big.active:hover:not(:disabled) {
+  background: var(--as-selection);
+  color: var(--as-selection-text);
+}
+
+.app .ribbon .rb-big:is(:hover, .active) .rb-big-icon {
+  background: transparent;
+  color: inherit;
+}
+
+.rb-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+}
+
+.rb-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.rb-col .rb-row {
+  justify-content: center;
+}
+
+.app .ribbon .rb-small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  border: none;
+  background: transparent;
+  border-radius: var(--as-radius-compact);
+  padding: 3px 8px;
+  font-size: var(--as-text-caption);
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+  color: var(--as-text);
+  white-space: nowrap;
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-exit),
+    transform var(--as-motion-fast) var(--as-spring-press);
+}
+
+.app .ribbon .rb-small > span {
+  font-size: var(--as-text-caption);
+  font-weight: 400;
+}
+
+.app .ribbon .rb-small:hover:not(:disabled) {
+  background: var(--as-ribbon-btn-hover);
+}
+
+.app .ribbon .rb-small:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.rb-icon,
+.app .ribbon .rb-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  border-radius: var(--as-radius-field);
+  font-size: var(--as-text-caption);
+  font-weight: 400;
+  cursor: pointer;
+  color: var(--as-text);
+  padding: 0 5px;
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-exit),
+    transform var(--as-motion-fast) var(--as-spring-press);
+}
+
+.rb-icon:hover:not(:disabled),
+.app .ribbon .rb-icon:hover:not(:disabled) {
+  background: var(--as-ribbon-btn-hover);
+}
+
+.rb-icon:active:not(:disabled),
+.app .ribbon .rb-icon:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.rb-icon:disabled,
+.app .ribbon .rb-icon:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.app .ribbon :is(.rb-small, .rb-icon) svg:not(.rb-caret) {
+  width: var(--as-ribbon-icon-small);
+  height: var(--as-ribbon-icon-small);
+}
+
+.app .ribbon .tb-page-input {
+  width: 44px;
+  height: 28px;
+  border: 1px solid var(--as-separator);
+  border-radius: var(--as-radius-field);
+  text-align: center;
+  font-size: var(--as-text-compact);
+  font-variant-numeric: tabular-nums;
+  background: var(--as-surface);
+  color: var(--as-text);
+  padding: 0 6px;
+  transition:
+    border-color var(--as-motion-fast) var(--as-ease-exit),
+    box-shadow var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.app .ribbon .rb-col .tb-page-input {
+  height: 28px;
+}
+
+.app .ribbon .rb-col .rb-icon {
+  min-width: 28px;
+  height: 28px;
+}
+
+.app .ribbon .tb-page-input:focus,
+.app .ribbon .tb-page-input:focus-visible {
+  outline: none;
+  border-color: var(--as-focus);
+  box-shadow: 0 0 0 3px var(--as-focus-ring);
+}
+
+.app .ribbon .tb-page-total,
+.app .ribbon .tb-zoom,
+.app .ribbon .form-ribbon-progress {
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.app .ribbon .tb-page-total {
+  margin: 0 4px;
+}
+
+.app .ribbon .tb-zoom {
+  min-width: 42px;
+  text-align: center;
+}
+
+.app .ribbon .form-ribbon-progress {
+  min-width: 72px;
+  padding: 0 8px;
+  text-align: center;
+}
+
+.ribbon-compact .ribbon-body {
+  height: 45px;
+  padding-top: 5px;
+  padding-bottom: 1px;
+}
+
+.app .ribbon.ribbon-compact .ribbon-body {
+  height: 54px;
+  min-height: 54px;
+  padding: 4px 10px;
+  gap: 5px;
+  border-radius: var(--as-radius-smallCard);
+}
+
+.ribbon-compact .rb-big {
+  gap: 0;
+  padding: 2px 5px;
+}
+
+.app .ribbon.ribbon-compact .rb-big {
+  flex-direction: row;
+  height: 30px;
+  padding: 2px 7px;
+  border-radius: var(--as-radius-field);
+}
+
+.ribbon-compact .rb-big-icon {
+  min-height: 22px;
+  flex: none;
+  padding: 1px 3px;
+  margin: 0 -2px;
+}
+
+.app .ribbon.ribbon-compact .rb-big-icon {
+  min-height: 22px;
+  padding: 0 2px;
+  margin: 0;
+}
+
+.ribbon-compact .rb-big > span:not(.rb-big-icon),
+.app .ribbon .np-ribbon-compact-labels .ribbon-group:not([data-np-open]) .rb-big > span:not(.rb-big-icon) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.ribbon-compact .ribbon-group {
+  padding: 0 3px;
+}
+
+.app .ribbon.ribbon-compact .ribbon-group {
+  flex-direction: row;
+  align-items: center;
+  min-height: 40px;
+  padding: 2px 6px;
+  border-radius: var(--as-radius-row);
+}
+
+.ribbon-compact .rb-col {
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+}
+
+.app .ribbon.ribbon-compact .rb-icon {
+  height: 26px;
+}
+
+.app .ribbon.ribbon-compact .tb-page-input {
+  height: 26px;
+}
+
+.rb-caret {
+  flex-shrink: 0;
+  display: block;
+}
+
+.rb-big-icon .rb-caret {
+  margin-left: 3px;
+  color: var(--as-secondary);
+}
+
+.rb-big-icon-colored {
+  position: relative;
+  display: flex;
+}
+
+.rb-big-icon-colored .rb-color-bar {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: -1px;
+  height: 3px;
+  border-radius: var(--as-radius-compact);
+  border: 1px solid var(--pdf-swatch-ring);
+}
+
+.rb-drop-wrap {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  anchor-name: --rb-drop-wrap;
+  anchor-scope: --rb-drop-wrap;
+}
+
+.app .ribbon .rb-split .rb-big-icon {
+  gap: 0;
+  padding: 0;
+}
+
+.app .ribbon .rb-split .rb-split-main {
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
+  padding: 2px 3px 2px 4px;
+  border-radius: var(--as-radius-field) 0 0 var(--as-radius-field);
+}
+
+.app .ribbon .rb-split .rb-caret-hit {
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
+  padding: 2px 4px 2px 2px;
+  border-radius: 0 var(--as-radius-field) var(--as-radius-field) 0;
+  color: var(--as-secondary);
+}
+
+.app .ribbon .rb-split .rb-caret-hit .rb-caret {
+  margin-left: 0;
+}
+
+.app .ribbon .rb-split:hover:not(:disabled) .rb-split-main,
+.app .ribbon .rb-split:hover:not(:disabled) .rb-caret-hit {
+  background: transparent;
+}
+
+.app .ribbon .rb-split:not(:disabled) .rb-split-main:hover,
+.app .ribbon .rb-split:not(:disabled) .rb-caret-hit:hover,
+.app .ribbon .rb-split .rb-caret-hit.active {
+  background: var(--as-selection);
+  color: var(--as-selection-text);
+}
+
+.rb-drop {
+  position: fixed;
+  position-anchor: --rb-drop-wrap;
+  top: calc(anchor(bottom) + 6px);
+  left: anchor(left);
+  position-try-fallbacks: flip-inline;
+  position-visibility: anchors-visible;
+  z-index: 1200;
+}
+
+.rb-drop.pdf-color-popover {
+  right: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+}
+
+.pdf-sel-popup,
+.pdf-del-popup {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-micro);
+  padding: var(--as-menu-padding);
+  background: var(--as-glass-card);
+  backdrop-filter: var(--as-glass-blur-popover);
+  -webkit-backdrop-filter: var(--as-glass-blur-popover);
+  border: 1px solid var(--as-glass-border);
+  border-radius: var(--as-radius-smallCard);
+  box-shadow: var(--as-shadow-popover);
+  transform: translateX(-50%);
+  user-select: none;
+  animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
+}
+
+.pdf-sel-popup button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 5px;
+  border: none;
+  background: transparent;
+  border-radius: var(--as-radius-field);
+  color: var(--as-text);
+  cursor: pointer;
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-exit),
+    transform var(--as-motion-fast) var(--as-spring-press);
+}
+
+.pdf-sel-popup button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.pdf-sel-popup button:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.pdf-sel-popup button.is-active {
+  background: var(--as-selection);
+  color: var(--as-selection-text);
+}
+
+.pdf-sel-popup-sep,
+.pdf-del-popup-sep {
+  align-self: stretch;
+  width: 1px;
+  margin: 4px 2px;
+  background: var(--as-separator);
+  flex-shrink: 0;
+}
+
+.pdf-sel-popup button.pdf-sel-ask {
+  width: auto;
+  gap: 5px;
+  padding: 0 9px;
+  font-size: var(--as-text-compact);
+  font-weight: 500;
+  color: var(--as-action-text);
+}
+
+.sel-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--as-radius-compact);
+  font-size: var(--as-text-caption);
+  font-weight: 700;
+}
+
+.sel-swatch-hl {
+  background: var(--pdf-ink-highlight);
+  box-shadow: inset 0 0 0 1px var(--pdf-swatch-ring);
+}
+
+.sel-swatch-ul {
+  color: var(--pdf-ink-underline);
+  text-decoration: underline;
+}
+
+.sel-swatch-st {
+  color: var(--pdf-ink-strike);
+  text-decoration: line-through;
+}
+
+.pdf-del-popup button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  padding: 0 8px;
+  border-radius: var(--as-radius-field);
+  font-size: var(--as-text-compact);
+  font-weight: 500;
+  color: var(--as-text);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-exit),
+    color var(--as-motion-fast) var(--as-ease-exit),
+    transform var(--as-motion-fast) var(--as-spring-press);
+}
+
+.pdf-del-popup button:has(> svg:only-child) {
+  padding: 0 6px;
+}
+
+.pdf-del-popup button svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.pdf-del-popup button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.pdf-del-popup button:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.pdf-del-popup .pdf-del-popup-danger {
+  color: var(--as-error);
+}
+
+.pdf-del-popup .pdf-del-popup-danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+  color: var(--as-error);
+}
+
+.pdf-opacity-menu {
+  min-width: 120px;
+}
+
+.ai-ask-pop {
+  position: fixed;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-sm);
+  padding: 14px;
+  border: 1px solid var(--as-glass-border);
+  border-radius: var(--as-radius-smallCard);
+  background: var(--as-glass-card);
+  backdrop-filter: var(--as-glass-blur-popover);
+  -webkit-backdrop-filter: var(--as-glass-blur-popover);
+  box-shadow: var(--as-shadow-popover);
+  animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
+}
+
+.ai-ask-pop-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--as-radius-capsule);
+  background: transparent;
+  color: var(--as-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-exit),
+    color var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.ai-ask-pop-close:hover {
+  background: var(--hover);
+  color: var(--as-text);
+}
+
+.ai-ask-pop-close:focus-visible {
+  outline: 2px solid var(--as-focus);
+  outline-offset: 1px;
+}
+
+.ai-ask-pop-title {
+  padding-right: 28px;
+  font-size: var(--as-text-control);
+  font-weight: 600;
+  color: var(--as-text);
+}
+
+.ai-ask-pop-sub {
+  margin-top: -2px;
+  font-size: var(--as-text-caption);
+  color: var(--as-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-ask-pop-input {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  background: var(--as-surface);
+  color: var(--as-text);
+  font-family: var(--as-font-ui);
+  font-size: var(--as-text-control);
+  outline: none;
+  transition:
+    border-color var(--as-motion-fast) var(--as-ease-exit),
+    box-shadow var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.ai-ask-pop-input:focus {
+  border-color: var(--as-focus);
+  box-shadow: 0 0 0 3px var(--as-focus-ring);
+}
+
+.ai-ask-pop-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ai-ask-chip {
+  min-height: 24px;
+  padding: 3px 10px;
+  border: 1px solid var(--as-separator);
+  border-radius: var(--as-radius-capsule);
+  background: var(--as-surface-subtle);
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-exit),
+    color var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.ai-ask-chip:hover {
+  background: var(--hover);
+  color: var(--as-text);
+}
+
+.ai-ask-pop-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.ai-ask-confirm {
+  min-height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--as-action);
+  border-radius: var(--as-radius-field);
+  background: var(--as-action);
+  color: var(--as-on-action);
+  font-size: var(--as-text-compact);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.ai-ask-confirm:hover:not(:disabled) {
+  background: var(--as-action-hover);
+  border-color: var(--as-action-hover);
+}
+
+.ai-ask-confirm:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.app .pdf-search-bar {
+  position: absolute;
+  top: 10px;
+  right: 20px;
+  z-index: 40;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: var(--as-menu-padding);
+  background: var(--as-glass-card);
+  backdrop-filter: var(--as-glass-blur-popover);
+  -webkit-backdrop-filter: var(--as-glass-blur-popover);
+  border: 1px solid var(--as-glass-border);
+  border-radius: var(--as-radius-smallCard);
+  box-shadow: var(--as-shadow-popover);
+  animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
+}
+
+.pdf-search-input {
+  width: 192px;
+  height: 28px;
+  border: 1px solid var(--as-separator);
+  border-radius: var(--as-radius-field);
+  padding: 0 10px;
+  font-size: var(--as-text-compact);
+  background: var(--as-surface);
+  color: var(--as-text);
+  transition:
+    border-color var(--as-motion-fast) var(--as-ease-exit),
+    box-shadow var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-search-input:focus {
+  outline: none;
+  border-color: var(--as-focus);
+  box-shadow: 0 0 0 3px var(--as-focus-ring);
+}
+
+.pdf-search-count {
+  min-width: 54px;
+  text-align: center;
+  font-size: var(--as-text-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--as-secondary);
+  white-space: nowrap;
+}
+
+.pdf-search-bar .pdf-search-opt {
+  font-size: var(--as-text-caption);
+  font-weight: 500;
+}
+
+.pdf-search-bar .pdf-search-opt.is-active {
+  background: var(--as-selection);
+  color: var(--as-selection-text);
+}
+
+.pdf-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 38px;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  background: var(--pdf-toast-bg);
+  color: var(--pdf-toast-text);
+  font-size: var(--as-text-compact);
+  border-radius: var(--as-radius-capsule);
+  box-shadow: var(--as-shadow-popover);
+}
+
+.pdf-toast button {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--pdf-toast-action);
+  font-size: var(--as-text-compact);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pdf-toast button:hover {
+  text-decoration: underline;
+}
+
+.pdf-toast-notice {
+  bottom: 76px;
+  max-width: min(70vw, 560px);
+}
+
+.pdf-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  background: var(--as-workspace);
+}
+
+.pdf-thumbs,
+.pdf-outline-pane {
+  width: 216px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 10px 10px 14px;
+  background: transparent;
+  border-right: 1px solid var(--as-separator);
+  user-select: none;
+}
+
+.pdf-outline-pane {
+  overflow: hidden;
+}
+
+.pdf-side-resizer {
+  width: 6px;
+  margin-left: -3px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  z-index: 20;
+  background: transparent;
+}
+
+.pdf-outline-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 4px 4px 10px 6px;
+  font-size: var(--as-text-section);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--as-text);
+}
+
+.pdf-outline-header > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-outline-header .rb-icon {
+  min-width: 26px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: var(--as-radius-compact);
+  color: var(--as-secondary);
+}
+
+.pdf-outline-header .rb-icon:hover:not(:disabled) {
+  color: var(--as-text);
+}
+
+.pdf-outline-empty {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: var(--as-text-compact);
+  line-height: 1.5;
+  color: var(--as-secondary);
+}
+
+.pdf-thumb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 12px;
+  cursor: pointer;
+  outline: none;
+}
+
+.pdf-thumb:focus-visible {
+  outline: 2px solid var(--as-focus);
+  outline-offset: 2px;
+  border-radius: var(--as-radius-row);
+}
+
+.pdf-thumb[draggable='true'] {
+  cursor: grab;
+}
+
+.pdf-thumb-dropbefore {
+  position: relative;
+}
+
+.pdf-thumb-dropbefore::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: -5px;
+  height: 3px;
+  border-radius: var(--as-radius-compact);
+  background: var(--as-action);
+}
+
+.pdf-thumb-box {
+  position: relative;
+  width: 100%;
+  background: var(--pdf-paper);
+  border: 2px solid transparent;
+  border-radius: var(--as-radius-field);
+  box-shadow: var(--as-shadow-thumb);
+  overflow: hidden;
+  line-height: 0;
+  transition:
+    border-color var(--as-motion-exit) var(--as-ease-exit),
+    box-shadow var(--as-motion-exit) var(--as-ease-exit),
+    transform var(--as-motion-exit) var(--as-spring-ease);
+}
+
+.pdf-thumb-box canvas {
+  display: block;
+}
+
+.pdf-thumb:hover .pdf-thumb-box {
+  border-color: var(--as-border);
+  transform: translateY(-1px);
+}
+
+.pdf-thumb-active .pdf-thumb-box {
+  border-color: var(--as-action);
+  box-shadow: var(--as-shadow-focus-thumb);
+}
+
+.pdf-thumb-no {
+  font-size: var(--as-text-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--as-secondary);
+}
+
+.pdf-thumb-active .pdf-thumb-no {
+  color: var(--as-action-text);
+  font-weight: 600;
+}
+
+.pdf-thumb-livepreview {
+  position: absolute;
+  pointer-events: none;
+}
+
+.pdf-thumb-overlay {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.pdf-thumb-overlay,
+.pdf-thumb-overlay * {
+  pointer-events: none !important;
+}
+
+.pdf-outline {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.pdf-outline-note {
+  flex-shrink: 0;
+  padding: 2px 8px 8px;
+  font-size: var(--as-text-caption);
+  color: var(--as-secondary);
+}
+
+.pdf-outline-item {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 30px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  padding: 5px 8px;
+  font-size: var(--as-text-control);
+  line-height: 1.35;
+  color: var(--as-text);
+  border-radius: var(--as-radius-field);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background-color var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-outline-item:hover {
+  background: var(--hover);
+}
+
+.pdf-outline-item[aria-current='true'] {
+  background: var(--as-selection);
+  color: var(--as-selection-text);
+  font-weight: 600;
+}
+
+.pdf-bookmark-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+
+.pdf-bookmark-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: var(--as-text-control);
+  color: var(--as-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pdf-bookmark-actions {
+  display: none;
+  flex-shrink: 0;
+  gap: 2px;
+}
+
+.pdf-bookmark-row:hover .pdf-bookmark-actions,
+.pdf-bookmark-row:focus-within .pdf-bookmark-actions {
+  display: inline-flex;
+}
+
+.pdf-bookmark-add {
+  margin: 2px 4px 6px;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  background: var(--as-surface);
+  color: var(--as-text);
+  font-size: var(--as-text-compact);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-bookmark-add:hover {
+  background: var(--as-surface-subtle);
+}
+
+.pdf-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-height: 0;
+  padding: 2px;
+  overflow-y: auto;
+}
+
+.pdf-comments-filter {
+  width: 100%;
+  height: 32px;
+  margin-bottom: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  background: var(--as-surface);
+  color: var(--as-text);
+  font-family: var(--as-font-ui);
+  font-size: var(--as-text-compact);
+  outline: none;
+  transition:
+    border-color var(--as-motion-fast) var(--as-ease-exit),
+    box-shadow var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-comments-filter:focus {
+  border-color: var(--as-focus);
+  box-shadow: 0 0 0 3px var(--as-focus-ring);
+}
+
+.pdf-comment-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--as-radius-row);
+  background: transparent;
+  color: var(--as-text);
+  font-size: var(--as-text-control);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-comment-row:hover {
+  background: var(--hover);
+}
+
+.pdf-comment-page {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: var(--as-radius-capsule);
+  background: var(--as-surface-subtle);
+  font-size: var(--as-text-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--as-secondary);
+}
+
+.pdf-comment-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.pdf-comment-author {
+  font-size: var(--as-text-caption);
+  font-weight: 500;
+  color: var(--as-secondary);
+}
+
+.pdf-comment-text {
+  font-size: var(--as-text-control);
+  line-height: 1.35;
+  color: var(--as-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-comment-replies {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  font-size: var(--as-text-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--as-secondary);
+}
+
+.pdf-thumbs.pdf-compare-pane {
+  width: 272px;
+  min-width: 268px;
+}
+
+.pdf-compare {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  padding: 2px;
+  overflow-y: auto;
+}
+
+.pdf-compare-pick {
+  align-self: stretch;
+  white-space: nowrap;
+}
+
+.pdf-compare-swap {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  color: var(--as-action-text);
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: var(--as-radius-compact);
+  font-size: var(--as-text-compact);
+  font-weight: 500;
+}
+
+.pdf-compare-swap:hover {
+  background: var(--hover);
+}
+
+.pdf-compare-summary {
+  padding: 8px 10px;
+  border-radius: var(--as-radius-row);
+  background: var(--as-surface);
+  border: 1px solid var(--as-separator);
+  font-size: var(--as-text-compact);
+  color: var(--as-text);
+}
+
+.pdf-compare-other {
+  margin-top: 2px;
+  font-size: var(--as-text-caption);
+  color: var(--as-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-compare-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pdf-compare-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  padding: 6px 8px;
+  border-radius: var(--as-radius-field);
+  text-align: start;
+  color: var(--as-text);
+  font-size: var(--as-text-control);
+  transition: background-color var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-compare-row:hover {
+  background: var(--hover);
+}
+
+.pdf-compare-page {
+  font-size: var(--as-text-control);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pdf-compare-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pdf-compare-added {
+  color: var(--pdf-ok);
+  font-size: var(--as-text-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pdf-compare-removed {
+  color: var(--pdf-error);
+  font-size: var(--as-text-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pdf-compare-truncated {
+  color: var(--pdf-sig-warn);
+  font-size: var(--as-text-caption);
+  white-space: nowrap;
+}
+
+.pdf-attachments {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  padding: 2px;
+  overflow-y: auto;
+}
+
+.pdf-attachments-add {
+  align-self: stretch;
+}
+
+.pdf-attachments-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pdf-attachment {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 8px;
+  border-radius: var(--as-radius-field);
+  transition: background-color var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-attachment:hover {
+  background: var(--hover);
+}
+
+.pdf-attachment.removing {
+  opacity: 0.5;
+}
+
+.pdf-attachment-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--as-text-control);
+  color: var(--as-text);
+}
+
+.pdf-attachment-tag {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--as-radius-capsule);
+  background: var(--as-surface-subtle);
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+}
+
+.pdf-attachment-size {
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.pdf-scroll {
+  direction: ltr;
+  flex: 1;
+  overflow: auto;
+  padding: 0 24px;
+  background: var(--as-workspace);
+}
+
+.pdf-row {
+  display: flex;
+  justify-content: center;
+  justify-content: safe center;
+  align-items: flex-start;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.pdf-row:last-child {
+  margin-bottom: 16px;
+}
+
+.pdf-night,
+.pdf-scroll.pdf-night {
+  background: var(--as-night-canvas);
+}
+
+.pdf-night .pdf-page-content canvas {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+.pdf-page {
+  --user-unit: 1;
+  --total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+
+  position: relative;
+  flex-shrink: 0;
+  background: var(--pdf-paper);
+  border-radius: 2px;
+  box-shadow: var(--as-shadow-card);
+}
+
+.pdf-night .pdf-page {
+  box-shadow: var(--as-night-page-shadow);
+}
+
+.pdf-page-content {
+  position: absolute;
+  inset: 0;
+}
+
+.pdf-page-content canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.pdf-page-broken {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: var(--as-surface);
+  color: var(--as-error);
+  font-size: var(--as-text-caption);
+}
+
+.as-depth-focus {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  background: radial-gradient(ellipse at 50% 24%, var(--as-focus-ring) 0%, transparent 66%);
+  transition: opacity var(--as-motion-sheet) var(--as-spring-ease);
+}
+
+.as-depth-focus.is-active {
+  opacity: 1;
+}
+
+.pdf-markup {
+  position: absolute;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.pdf-markup-highlight {
+  mix-blend-mode: multiply;
+}
+
+.pdf-markup-strikeout {
+  background-repeat: no-repeat;
+  background-size: 100% 2px;
+  background-position: 0 46%;
+}
+
+.pdf-markup-selected,
+.pdf-markup-selected:hover,
+.pdf-stamp-selected,
+.pdf-stamp-selected:hover,
+.pdf-note-pin-selected {
+  outline: 1.5px solid var(--as-action);
+  outline-offset: 1px;
+}
+
+.pdf-draw-selected {
+  filter: drop-shadow(0 0 3px var(--pdf-select-glow));
+}
+
+.pdf-form-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+.pdf-form-input {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--pdf-form-border);
+  background: var(--pdf-form-bg);
+  border-radius: 2px;
+  padding: 0 3px;
+  font-family: inherit;
+  color: var(--pdf-form-text);
+  resize: none;
+}
+
+.pdf-form-input:focus {
+  outline: none;
+  border-color: var(--pdf-select);
+  background: var(--pdf-paper);
+}
+
+.pdf-form-checkbox {
+  position: absolute;
+  box-sizing: border-box;
+  appearance: none;
+  margin: 0;
+  border: 1px solid var(--pdf-form-control-border);
+  border-radius: 0;
+  background: var(--pdf-paper);
+  cursor: pointer;
+}
+
+.pdf-form-checkbox:checked {
+  background: var(--pdf-paper);
+}
+
+.pdf-form-checkbox:checked::after {
+  position: absolute;
+  inset: 17%;
+  background: var(--pdf-form-control-mark);
+  content: '';
+  -webkit-mask: url("data:image/svg+xml,%3Csvg viewBox='0 0 16 16' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M0 8.4 2.5 6l3 3L13.2 1 16 3.3 5.6 15z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg viewBox='0 0 16 16' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M0 8.4 2.5 6l3 3L13.2 1 16 3.3 5.6 15z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+.pdf-form-checkbox:disabled {
+  cursor: default;
+}
+
+.pdf-form-radio {
+  position: absolute;
+  margin: 0;
+  accent-color: var(--pdf-select);
+}
+
+.pdf-form-input.is-required-empty,
+.pdf-form-input.is-invalid,
+.pdf-form-select.is-required-empty .gs-dd-btn {
+  border-color: var(--pdf-error);
+}
+
+.pdf-form-date-pick {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--as-secondary);
+  cursor: pointer;
+}
+
+.pdf-form-date-pick:hover {
+  color: var(--pdf-select);
+}
+
+.pdf-form-date-pick svg {
+  width: 70%;
+  height: 70%;
+}
+
+.pdf-form-date-native {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pdf-form-date-error {
+  position: absolute;
+  z-index: 2;
+  padding: 2px 6px;
+  border: 1px solid var(--pdf-error);
+  border-radius: 3px;
+  background: var(--as-surface);
+  color: var(--pdf-error);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: var(--as-shadow-popover);
+}
+
+.pdf-form-checkbox.is-required-empty,
+.pdf-form-radio.is-required-empty {
+  outline: 1px solid var(--pdf-error);
+  outline-offset: 1px;
+}
+
+.pdf-form-input.is-active:focus-within,
+.pdf-form-select.is-active:focus-within,
+.pdf-form-radio.is-active:focus-within,
+.pdf-form-signature.is-active:focus-within {
+  outline: 2px solid var(--pdf-select);
+  outline-offset: 1px;
+}
+
+.pdf-form-checkbox.is-active:focus-within {
+  outline: 1px dotted var(--pdf-form-control-mark);
+  outline-offset: 3px;
+}
+
+.pdf-form-input.is-comb {
+  letter-spacing: 0.15em;
+}
+
+.pdf-form-signature {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px dashed var(--pdf-form-border);
+  border-radius: 2px;
+  background: var(--pdf-form-bg);
+  color: var(--pdf-form-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pdf-form-signature:hover:not(:disabled) {
+  border-style: solid;
+}
+
+.pdf-form-signature.is-signed {
+  border-color: transparent;
+  background: transparent;
+  color: transparent;
+}
+
+.pdf-form-select {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+.pdf-form-select .gs-dd {
+  width: 100%;
+  height: 100%;
+}
+
+.pdf-form-select .gs-dd-btn {
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--pdf-form-border);
+  background: var(--pdf-form-bg);
+  border-radius: 2px;
+  padding: 0 2px;
+  font-size: inherit;
+  color: var(--pdf-form-text);
+}
+
+.pdf-form-select .gs-dd-btn:focus {
+  outline: none;
+  border-color: var(--pdf-select);
+  background: var(--pdf-paper);
+}
+
+.pdf-sign-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  cursor: crosshair;
+  background: var(--pdf-sign-drop-bg);
+}
+
+.pdf-sign-ghost {
+  position: absolute;
+  pointer-events: none;
+  opacity: 0.65;
+}
+
+.pdf-sign-ghost img,
+.pdf-sign-ghost svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.pdf-search-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.pdf-search-hit {
+  position: absolute;
+  background: var(--pdf-search-hit-bg);
+  border-radius: 2px;
+  mix-blend-mode: multiply;
+}
+
+.pdf-search-hit-cur {
+  background: var(--pdf-search-hit-cur-bg);
+  outline: 1.5px solid var(--pdf-search-hit-cur-outline);
+}
+
+.pdf-draw-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.pdf-redaction-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 5;
+  overflow: visible;
+}
+
+.pdf-redaction-mark {
+  position: absolute;
+  box-sizing: border-box;
+  background: repeating-linear-gradient(
+    135deg,
+    var(--pdf-redaction-stripe-dark),
+    var(--pdf-redaction-stripe-dark) 7px,
+    var(--pdf-redaction-stripe-light) 7px,
+    var(--pdf-redaction-stripe-light) 14px
+  );
+  border: 2px solid var(--pdf-redaction-border);
+  pointer-events: none;
+}
+
+.pdf-draw-active {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.pdf-scroll.pdf-drawing .textLayer {
+  user-select: none;
+  pointer-events: none;
+}
+
+.pdf-draw-shape {
+  cursor: move;
+}
+
+.pdf-draw-shape:hover {
+  opacity: 0.72;
+}
+
+.pdf-draw-handle {
+  stroke-width: 1.5;
+}
+
+.pdf-note-pin {
+  position: absolute;
+  z-index: 5;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 4px 4px 4px 0;
+  box-shadow: var(--pdf-shadow-pin);
+  cursor: pointer;
+  padding: 0;
+}
+
+.pdf-note-pin:hover {
+  opacity: 0.82;
+}
+
+.pdf-note-pin-ghost {
+  pointer-events: none;
+}
+
+.pdf-note-margin {
+  position: relative;
+  z-index: 6;
+  flex-shrink: 0;
+  align-self: stretch;
+  pointer-events: none;
+}
+
+.pdf-note-lead {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+}
+
+.pdf-note-card {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--as-surface);
+  border: 1px solid var(--as-separator);
+  border-top-width: 3px;
+  border-radius: var(--as-radius-smallCard);
+  box-shadow: var(--as-shadow-card);
+  font-size: var(--as-text-control);
+  pointer-events: auto;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    top var(--as-motion-exit) var(--as-ease-exit),
+    box-shadow var(--as-motion-fast) var(--as-ease-exit),
+    border-color var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-note-card:hover {
+  box-shadow: var(--as-shadow-popover);
+}
+
+.pdf-note-card-active {
+  cursor: default;
+  border-color: var(--as-action);
+  box-shadow: var(--as-shadow-popover);
+}
+
+.pdf-note-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 6px 12px;
+}
+
+.pdf-note-card-title {
+  flex: 1;
+  font-size: var(--as-text-control);
+  font-weight: 600;
+  color: var(--as-text);
+}
+
+.pdf-note-card-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  color: var(--as-secondary);
+  padding: 0;
+  border-radius: var(--as-radius-capsule);
+  cursor: pointer;
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-exit),
+    color var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-note-card-close:hover {
+  background: var(--hover);
+  color: var(--as-text);
+}
+
+.pdf-note-card-head .pdf-note-author {
+  flex: 1;
+}
+
+.pdf-note-thread {
+  overflow: hidden;
+  max-height: 156px;
+  padding: 0 0 8px;
+}
+
+.pdf-note-card-active .pdf-note-thread {
+  overflow-y: auto;
+  max-height: 320px;
+}
+
+.pdf-note-draft-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 12px 12px;
+}
+
+.pdf-note-edit-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.pdf-note-draft-box textarea,
+.pdf-note-edit-box textarea,
+.pdf-note-reply-box textarea {
+  resize: none;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  padding: 6px 10px;
+  background: var(--as-surface);
+  color: var(--as-text);
+  font-family: var(--as-font-ui);
+  font-size: var(--as-text-compact);
+  line-height: 1.45;
+  transition:
+    border-color var(--as-motion-fast) var(--as-ease-exit),
+    box-shadow var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-note-draft-box textarea:focus,
+.pdf-note-edit-box textarea:focus,
+.pdf-note-reply-box textarea:focus {
+  outline: none;
+  border-color: var(--as-focus);
+  box-shadow: 0 0 0 3px var(--as-focus-ring);
+}
+
+.pdf-note-draft-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.pdf-note-comment {
+  padding: 6px 12px;
+}
+
+.pdf-note-comment-reply {
+  margin-left: 14px;
+  border-left: 2px solid var(--as-separator);
+}
+
+.pdf-note-comment-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pdf-note-author {
+  font-size: var(--as-text-compact);
+  font-weight: 600;
+  color: var(--as-action-text);
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-note-time {
+  flex: 1;
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-note-comment-actions {
+  display: inline-flex;
+  align-self: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-note-comment:hover .pdf-note-comment-actions,
+.pdf-note-comment-actions:focus-within {
+  opacity: 1;
+}
+
+.pdf-note-comment-del,
+.pdf-note-comment-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  color: var(--as-secondary);
+  padding: 0;
+  border-radius: var(--as-radius-compact);
+  cursor: pointer;
+}
+
+.pdf-note-comment-del:hover {
+  background: var(--danger-bg);
+  color: var(--as-error);
+}
+
+.pdf-note-comment-edit:hover {
+  background: var(--hover);
+  color: var(--as-action-text);
+}
+
+.pdf-note-comment-body {
+  margin-top: 3px;
+  color: var(--as-text);
+  font-size: var(--as-text-control);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.pdf-note-reply-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--as-separator);
+}
+
+.pdf-note-reply-box textarea {
+  flex: 1;
+}
+
+.pdf-textedit-cover {
+  position: absolute;
+  z-index: 3;
+  background: var(--pdf-textedit-paper);
+  pointer-events: none;
+}
+
+.pdf-textedit-preview {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: pre;
+  line-height: 1;
+  background: var(--pdf-textedit-paper);
+  color: var(--pdf-textedit-ink);
+  cursor: pointer;
+}
+
+.pdf-textedit-preview:hover,
+.pdf-textedit-selected {
+  outline: 1px solid var(--pdf-textedit-ring);
+}
+
+.pdf-textinsert-preview {
+  position: absolute;
+  z-index: 4;
+  min-width: 2px;
+  color: var(--pdf-textedit-ink);
+  cursor: move;
+  touch-action: none;
+}
+
+.pdf-textinsert-preview:hover,
+.pdf-textinsert-preview.is-selected {
+  outline: 1px solid var(--pdf-textedit-ring);
+  outline-offset: 1px;
+}
+
+.pdf-textinsert-placement-preview {
+  position: absolute;
+  z-index: 7;
+  min-width: 2px;
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.pdf-inserting-text {
+  cursor: text;
+}
+
+.pdf-textedit-input {
+  position: absolute;
+  z-index: 6;
+  padding: 0 2px;
+  border: 1px solid var(--pdf-textedit-ring);
+  border-radius: 2px;
+  background: var(--pdf-textedit-paper);
+  color: var(--pdf-textedit-ink);
+  line-height: 1;
+  font-family: inherit;
+  box-sizing: content-box;
+  min-width: 60px;
+}
+
+.pdf-editing-text .textLayer span:hover {
+  cursor: text;
+}
+
+.pdf-textblock-box {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  outline: 1px dashed var(--pdf-textblock-ring);
+  outline-offset: 2px;
+  border-radius: 2px;
+  transition: opacity var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-textblock-box.is-hover {
+  outline-color: var(--pdf-textblock-ring-hover);
+  background: var(--pdf-textblock-hover-bg);
+}
+
+.pdf-textblock-box.is-faded {
+  opacity: 0.2;
+}
+
+.pdf-textblock-frame {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.pdf-textblock-grip {
+  position: absolute;
+  pointer-events: auto;
+  cursor: move;
+  touch-action: none;
+}
+
+.pdf-textblock-grip.grip-t {
+  top: -7px;
+  right: -5px;
+  left: -5px;
+  height: 9px;
+}
+
+.pdf-textblock-grip.grip-b {
+  right: -5px;
+  bottom: -7px;
+  left: -5px;
+  height: 9px;
+}
+
+.pdf-textblock-grip.grip-l {
+  top: -5px;
+  bottom: -5px;
+  left: -7px;
+  width: 9px;
+}
+
+.pdf-textblock-grip.grip-r {
+  top: -5px;
+  right: -7px;
+  bottom: -5px;
+  width: 9px;
+}
+
+.pdf-textblock-ghost {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  overflow: hidden;
+  background: var(--pdf-textedit-paper);
+  outline: 1px dashed var(--pdf-textblock-ring-hover);
+  outline-offset: 2px;
+}
+
+.pdf-textblock-ghost-line {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  white-space: pre;
+  color: var(--pdf-textedit-ink);
+}
+
+.pdf-textline-hover {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  outline: 1px dashed var(--pdf-textedit-ring);
+  background: var(--pdf-textedit-hover-bg);
+}
+
+.pdf-textedit-editor {
+  position: absolute;
+  z-index: 6;
+}
+
+.pdf-textedit-editor .pdf-textedit-input {
+  position: static;
+  display: block;
+  overflow: auto hidden;
+  white-space: pre;
+  line-height: 1.2;
+  resize: none;
+}
+
+.pdf-textedit-editor .pdf-textedit-input.pdf-textedit-block {
+  overflow: hidden;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.pdf-textedit-editor .pdf-textedit-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  overflow: hidden;
+  padding: 0 2px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: none;
+  line-height: 1.2;
+  font-family: inherit;
+  box-sizing: content-box;
+  min-width: 60px;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.pdf-textedit-editor .pdf-textedit-ghost.pdf-textedit-block {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.pdf-textedit-bar {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin-bottom: 6px;
+  padding: var(--as-menu-padding);
+  border: 1px solid var(--as-glass-border);
+  border-radius: var(--as-radius-smallCard);
+  background: var(--as-glass-card);
+  backdrop-filter: var(--as-glass-blur-popover);
+  -webkit-backdrop-filter: var(--as-glass-blur-popover);
+  box-shadow: var(--as-shadow-popover);
+  white-space: nowrap;
+  animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
+}
+
+.pdf-textedit-fontsel {
+  max-width: 144px;
+}
+
+.pdf-textedit-fontsel .gs-dd-btn {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-color: var(--as-separator);
+  border-radius: var(--as-radius-field);
+  font-size: var(--as-text-compact);
+}
+
+.pdf-textedit-sizenum {
+  width: 54px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--as-separator);
+  border-radius: var(--as-radius-field);
+  background: var(--as-surface);
+  color: var(--as-text);
+  font-family: var(--as-font-ui);
+  font-size: var(--as-text-compact);
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-textedit-sizenum:focus {
+  outline: none;
+  border-color: var(--as-focus);
+  box-shadow: 0 0 0 2.5px var(--as-focus-ring);
+}
+
+.pdf-textedit-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--as-radius-field);
+  background: transparent;
+  color: var(--as-text);
+  font-size: var(--as-text-section);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-exit),
+    color var(--as-motion-fast) var(--as-ease-exit),
+    transform var(--as-motion-fast) var(--as-spring-press);
+}
+
+.pdf-textedit-toggle-i {
+  font-style: italic;
+  font-weight: 400;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+.pdf-textedit-toggle:hover {
+  background: var(--as-ribbon-btn-hover);
+}
+
+.pdf-textedit-toggle:active {
+  transform: scale(0.95);
+}
+
+.pdf-textedit-toggle.active {
+  background: var(--as-selection);
+  color: var(--as-selection-text);
+}
+
+.pdf-textedit-trash svg {
+  width: 15px;
+  height: 15px;
+}
+
+.pdf-textedit-trash:hover {
+  background: var(--danger-bg);
+  color: var(--as-error);
+}
+
+.pdf-textedit-colorwrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+}
+
+.pdf-textedit-colorwrap .pdf-color-popover {
+  z-index: 8;
+}
+
+.pdf-textedit-swatch {
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--pdf-swatch-ring);
+  border-radius: 50%;
+  padding: 0;
+  cursor: pointer;
+  transition: transform var(--as-motion-fast) var(--as-spring-press);
+}
+
+.pdf-textedit-swatch:hover {
+  transform: scale(1.08);
+}
+
+.pdf-imgedit-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.pdf-imgedit-under {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+
+.pdf-night .pdf-imgedit-under {
+  mix-blend-mode: screen;
+}
+
+.pdf-imgedit-img,
+.pdf-imgedit-ghostbox,
+.pdf-imgedit-hit,
+.pdf-imgedit-handle,
+.pdf-imgedit-liveghost,
+.pdf-imgedit-veil {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+.pdf-imgedit-veil {
+  background: var(--pdf-imgedit-veil-bg);
+  pointer-events: none;
+}
+
+.pdf-imgedit-liveghost {
+  pointer-events: none;
+}
+
+.pdf-imgedit-img,
+.pdf-imgedit-ghostbox,
+.pdf-imgedit-hit,
+.pdf-imgedit-handle {
+  pointer-events: auto;
+}
+
+.pdf-imgedit-passive .pdf-imgedit-img,
+.pdf-imgedit-passive .pdf-imgedit-ghostbox,
+.pdf-imgedit-passive .pdf-imgedit-hit,
+.pdf-imgedit-passive .pdf-imgedit-handle {
+  pointer-events: none;
+}
+
+.pdf-imgedit-img,
+.pdf-imgedit-ghostbox,
+.pdf-imgedit-hit {
+  cursor: move;
+  touch-action: none;
+}
+
+.pdf-imgedit-img:hover,
+.pdf-imgedit-hit:hover,
+.pdf-imgedit-selected {
+  outline: 1.5px solid var(--as-action);
+}
+
+.pdf-imgedit-hit:hover {
+  background: var(--pdf-imgedit-hover-bg);
+}
+
+.pdf-imgedit-ghostbox {
+  border: 1.5px dashed var(--as-action);
+  background: var(--pdf-imgedit-ghost-bg);
+}
+
+.pdf-page-livepreview {
+  position: absolute;
+  pointer-events: none;
+}
+
+.pdf-night .pdf-page-livepreview {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+.pdf-imgedit-handle {
+  z-index: 5;
+  width: 10px;
+  height: 10px;
+  border-width: 1.5px;
+  border-style: solid;
+  border-radius: 50%;
+  touch-action: none;
+}
+
+.pdf-stamp-preview {
+  position: absolute;
+  z-index: 1;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.pdf-stamp-preview:hover {
+  outline: 1px dashed var(--pdf-page-hover-outline);
+}
+
+.pdf-link-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.pdf-link {
+  position: absolute;
+  border-radius: 2px;
+  pointer-events: auto;
+}
+
+.pdf-editing-text .pdf-link {
+  pointer-events: none;
+}
+
+.pdf-link:hover {
+  background: var(--pdf-link-hover-bg);
+  box-shadow: 0 0 0 1px var(--pdf-link-hover-ring);
+}
+
+.pdf-ocr-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+}
+
+.pdf-ocr-layer span {
+  position: absolute;
+  white-space: pre;
+  color: transparent;
+  cursor: text;
+  transform-origin: 0 0;
+}
+
+.pdf-modal.as-v2-modal--flush {
+  padding: var(--as-dialog-padding);
+  gap: var(--as-space-lg);
+}
+
+.pdf-modal-shell {
+  display: contents;
+}
+
+.pdf-modal-hint {
+  font-size: var(--as-text-compact);
+  line-height: 1.45;
+  color: var(--as-secondary);
+}
+
+.pdf-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--as-text-control);
+  color: var(--as-text);
+}
+
+.pdf-field-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pdf-field > span:first-child {
+  flex-shrink: 0;
+  min-width: 88px;
+  font-size: var(--as-text-compact);
+  font-weight: 500;
+  color: var(--as-secondary);
+}
+
+.pdf-field .pdf-modal-input,
+.pdf-field .pdf-modal-dd {
+  flex: 1;
+  min-width: 0;
+}
+
+.pdf-modal-row {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  gap: 10px;
+  font-size: var(--as-text-control);
+  color: var(--as-text);
+}
+
+.pdf-modal-row > span {
+  flex: none;
+  font-size: var(--as-text-compact);
+  font-weight: 500;
+  color: var(--as-secondary);
+}
+
+.pdf-modal-row .pdf-modal-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.pdf-perm-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0;
+  font-size: var(--as-text-control);
+}
+
+.pdf-perm-row > span:first-child {
+  min-width: 156px;
+  font-size: var(--as-text-compact);
+  font-weight: 500;
+  color: var(--as-secondary);
+}
+
+.pdf-perm-row > input[type='text'],
+.pdf-perm-row > input[type='number'],
+.pdf-perm-row > input[type='password'] {
+  flex: 1;
+}
+
+.pdf-modal-input {
+  height: 36px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  padding: 0 12px;
+  font-family: var(--as-font-ui);
+  font-size: var(--as-text-control);
+  background: var(--as-surface);
+  color: var(--as-text);
+  outline: none;
+  transition:
+    border-color var(--as-motion-fast) var(--as-ease-exit),
+    box-shadow var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-modal-input:focus {
+  border-color: var(--as-focus);
+  box-shadow: 0 0 0 3px var(--as-focus-ring);
+}
+
+.pdf-modal-input.invalid {
+  border-color: var(--as-error);
+}
+
+.pdf-modal-textarea {
+  width: 100%;
+  min-width: 300px;
+  min-height: 96px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  padding: 10px 12px;
+  font-size: var(--as-text-control);
+  font-family: var(--as-font-ui);
+  line-height: 1.5;
+  background: var(--as-surface);
+  color: var(--as-text);
+  resize: vertical;
+  outline: none;
+  transition:
+    border-color var(--as-motion-fast) var(--as-ease-exit),
+    box-shadow var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-modal-textarea:focus {
+  border-color: var(--as-focus);
+  box-shadow: 0 0 0 3px var(--as-focus-ring);
+}
+
+.pdf-modal-dd .gs-dd-btn {
+  height: 36px;
+  min-height: 36px;
+  border-radius: var(--as-radius-field);
+  padding: 0 10px 0 12px;
+  font-size: var(--as-text-control);
+}
+
+.pdf-field input[type='range'],
+.pdf-imgdlg-slider input[type='range'] {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 4px;
+  padding: 0;
+  border: none;
+  border-radius: var(--as-radius-capsule);
+  background: linear-gradient(
+    to right,
+    var(--as-action) var(--pdf-range-pct, 0%),
+    var(--as-separator) var(--pdf-range-pct, 0%)
+  );
+  cursor: pointer;
+}
+
+.pdf-field input[type='range']::-webkit-slider-thumb,
+.pdf-imgdlg-slider input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border: 2px solid var(--as-surface);
+  border-radius: 50%;
+  background: var(--as-action);
+  box-shadow: var(--as-shadow-island);
+}
+
+.pdf-field input[type='range']:focus-visible,
+.pdf-imgdlg-slider input[type='range']:focus-visible {
+  outline: 2px solid var(--as-focus);
+  outline-offset: 4px;
+}
+
+.pdf-field em {
+  font-style: normal;
+  font-size: var(--as-text-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--as-secondary);
+  min-width: 42px;
+  text-align: right;
+}
+
+.pdf-input-sm {
+  max-width: 92px;
+}
+
+.pdf-field-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 12px;
+}
+
+.pdf-field-grid .pdf-field > span:first-child {
+  min-width: 60px;
+}
+
+.pdf-print-field > span {
+  flex: 1;
+}
+
+.pdf-print-field select.pdf-modal-input {
+  flex: 1.6;
+  color: var(--as-text);
+}
+
+.pdf-print-copies {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+}
+
+.pdf-print-copies .pdf-modal-input {
+  width: 72px;
+}
+
+.pdf-print-divider {
+  border-top: 1px solid var(--as-separator);
+  margin: 4px 0;
+}
+
+.pdf-print-empty {
+  color: var(--as-error);
+}
+
+.pdf-modal-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--as-text-control);
+  color: var(--as-text);
+  cursor: pointer;
+  user-select: none;
+}
+
+.pdf-modal-check input {
+  accent-color: var(--as-action);
+  margin: 0;
+}
+
+.merge-pages-options {
+  display: flex;
+  gap: 8px;
+}
+
+.merge-pages-options .as-v2-btn {
+  flex: 1;
+}
+
+.pdf-cert-error {
+  padding: 8px 12px;
+  font-size: var(--as-text-compact);
+  color: var(--as-error);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--as-radius-row);
+}
+
+.pdf-color-field {
+  position: relative;
+}
+
+.pdf-color-trigger {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  background: var(--as-surface);
+  color: var(--as-text);
+  font-size: var(--as-text-compact);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.pdf-color-trigger-swatch {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  border: 1px solid var(--pdf-swatch-ring);
+  border-radius: var(--as-radius-compact);
+}
+
+.pdf-color-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 1200;
+}
+
+.pdf-color-well-wrap {
+  position: relative;
+  anchor-name: --pdf-color-well;
+}
+
+.pdf-color-well {
+  width: 48px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  cursor: pointer;
+}
+
+.pdf-color-popover.pdf-color-well-pop {
+  position: fixed;
+  position-anchor: --pdf-color-well;
+  top: calc(anchor(bottom) + 6px);
+  left: anchor(left);
+  right: auto;
+  position-try-fallbacks: flip-block, flip-inline;
+  position-visibility: anchors-visible;
+  z-index: 1200;
+}
+
+.pdf-pwd-fld {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--as-text-compact);
+  font-weight: 500;
+  color: var(--as-secondary);
+}
+
+.pdf-pwd-wrap {
+  position: relative;
+  display: block;
+}
+
+.pdf-pwd-wrap input {
+  display: block;
+  width: 100%;
+  height: var(--as-input-height);
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  padding: 0 40px 0 12px;
+  font-family: var(--as-font-ui);
+  font-size: var(--as-text-control);
+  background: var(--as-surface);
+  color: var(--as-text);
+  outline: none;
+  transition:
+    border-color var(--as-motion-fast) var(--as-ease-exit),
+    box-shadow var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-pwd-wrap input:focus {
+  border-color: var(--as-focus);
+  box-shadow: 0 0 0 3px var(--as-focus-ring);
+}
+
+.pdf-pwd-wrap input.invalid {
+  border-color: var(--as-error);
+}
+
+.pdf-pwd-fld.has-error .pdf-pwd-wrap {
+  animation: pdf-pwd-shake var(--as-motion-sheet) var(--as-ease-exit);
+}
+
+@keyframes pdf-pwd-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+.pdf-pwd-eye {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--as-radius-compact);
+  background: transparent;
+  color: var(--as-secondary);
+  cursor: pointer;
+  transition:
+    color var(--as-motion-fast) var(--as-ease-exit),
+    background-color var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-pwd-eye:hover {
+  background: var(--hover);
+  color: var(--as-text);
+}
+
+.pdf-pwd-eye:focus-visible {
+  outline: 2px solid var(--as-focus);
+  outline-offset: 1px;
+}
+
+.pdf-pwd-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: var(--as-text-caption);
+  color: var(--as-error);
+}
+
+.pdf-prop-table {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  background: var(--as-surface-subtle);
+  border: 1px solid var(--as-separator);
+  border-radius: var(--as-radius-smallCard);
+}
+
+.pdf-prop-row {
+  display: flex;
+  gap: 12px;
+  font-size: var(--as-text-compact);
+}
+
+.pdf-prop-row > span {
+  min-width: 88px;
+  color: var(--as-secondary);
+  flex-shrink: 0;
+}
+
+.pdf-prop-row > em {
+  font-style: normal;
+  color: var(--as-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-sign-tabs {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: var(--as-space-micro);
+  padding: 3px;
+  border-radius: var(--as-radius-row);
+  background: var(--as-surface-subtle);
+  border: 1px solid var(--as-separator);
+}
+
+.pdf-sign-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--as-radius-field);
+  background: transparent;
+  color: var(--as-secondary);
+  font-family: var(--as-font-ui);
+  font-size: var(--as-text-compact);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-exit),
+    color var(--as-motion-fast) var(--as-ease-exit),
+    box-shadow var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-sign-tab:hover:not(.active) {
+  color: var(--as-text);
+}
+
+.pdf-sign-tab.active {
+  background: var(--as-ribbon-tab-active);
+  color: var(--as-text);
+  font-weight: 600;
+  box-shadow: var(--as-shadow-tab-active);
+}
+
+.pdf-sign-pad {
+  width: 100%;
+  max-width: 432px;
+  border: 1px dashed var(--as-border);
+  border-radius: var(--as-radius-row);
+  background: var(--pdf-sign-surface);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.pdf-sign-hint {
+  font-size: var(--as-text-caption);
+  color: var(--as-secondary);
+}
+
+.pdf-sign-fontgrid {
+  width: 100%;
+  max-width: 432px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.pdf-sign-fontcard {
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  overflow: hidden;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-row);
+  background: var(--pdf-sign-surface);
+  font-size: 26px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color var(--as-motion-fast) var(--as-ease-exit),
+    box-shadow var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-sign-fontcard.active {
+  border-color: var(--as-action);
+  box-shadow: 0 0 0 2px var(--as-focus-ring-strong);
+}
+
+.pdf-sign-imgbox {
+  width: 100%;
+  max-width: 432px;
+  height: 150px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--as-border);
+  border-radius: var(--as-radius-row);
+  background: var(--pdf-sign-surface);
+  cursor: pointer;
+  overflow: hidden;
+  padding: 8px;
+  transition: border-color var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-sign-imgbox:hover {
+  border-color: var(--as-action);
+}
+
+.pdf-sign-imgbox-empty {
+  flex-direction: column;
+  gap: 6px;
+  color: var(--as-secondary);
+  font-size: var(--as-text-compact);
+}
+
+.pdf-sign-imgplus {
+  font-size: var(--as-text-hero);
+  line-height: 1;
+  color: var(--as-secondary);
+}
+
+.pdf-sign-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.pdf-sign-img-bw-dark {
+  filter: invert(0.92);
+}
+
+.pdf-sign-bw {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--as-text-control);
+  color: var(--as-text);
+  cursor: pointer;
+  user-select: none;
+}
+
+.pdf-sign-bw.disabled {
+  color: var(--as-secondary);
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pdf-sign-saved-label {
+  font-size: var(--as-text-caption);
+  font-weight: 500;
+  color: var(--as-secondary);
+}
+
+.pdf-sign-saved {
+  width: 100%;
+  max-width: 432px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 2px;
+}
+
+.pdf-sign-saved-item {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.pdf-sign-saved-pick {
+  width: 120px;
+  height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  background: var(--pdf-sign-surface);
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    border-color var(--as-motion-fast) var(--as-ease-exit),
+    box-shadow var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.pdf-sign-saved-pick:hover {
+  border-color: var(--as-action);
+  box-shadow: 0 0 0 2px var(--as-focus-ring);
+}
+
+.pdf-sign-saved-pick img,
+.pdf-sign-saved-pick svg {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.pdf-sign-saved-del {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--as-border);
+  border-radius: 50%;
+  background: var(--as-surface);
+  color: var(--as-secondary);
+  cursor: pointer;
+}
+
+.pdf-sign-saved-item:hover .pdf-sign-saved-del,
+.pdf-sign-saved-item:focus-within .pdf-sign-saved-del {
+  display: flex;
+}
+
+.pdf-sign-saved-del:hover {
+  color: var(--as-error);
+  border-color: var(--as-error);
+}
+
+.pdf-wm-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 96px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-row);
+  background: var(--pdf-paper);
+  font-weight: 600;
+  overflow: hidden;
+}
+
+.pdf-imgdlg-modal.as-v2-modal {
+  width: min(580px, calc(100vw - 32px));
+}
+
+.pdf-checkerboard {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  border-radius: var(--as-radius-row);
+  border: 1px solid var(--as-separator);
+  overflow: hidden;
+  background: repeating-conic-gradient(
+      var(--pdf-checkerboard-a) 0% 25%,
+      var(--pdf-checkerboard-b) 0% 50%
+    )
+    0 0 / 16px 16px;
+}
+
+.pdf-imgdlg-slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--as-text-control);
+}
+
+.pdf-imgdlg-slider-val {
+  min-width: 32px;
+  text-align: right;
+  font-size: var(--as-text-compact);
+  font-variant-numeric: tabular-nums;
+  color: var(--as-secondary);
+}
+
+.pdf-crop-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-width: 1.5px;
+  border-style: solid;
+  border-radius: var(--as-radius-compact);
+  box-sizing: border-box;
+  z-index: 2;
+}
+
+.pdf-imgdlg-stage-crop {
+  padding: 6px;
+}
+
+.pdf-imgdlg-canvas {
+  max-width: 100%;
+  max-height: 520px;
+  display: block;
+}
+
+.pdf-imgdlg-canvas.is-hidden {
+  display: none;
+}
+
+.pdf-imgdlg-error {
+  padding: 4px 10px;
+  border-radius: var(--as-radius-compact);
+  background: var(--as-surface);
+  color: var(--as-error);
+  font-size: var(--as-text-compact);
+}
+
+.pdf-imgdlg-loading {
+  color: var(--as-secondary);
+  font-size: var(--as-text-compact);
+}
+
+.pdf-crop-frame {
+  position: relative;
+  user-select: none;
+}
+
+.pdf-crop-img {
+  display: block;
+}
+
+.pdf-crop-shade {
+  position: absolute;
+  pointer-events: none;
+}
+
+.pdf-crop-box {
+  position: absolute;
+  border-width: 1.5px;
+  border-style: solid;
+  box-sizing: border-box;
+  cursor: move;
+}
+
+.pdf-print-root {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    height: auto;
+    overflow: visible;
+  }
+
+  #root {
+    display: none !important;
+  }
+
+  .pdf-print-root {
+    display: block;
+  }
+
+  .pdf-print-root img {
+    display: block;
+    width: 100%;
+    max-height: 100vh;
+    object-fit: contain;
+  }
+
+  .pdf-print-root img + img {
+    break-before: page;
+  }
+}
+
+.ai-dock {
+  display: flex;
+  flex-shrink: 0;
+  min-height: 0;
+}
+
+.ai-dock .ai-rail {
+  flex: 1;
+  width: auto;
+}
+
+.ai-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 34px;
+  padding: 12px 2px;
+  border: none;
+  border-left: var(--ai-panel-border-left, 0px) solid var(--as-separator);
+  border-right: var(--ai-panel-border-right, 1px) solid var(--as-separator);
+  background: var(--as-surface);
+  color: var(--as-text);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.ai-rail:hover {
+  background: var(--hover);
+}
+
+.textLayer {
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+}
+
+.textLayer[data-main-rotation='90'] {
+  transform: rotate(90deg) translateY(-100%);
+}
+
+.textLayer[data-main-rotation='180'] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+
+.textLayer[data-main-rotation='270'] {
+  transform: rotate(270deg) translateX(-100%);
+}
+
+.textLayer span,
+.textLayer br {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.textLayer > :not(.markedContent),
+.textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.textLayer .markedContent {
+  display: contents;
+}
+
+.textLayer span::selection {
+  background: var(--pdf-text-selection);
+}
+
+.textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: -1;
+  cursor: default;
+  user-select: none;
+}
+
+@keyframes as-pdf-hud-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.pdf-stream-hud {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  z-index: 45;
+  width: 356px;
+  max-width: calc(100% - 40px);
+  max-height: 230px;
+  overflow: hidden;
+  padding: 12px 14px;
+  border-radius: var(--as-radius-card);
+  border: 1px solid var(--as-chrome-rim);
+  background: var(--as-chrome-tint);
+  backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
+  -webkit-backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
+  box-shadow: var(--as-shadow-chrome);
+  pointer-events: none;
+  font-size: var(--as-text-control);
+  animation: as-pdf-hud-in var(--as-motion-medium) var(--as-spring-snappy);
+}
+
+.pdf-stream-hud-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-weight: 600;
+  color: var(--as-text);
+}
+
+.pdf-stream-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: pdfStreamPulse var(--as-motion-shimmer) ease-in-out infinite;
+}
+
+.pdf-stream-title {
+  flex: 1;
+}
+
+.pdf-stream-page {
+  font-size: var(--as-text-caption);
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+  padding: 1px 6px;
+  border-radius: var(--as-radius-capsule);
+}
+
+.pdf-stream-body {
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--as-text);
+  line-height: 1.5;
+  max-height: 164px;
+  overflow: hidden;
+}
+
+.pdf-stream-caret {
+  display: inline-block;
+  width: 2.5px;
+  height: 1.06em;
+  margin-left: 3px;
+  border-radius: var(--as-radius-capsule);
+  vertical-align: -0.14em;
+  background: var(--accent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 36%, transparent);
+  animation: pdfStreamBlink var(--as-motion-shimmer) ease-in-out infinite;
+}
+
+@keyframes pdfStreamPulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.86);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes pdfStreamBlink {
+  0%,
+  100% {
+    opacity: 0.96;
+    transform: scaleY(1);
+  }
+  50% {
+    opacity: 0.28;
+    transform: scaleY(0.86);
+  }
+}
+
+.app .status-bar {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 16px;
+  font-size: var(--as-text-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--as-secondary);
+  background: var(--as-workspace);
+  border-top: 1px solid var(--as-separator);
+}
+
+.status-left {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-item {
+  margin-right: 14px;
+  flex-shrink: 0;
+}
+
+.status-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--as-radius-capsule);
+  background: transparent;
+  color: inherit;
+  font-size: var(--as-text-caption);
+  cursor: pointer;
+  transition: background-color var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.zoom-btn:hover {
+  background: var(--hover);
+  color: var(--as-text);
+}
+
+.zoom-slider {
+  width: 110px;
+  accent-color: var(--as-action);
+
+  height: 28px;
+  background: transparent;
+}
+
+.zoom-value {
+  min-width: 40px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 按工具区的实际宽度切换密度，不依赖窗口断点。 */
+.app .ribbon .np-ribbon-compact-labels .ribbon-group:not([data-np-open]) .rb-big {
+  gap: 0;
+  padding-inline: 4px;
+}
+
+.app .ribbon:not(.ribbon-compact) .ribbon-body.np-ribbon-tight {
+  padding-inline: 8px;
+  gap: 3px;
+}
+
+.app .ribbon:not(.ribbon-compact) .np-ribbon-tight .ribbon-group:not([data-np-open]) {
+  padding-inline: 3px;
+}
+
+.app .ribbon:not(.ribbon-compact) .np-ribbon-tight .ribbon-group:not([data-np-open]) .ribbon-group-items {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  grid-auto-columns: max-content;
+  min-height: 0;
+  gap: 2px;
+}
+
+.app .ribbon:not(.ribbon-compact) .np-ribbon-tight .ribbon-group:not([data-np-open]) .ribbon-group-items > .rb-col {
+  grid-row: span 3;
+}
+
+.app .ribbon:not(.ribbon-compact) .np-ribbon-tight .ribbon-group:not([data-np-open]) .rb-big {
+  flex-direction: row;
+  min-height: 0;
+  height: 25px;
+  gap: 4px;
+  padding: 3px 5px;
+}
+
+.app .ribbon:not(.ribbon-compact) .np-ribbon-tight .ribbon-group:not([data-np-open]) .rb-big-icon {
+  flex: none;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.app .ribbon:not(.ribbon-compact) .np-ribbon-tight .ribbon-group:not([data-np-open]) .rb-big .rb-big-icon svg:not(.rb-caret) {
+  width: 16px;
+  height: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pdf-stream-hud,
+  .pdf-stream-dot,
+  .pdf-stream-caret,
+  .pdf-pwd-fld.has-error .pdf-pwd-wrap {
+    animation: none;
+  }
+}

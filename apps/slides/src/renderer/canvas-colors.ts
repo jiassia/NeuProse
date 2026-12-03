@@ -1,0 +1,36 @@
+export const CANVAS_COLORS = {
+  selection: {
+
+    darkBg: '#ffffff',
+
+    lightBg: '#232425',
+  },
+  handleFill: '#ffffff',
+  rotatePlate: '#ffffff',
+  rotateInk: '#232425',
+  adjustFill: '#ffc94d',
+  adjustStroke: '#a97d00',
+  editPointFill: '#000000',
+  editPointControlFill: '#ffffff',
+  snapGuide: '#ff2d55',
+  marqueeFill: 'rgba(0, 122, 255, 0.08)',
+  marqueeStroke: '#007aff',
+  drawLineStroke: '#000000',
+  drawShapeFill: 'rgba(196, 62, 28, 0.45)',
+  drawShapeStroke: '#C43E1C',
+  drawBoxFallbackStroke: '#007aff',
+  connectorActiveAnchor: '#34c759',
+  connectorIdleAnchor: '#8e8e93',
+  groupDashStroke: '#8e8e93',
+  placeholderHint: '#8e8e93',
+  slidePageFill: '#ffffff',
+  slidePageShadow: 'rgba(0, 0, 0, 0.15)',
+  cropCursorFill: '#000000',
+  cropCursorStroke: '#ffffff',
+  presenterPen: '#ff3b30',
+  redactFrame: {
+    stroke: 'rgba(0,0,0,0.55)',
+    chip: 'rgba(0,0,0,0.55)',
+    label: '#ffffff',
+  },
+} as const

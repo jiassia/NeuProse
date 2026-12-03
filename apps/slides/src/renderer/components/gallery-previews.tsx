@@ -1,0 +1,60 @@
+import { shapePreviewPath } from '@neuprose/ui'
+import {
+  layoutShapes,
+  type SmartArtLayout,
+} from '../../../../../packages/pptx-engine/src/smartart-layout'
+
+export { ShapePreview, shapePreviewBox, shapePreviewPath } from '@neuprose/ui'
+
+const SA_CX = 4800000
+const SA_CY = 3000000
+
+const SA_ITEMS: Record<SmartArtLayout, number> = {
+  list: 3,
+  process: 4,
+  cycle: 4,
+  hierarchy: 4,
+  pyramid: 3,
+  matrix: 4,
+  venn: 3,
+}
+
+export function smartArtPreviewShapes(
+  layout: SmartArtLayout,
+): Array<{ d: string; color: string; x: number; y: number; alpha?: number }> {
+  const items = Array.from({ length: SA_ITEMS[layout] }, () => '')
+  return layoutShapes(layout, items, SA_CX, SA_CY).map((s) => ({
+    d: shapePreviewPath(s.prst, s.box.cx, s.box.cy) ?? '',
+    color: `#${s.color}`,
+    x: s.box.x,
+    y: s.box.y,
+    alpha: s.alpha,
+  }))
+}
+
+export function SmartArtPreview({
+  layout,
+  width = 44,
+}: {
+  layout: SmartArtLayout
+  width?: number
+}) {
+  return (
+    <svg
+      width={width}
+      height={(width * SA_CY) / SA_CX}
+      viewBox={`0 0 ${SA_CX} ${SA_CY}`}
+      aria-hidden
+    >
+      {smartArtPreviewShapes(layout).map((s, i) => (
+        <path
+          key={i}
+          d={s.d}
+          transform={`translate(${s.x} ${s.y})`}
+          fill={s.color}
+          fillOpacity={s.alpha}
+        />
+      ))}
+    </svg>
+  )
+}

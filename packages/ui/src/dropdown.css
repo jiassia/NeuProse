@@ -1,0 +1,275 @@
+.gs-dd {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  font-family: var(--as-font-ui);
+
+  anchor-name: --gs-dd;
+  anchor-scope: --gs-dd;
+}
+
+.gs-dd-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--as-space-sm);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: var(--as-space-xs) calc(var(--as-space-sm) + var(--as-space-micro));
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  background: var(--as-surface);
+  color: var(--as-text);
+  font-family: inherit;
+  font-size: var(--as-text-control);
+  line-height: 1.3;
+  cursor: pointer;
+  transition:
+    border-color var(--as-motion-fast) var(--as-ease-exit),
+    box-shadow var(--as-motion-fast) var(--as-ease-exit),
+    background var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.gs-dd-btn:hover:not(:disabled) {
+  border-color: var(--border-hover);
+  background: var(--as-surface);
+}
+
+.gs-dd-btn:focus-visible,
+.gs-dd-btn[aria-expanded='true'] {
+  outline: none;
+  border-color: var(--as-accent);
+  box-shadow: 0 0 0 3px var(--as-focus-ring);
+}
+
+.gs-dd-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.gs-dd-value {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-sm);
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.gs-dd-caret {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: var(--as-secondary);
+  transition: transform var(--as-motion-exit) var(--as-spring-ease);
+}
+
+.gs-dd-btn[aria-expanded='true'] .gs-dd-caret {
+  transform: rotate(180deg);
+}
+
+.gs-dd-pop {
+  position: fixed;
+  position-anchor: --gs-dd;
+  top: calc(anchor(bottom) + 4px);
+  left: anchor(left);
+  min-width: anchor-size(width);
+  max-width: calc(100vw - 16px);
+  max-height: min(320px, calc(100vh - 16px));
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline;
+  position-visibility: anchors-visible;
+  z-index: 1200;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: var(--as-menu-padding);
+  margin: 0;
+  list-style: none;
+  border: 1px solid var(--as-glass-border);
+  border-radius: var(--as-radius-smallCard);
+  background: var(--as-glass-card);
+  backdrop-filter: var(--as-glass-blur-popover);
+  -webkit-backdrop-filter: var(--as-glass-blur-popover);
+  color: var(--as-text);
+  box-shadow: var(--as-shadow-popover);
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-micro);
+  transform-origin: top center;
+  animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
+}
+
+.gs-dd-pop:popover-open {
+  inset: auto;
+  width: max-content;
+  position-anchor: auto;
+  position-try-fallbacks: none;
+  position-visibility: always;
+}
+
+.gs-dd-pop.is-closing {
+  animation: as-pop-out var(--as-motion-exit) var(--as-ease-exit) both;
+}
+
+.gs-dd-pop::-webkit-scrollbar,
+.gs-dd-pop.has-search .gs-dd-list::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.gs-dd-pop::-webkit-scrollbar-button,
+.gs-dd-pop.has-search .gs-dd-list::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.gs-dd-pop::-webkit-scrollbar-track,
+.gs-dd-pop.has-search .gs-dd-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.gs-dd-pop::-webkit-scrollbar-thumb,
+.gs-dd-pop.has-search .gs-dd-list::-webkit-scrollbar-thumb {
+  background: var(--as-scrollbar-thumb);
+  border-radius: var(--as-radius-capsule);
+}
+
+.gs-dd-pop::-webkit-scrollbar-thumb:hover,
+.gs-dd-pop.has-search .gs-dd-list::-webkit-scrollbar-thumb:hover {
+  background: var(--as-scrollbar-thumb-hover);
+}
+
+.gs-dd-list {
+  display: contents;
+}
+
+.gs-dd-pop.has-search {
+  overflow-y: hidden;
+}
+
+.gs-dd-pop.has-search .gs-dd-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-micro);
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.gs-dd-search {
+  box-sizing: border-box;
+  flex-shrink: 0;
+  margin: 0 0 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  background: var(--as-surface-subtle);
+  color: var(--as-text);
+  font-family: inherit;
+  font-size: var(--as-text-compact);
+  outline: none;
+}
+
+.gs-dd-search:focus,
+.gs-dd-search:focus-visible {
+  border-color: var(--as-accent);
+  background: var(--as-surface);
+  box-shadow: 0 0 0 3px var(--as-focus-ring);
+}
+
+.gs-dd-item {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-sm);
+  flex-shrink: 0;
+  box-sizing: border-box;
+  min-height: var(--as-menu-item-height);
+  border: none;
+  background: transparent;
+  color: var(--as-text);
+  border-radius: var(--as-radius-field);
+  padding: var(--as-space-xs) calc(var(--as-space-sm) + var(--as-space-micro));
+  font-family: inherit;
+  font-size: var(--as-text-control);
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--as-motion-fast) var(--as-ease-exit),
+    color var(--as-motion-fast) var(--as-ease-exit),
+    transform var(--as-motion-fast) var(--as-spring-press);
+}
+
+.gs-dd-item:hover:not(:disabled),
+.gs-dd-item.active:not(:disabled) {
+  background: var(--hover);
+}
+
+.gs-dd-item:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.gs-dd-item:disabled {
+  color: var(--as-secondary);
+  opacity: 0.4;
+  cursor: default;
+}
+
+.gs-dd-item.selected {
+  background: var(--as-selection);
+  color: var(--as-selection-text);
+  font-weight: 600;
+}
+
+.gs-dd-item-check {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--as-action-text);
+}
+
+.gs-dd-item.selected .gs-dd-item-check {
+  color: var(--as-selection-text);
+}
+
+.gs-dd-item-icon {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--as-secondary);
+}
+
+.gs-dd-item-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gs-dd-item-shortcut {
+  margin-left: auto;
+  padding-left: var(--as-space-md);
+  font-size: var(--as-text-caption);
+  line-height: 1.2;
+  color: var(--as-secondary);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}

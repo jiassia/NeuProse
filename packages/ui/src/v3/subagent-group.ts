@@ -1,0 +1,120 @@
+import type { SubagentTask } from './types'
+import { subagentTokenTotal } from './subagent-format'
+import { formatToolDisplay } from './tool-summary'
+
+export type SubagentBucket = 'running' | 'starting' | 'completed' | 'failed' | 'stopped'
+
+export interface SubagentGroupSummary {
+  readonly total: number
+  readonly counts: Readonly<Record<SubagentBucket, number>>
+
+  readonly state: 'running' | 'completed' | 'failed' | 'stopped'
+  readonly totalTokens: number
+
+  readonly spanMs?: number | undefined
+
+  readonly latest?: { readonly name: string; readonly label: string } | undefined
+}
+
+export function subagentBucket(sub: SubagentTask): SubagentBucket {
+  switch (sub.status) {
+    case 'running':
+    case 'stopping':
+      return 'running'
+    case 'completed':
+      return 'completed'
+    case 'failed':
+    case 'interrupted':
+      return 'failed'
+    case 'stopped':
+      return 'stopped'
+    default:
+      return sub.lastTurnCompleted ? 'completed' : 'starting'
+  }
+}
+
+export function subagentDisplayName(sub: SubagentTask): string {
+  return sub.name || sub.role || sub.childSessionId || sub.id
+}
+
+const BUCKET_ORDER: Record<SubagentBucket, number> = {
+  failed: 0,
+  running: 1,
+  starting: 2,
+  completed: 3,
+  stopped: 4,
+}
+
+export function sortSubagentsForDisplay(subs: readonly SubagentTask[]): SubagentTask[] {
+  return [...subs].sort((a, b) => {
+    const d = BUCKET_ORDER[subagentBucket(a)] - BUCKET_ORDER[subagentBucket(b)]
+    if (d !== 0) return d
+    return (Date.parse(a.startedAt ?? '') || 0) - (Date.parse(b.startedAt ?? '') || 0)
+  })
+}
+
+function latestStepLabel(sub: SubagentTask): string | undefined {
+  const calls = sub.toolCalls ?? []
+  for (let i = calls.length - 1; i >= 0; i--) {
+    const call = calls[i]!
+    if (call.phase === 'running' || call.phase === 'preparing')
+      return formatToolDisplay({
+        name: call.toolName,
+        running: true,
+        arguments: call.argsSummary,
+        argumentsStreaming: call.phase === 'preparing',
+      }).label
+  }
+  return sub.progressText || undefined
+}
+
+export function summarizeSubagentGroup(
+  subs: readonly SubagentTask[],
+  nowMs: number,
+): SubagentGroupSummary {
+  const counts: Record<SubagentBucket, number> = {
+    running: 0,
+    starting: 0,
+    completed: 0,
+    failed: 0,
+    stopped: 0,
+  }
+  let totalTokens = 0
+  let start = Infinity
+  let end = -Infinity
+  let latest: SubagentGroupSummary['latest']
+  let latestAt = -Infinity
+  for (const sub of subs) {
+    const bucket = subagentBucket(sub)
+    counts[bucket]++
+    totalTokens += subagentTokenTotal(sub.tokenUsage)
+    const s = Date.parse(sub.startedAt ?? '')
+    if (Number.isFinite(s)) start = Math.min(start, s)
+    const e = bucket === 'running' || bucket === 'starting' ? nowMs : Date.parse(sub.endedAt ?? '')
+    if (Number.isFinite(e)) end = Math.max(end, e)
+    if (bucket === 'running') {
+      const at = Date.parse(sub.activeTurnStartedAt ?? sub.startedAt ?? '') || 0
+      const label = latestStepLabel(sub)
+      if (label && at >= latestAt) {
+        latestAt = at
+        latest = { name: subagentDisplayName(sub), label }
+      }
+    }
+  }
+  const state: SubagentGroupSummary['state'] =
+    counts.running + counts.starting > 0
+      ? 'running'
+      : counts.failed > 0
+        ? 'failed'
+        : counts.completed > 0
+          ? 'completed'
+          : 'stopped'
+  return {
+    total: subs.length,
+    counts,
+    state,
+    totalTokens,
+    ...(Number.isFinite(start) && Number.isFinite(end) && end >= start ? { spanMs: end - start } : {}),
+    ...(latest ? { latest } : {}),
+  }
+}

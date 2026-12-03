@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 2,
+  "node": {
+    "version": "24.11.1",
+    "platform": "win32",
+    "arch": "x64",
+    "sha256": "f13ac3ca23248dc389507e8fe38c34489ab7edb3e6d6700eb6da6a0b7e128eaf"
+  },
+  "runtime": {
+    "version": "0.2.2-rc.1"
+  },
+  "sdk": {
+    "version": "0.2.2-rc.1"
+  },
+  "files": {
+    "node.exe": "f13ac3ca23248dc389507e8fe38c34489ab7edb3e6d6700eb6da6a0b7e128eaf",
+    "host.mjs": "7989f932dbc7d8e43092d10b4944d8eca0415f81fdeafadc6298f9a898663aff",
+    "carrier.mjs": "d51e648327018e73659a00ab5b3c53b69b40705d6fe4d9a936cf1ea81410cdb3",
+    "provider-compat.mjs": "ba8d3f7fd10866f13dbe57abeac3f1c34b3b5d1c908391230e83fb1df2705e88",
+    "deepseek-account.mjs": "9d8e642a3f769b503bad94e941b7a2c5125cff02e33992b7942c82cae1ca77bf",
+    "product-profile.json": "30553eac730b307f3c7b6970f5b9a6e4b73d6854c551a6b003fe9125b7323e87",
+    "owned-process-driver.ps1": "29692f6f714f7bb00ff3b3ebc9ddbf8d298ef5d75858c9effe121c9488c66301",
+    "package.json": "2700413285953cc2fb5fa26e6504d0316a57d456e07d568322c30eecac4ebb58",
+    "package-lock.json": "7c38cafcdbda2a1987bd93c56de4213b96aaeb9a6af42b84c7257ca56a3da0ac",
+    "NOTICE": "17783b18cd3113f6eef95c1243851585abcbd3d41de932e98791394cd7bc2746",
+    "LICENSE-Node.txt": "537308465103a306d0e3eecf42632b4ff1b48aaaec044e9fc10a78c81fd00b34"
+  },
+  "releaseLock": {
+    "schemaVersion": 1,
+    "profile": {
+      "path": "product-profile.json",
+      "schemaVersion": 1,
+      "version": "1.0.0",
+      "sha256": "30553eac730b307f3c7b6970f5b9a6e4b73d6854c551a6b003fe9125b7323e87"
+    },
+    "skills": {
+      "neuprose-ppt": {
+        "path": "skills/neuprose-ppt",
+        "version": "1.2.2",
+        "files": {
+          "SKILL.md": "4b820df25b8b40c321e592a3af9bb8d5dcbf2a12ae300320e522c7624ef51991",
+          "references/authoring.md": "e65cd5c873c674525588c24e4b44f66afe1466cc7fbbbe27ddab5d6119415f1b",
+          "references/image-guided.md": "0211a5493c2642dbe7a0a3b6470392c7acae16959bbe0e082d072a18adf3bc71",
+          "references/native-layout.md": "e147c3d08ec590f9c3a54e3e2ce2d5e8c6b30188409393c58220b99cab62c99c",
+          "references/qa-repair.md": "9a756e47ef08975733ba2327f4e66db1a68d9812105c27728b00efa09a189521",
+          "references/visual-design.md": "c720af2c05417219fb6af14aa7b47b8801e538742948b4d792dbc458f58fa433"
+        },
+        "sha256": "77ea816028572054e9449f95c25a6defa04ddaf8b9fbb0dcea97c292ff5757b2"
+      },
+      "neuprose": {
+        "path": "skills/neuprose",
+        "version": "2.71.1",
+        "files": {
+          "SKILL.md": "15c1fb96956389baced0ee20b74af67e798a26bfa6b4afaca312a8a16fa231b2"
+        },
+        "sha256": "aca17956d43b0ba113e2c308930e8491300dd6ffe1c85660625457de9e3feb76"
+      }
+    },
+    "protocol": 2,
+    "compiler": {
+      "path": "release-lock/compiler",
+      "sourceDirectory": "packages/pipelines/src/slides",
+      "packagePath": "packages/pipelines/package.json",
+      "packageName": "@neuprose/pipelines",
+      "packageVersion": "0.1.0",
+      "entry": "src/slides/scene-native.ts",
+      "version": "neuprose-native/2.0.0",
+      "files": {
+        "package.json": "60ee89ba136949a5c6d6c7d96a8726c50543ec8b288d4cf044c2bb0390ef094c",
+        "src/slides/audit-deck.ts": "05de8ce6388b6ff295c79f01ce9b13b619271f0d52d192c6648673f18fd2f5b3",
+        "src/slides/cover-crop.ts": "61cec84b398d6e57280f606993c7e4552d3e2a2a75e56040856cc6aac6500db8",
+        "src/slides/deck-spec.ts": "c90533771eefb2270968d4740bd7d021ccb86077518cc342caa238671275ae49",
+        "src/slides/guides.ts": "1b60edfe0c0d0e831c12272e384e06b13ca24fe9c6d3d8b2cd0efe03d3f329c1",
+        "src/slides/guides/design.md": "d89b0e05d53b3b7e7831d712c0a3831aa2276933c24e5b0bcc898d9d3cf0de93",
+        "src/slides/guides/spec.md": "3e49189a29b1d2ef79cf5f70955841a13eec1c1d963a5254b8308c67134f4823",
+        "src/slides/image-preview.ts": "4542f66c58ce1c4d4d0f16e0d02356fdb98afd5917e01780fa35a9b6344a56a7",
+        "src/slides/image2ppt-runner.ts": "c4d30563c18e2ce5696c7294d85b37becdca8357490f731312157016236fef71",
+        "src/slides/index.ts": "fadc951518d006d7b27d292ef7484e3023b523e13a55c2b1ad4a5818288f23d1",
+        "src/slides/layout-audit.ts": "9ba9962fe43906b7b09630f474ff5fb073a95508750c50be845fe347336d6eb1",
+        "src/slides/outline-revision.ts": "f002ebbdf78a1fd8b39b9f769589f420ce151f6a27bcce210fd3edfa9a3f4ded",
+        "src/slides/outline.ts": "dc85fddcd29d3aa7031bf255f2f76f530f4ff6ea13ec5da603be4e07161c8de9",
+        "src/slides/page-spec.ts": "7886758f6f9a664bccf96ca5d6fc78d669f72e8b2516adaf9cac3e6e0e236044",
+        "src/slides/page-task-queue.ts": "ab785af63128f24f260e053e46485b2d44f726e4e0ed23acf16166318c6aa0e2",
+        "src/slides/presentation-design.ts": "e11d72e753cf2b4091f0cf4d860b64049262bbf0242efd43920fff744b1848b6",
+        "src/slides/presentation-lifecycle.ts": "1b629355bc9a0bcfde7a72bddb99e6eddf61b02fc75cbaa3bf240518f47957e6",
+        "src/slides/presentation-mode.ts": "5cc3e06f00af21043dccf8575d1e0ac55e29ab9a014cb56744233488efbf7d7f",
+        "src/slides/presentation-pipeline.ts": "be259bfec7ccc60d3a0c9737c2cea53c8c9b604f4d88f22db64ffb6659fa3136",
+        "src/slides/presentation-tools.ts": "aa5a20f94f9c72852d196cb4e69451cdb7b4a359673dc6ded0d5b4548718928d",
+        "src/slides/scene-contract.ts": "b146bd27ad26314d0e63cf7ad96397f37eef3903ffccefaec5011cb58f394bb9",
+        "src/slides/scene-design-audit.ts": "34e0058ff8bad31776702defab3041237522318aca4c3844c65e3acff448cec0",
+        "src/slides/scene-native.ts": "c4c3cc38affed3683a025b95ceee61577dd4fa7ff1b537dbc132cc363b0b8f21",
+        "src/slides/scene-page-assembly.ts": "9e91f49aa2cd6b2d06eb6281201bc4c5e444dbb9d9e1aaad40634e59d4a5b147",
+        "src/slides/source-assets.ts": "72c4fe6ee024ff6ba091868c5e2066421ead86eb8eb78bd16160b5c8351ad7d0",
+        "src/slides/source-image-metadata.ts": "1fc94fd02a13c4ea3cd4739b005a1849273cf290f9c1dc8ea20e00e0c92bac43",
+        "src/slides/stage-check.ts": "99281d110b83ae60326de342cfa9841b35cd342f0d6daffb4a79e180b511a663"
+      },
+      "sha256": "5cedbe00917068a2751e957cfff174d101ae48f1148787eabf15e16a93aa6ca0"
+    },
+    "schemas": {
+      "scene": {
+        "path": "release-lock/schemas/ppt-scene.schema.json",
+        "version": "2.0",
+        "id": "urn:neuprose:ppt-scene:2",
+        "draft": "https://json-schema.org/draft/2020-12/schema",
+        "sha256": "f8dd2e75e0951096942e2f853f136840c026984b444cf3b982a96c65e3b99714"
+      },
+      "contentLedger": {
+        "path": "release-lock/schemas/content-ledger.schema.json",
+        "version": "1.0",
+        "id": "urn:neuprose:trusted-content-ledger:1",
+        "draft": "https://json-schema.org/draft/2020-12/schema",
+        "sha256": "56c70349379c8a7541048ff4f6e35ab7ea4f3ddad610f2cd3755442d8cacbd14"
+      }
+    }
+  },
+  "origin": {
+    "node": "https://nodejs.org/dist/v24.11.1/win-x64/node.exe",
+    "npmNodeArchive": "node-win-x64@24.11.1",
+    "npmNodeIntegrity": "sha512-MFCYRCL3ZuJMMXjTd4JfpLa2rIyyq4b6R87fzzn3XK5kb4Y6QV6VYaQRladLtbb1KPrVzdsKGwHBlCocWn/Cfw==",
+    "verifiedOfficialNodeHash": true
+  },
+  "releaseQualification": {
+    "securityUpdates": "not-qualified",
+    "windowsCleanMachine": "not-run"
+  }
+}

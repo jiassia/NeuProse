@@ -1,0 +1,1054 @@
+:root {
+  --accent: var(--as-role-data-text);
+  --accent-dark: var(--as-role-data-accent);
+  --accent-soft: var(--as-role-data-wash);
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+body {
+  font-family: var(--as-font-ui);
+  font-size: var(--as-text-control);
+  color: var(--as-text);
+  background: var(--as-workspace);
+}
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+button:focus-visible {
+  outline: 2px solid var(--as-focus);
+  outline-offset: 2px;
+}
+.latex-app {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  background: var(--as-workspace);
+  color: var(--as-text);
+}
+.ribbon.latex-ribbon {
+  flex: 0 0 auto;
+  user-select: none;
+}
+.ribbon.latex-ribbon .ribbon-tabs {
+  min-height: var(--np-ribbon-bar-height);
+  height: var(--np-ribbon-bar-height);
+  gap: 6px;
+  overflow: hidden;
+}
+.ribbon.latex-ribbon .ribbon-tabs-spacer {
+  flex: 1 1 auto;
+  min-width: 8px;
+}
+.ribbon.latex-ribbon .latex-save,
+.ribbon.latex-ribbon .latex-open-folder {
+  gap: 6px;
+  padding: 0 10px;
+}
+.ribbon.latex-ribbon .ribbon-collapse-btn,
+.ribbon.latex-ribbon .ribbon-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--as-radius-capsule);
+  background: transparent;
+  color: var(--as-secondary);
+}
+.ribbon.latex-ribbon .ribbon-collapse-btn:hover,
+.ribbon.latex-ribbon .ribbon-expand-btn:hover {
+  background: var(--as-ribbon-btn-hover);
+}
+.ribbon.latex-ribbon .ribbon-body {
+  height: 68px;
+  min-height: 68px;
+  max-height: 68px;
+  padding: var(--np-ribbon-deck-padding);
+  gap: 6px;
+  justify-content: safe center;
+}
+.ribbon.latex-ribbon .ribbon-group {
+  padding: 2px 6px;
+}
+.ribbon.latex-ribbon .ribbon-group-items {
+  gap: 4px;
+}
+.ribbon.latex-ribbon .rb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 9px;
+  border: 0;
+  background: transparent;
+  font-size: var(--as-text-compact);
+}
+.ribbon.latex-ribbon .latex-compile,
+.ribbon.latex-ribbon .latex-sync {
+  gap: 6px;
+  padding: 0 10px;
+}
+.latex-build-controls label {
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+  white-space: nowrap;
+}
+.latex-build-controls select {
+  max-width: 200px;
+  min-width: 120px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  background: var(--as-surface);
+  color: var(--as-text);
+  font: inherit;
+}
+.latex-build-controls .rb-btn {
+  white-space: nowrap;
+}
+.latex-build-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 26px;
+  padding: 0 16px 4px;
+  overflow: hidden;
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+}
+.latex-build-status span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 12px 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--as-separator);
+  border-radius: var(--as-radius-field);
+  background: var(--as-warning-soft);
+}
+.notice button,
+.icon-button,
+.tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--as-radius-field);
+  background: transparent;
+  color: var(--as-secondary);
+}
+.notice button:hover,
+.icon-button:hover,
+.tab-close:hover {
+  background: var(--hover);
+}
+.workspace {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  gap: 8px;
+  padding: 0 12px 10px;
+}
+.sidebar,
+.outline-pane {
+  display: flex;
+  flex: 0 0 236px;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--as-chrome-stroke);
+  border-radius: var(--as-radius-smallCard);
+  background: var(--as-surface);
+  box-shadow: var(--as-shadow-pill);
+}
+.sidebar-heading,
+.outline-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 46px;
+  padding: 8px 10px 8px 14px;
+  border-bottom: 1px solid var(--as-separator);
+}
+.sidebar-heading > div,
+.outline-heading strong {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.sidebar-heading strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar-heading small {
+  display: block;
+  margin-top: 2px;
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+}
+.sidebar-heading strong,
+.outline-heading strong {
+  font-size: var(--as-text-section);
+  font-weight: 600;
+}
+.outline-heading > svg {
+  color: var(--as-secondary);
+}
+.pane-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px 4px;
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+  font-weight: 600;
+}
+.file-tree,
+.outline-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 8px 12px;
+}
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--as-radius-field);
+  background: transparent;
+  text-align: start;
+}
+.tree-row:hover,
+.outline-list button:hover {
+  background: var(--hover);
+}
+.tree-row.selected {
+  background: var(--as-selection);
+  color: var(--as-selection-text);
+}
+.tree-row svg {
+  flex: 0 0 auto;
+  color: var(--as-secondary);
+}
+.tree-row.selected svg {
+  color: var(--as-selection-text);
+}
+.tree-row span {
+  overflow: hidden;
+  flex: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-row {
+  font-weight: 600;
+}
+.dirty-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.muted-empty {
+  margin: 12px;
+  color: var(--as-secondary);
+  line-height: 1.5;
+}
+.main-pane {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--as-chrome-stroke);
+  border-radius: var(--as-radius-smallCard);
+  background: var(--as-surface);
+  box-shadow: var(--as-shadow-pill);
+}
+.main-pane[hidden],
+.latex-pdf-pane[hidden] {
+  display: none;
+}
+.latex-pdf-pane {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--as-chrome-stroke);
+  border-radius: var(--as-radius-smallCard);
+  background: var(--as-surface);
+  box-shadow: var(--as-shadow-pill);
+}
+.latex-pdf-pane > .latex-preview {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.latex-diagnostics {
+  flex: 0 1 auto;
+  max-height: 30%;
+  min-height: 0;
+  padding: 8px 12px;
+  border-top: 1px solid var(--as-separator);
+  overflow: auto;
+  font-size: var(--as-text-caption);
+}
+.latex-diagnostics > strong {
+  display: block;
+  margin-bottom: 5px;
+}
+.latex-diagnostics button {
+  display: block;
+  width: 100%;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--as-radius-field);
+  background: transparent;
+  text-align: start;
+}
+.latex-diagnostics button:hover {
+  background: var(--hover);
+}
+.latex-diagnostics button span {
+  display: inline-block;
+  margin-inline-end: 8px;
+  color: var(--accent);
+}
+.latex-diagnostics p {
+  margin: 4px;
+}
+.tabs {
+  display: flex;
+  flex: 0 0 40px;
+  min-width: 0;
+  overflow: auto hidden;
+  border-bottom: 1px solid var(--as-separator);
+  background: var(--as-surface-subtle);
+}
+.tab {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  max-width: 220px;
+  border-inline-end: 1px solid var(--as-separator);
+  color: var(--as-secondary);
+}
+.tab.active {
+  box-shadow: inset 0 -2px var(--accent);
+  background: var(--as-surface);
+  color: var(--as-text);
+}
+.tab-select {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 5px 0 12px;
+  border: 0;
+  background: transparent;
+}
+.tab-select > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tab-select svg {
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+.tab-close {
+  margin: 0 6px 0 2px;
+}
+.editor-area {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+.source-editor {
+  width: 100%;
+  height: 100%;
+}
+.empty-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  padding: 28px;
+  color: var(--as-secondary);
+  text-align: center;
+}
+.empty-state strong {
+  color: var(--as-text);
+  font-size: var(--as-text-section);
+}
+.empty-state p {
+  max-width: 390px;
+  margin: 0;
+  line-height: 1.5;
+}
+.empty-mark {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  width: 58px;
+  height: 58px;
+  padding-top: 12px;
+  border-radius: var(--as-radius-row);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: Georgia, serif;
+  font-size: var(--as-text-hero);
+  font-weight: 700;
+  letter-spacing: -0.08em;
+}
+.empty-mark span {
+  position: relative;
+  top: 0.18em;
+  font-size: var(--as-text-section);
+}
+.empty-state button,
+.conflict button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  background: var(--as-surface);
+}
+.empty-state button:hover,
+.conflict button:hover {
+  background: var(--hover);
+}
+.status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: 0 0 30px;
+  min-width: 0;
+  padding: 0 12px;
+  border-top: 1px solid var(--as-separator);
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+}
+.status-bar > span {
+  overflow: hidden;
+  flex: 1 1 auto;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.status-bar > div {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.conflict,
+.read-only-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--as-separator);
+  background: var(--as-warning-soft);
+}
+.conflict > svg,
+.read-only-note > svg {
+  flex: 0 0 auto;
+  color: var(--as-warning);
+}
+.conflict > span {
+  flex: 1 1 220px;
+}
+.conflict > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.eyebrow {
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+  font-weight: 600;
+}
+.root-box {
+  padding: 12px;
+  border-bottom: 1px solid var(--as-separator);
+}
+.root-box > .eyebrow {
+  display: block;
+  margin: 0 3px 8px;
+}
+.root-box p {
+  margin: 8px 3px 2px;
+  color: var(--as-secondary);
+}
+.root-box button {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr);
+  align-items: center;
+  gap: 3px 7px;
+  width: 100%;
+  padding: 7px;
+  border: 0;
+  border-radius: var(--as-radius-field);
+  background: var(--as-selection);
+  text-align: start;
+}
+.root-box button + button {
+  margin-top: 5px;
+}
+.root-box button svg {
+  color: var(--accent);
+}
+.root-box button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.root-box button small {
+  grid-column: 2;
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+}
+.index-partial {
+  margin: 10px 14px 0;
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+  line-height: 1.5;
+}
+.outline-list button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  width: 100%;
+  padding: 7px;
+  border: 0;
+  border-radius: var(--as-radius-field);
+  background: transparent;
+  text-align: start;
+}
+.outline-list button span,
+.outline-list button small {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.outline-list button small {
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+}
+.latex-agent-dock {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+html .workspace[data-agent-placement='left'] > .ai-dock {
+  order: -1;
+}
+.dialog-scrim {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 20px;
+  background: var(--color-bg-overlay);
+}
+.dialog {
+  width: min(440px, 100%);
+  padding: 24px;
+  border: 1px solid var(--as-separator);
+  border-radius: var(--as-radius-dialog);
+  background: var(--as-surface);
+  box-shadow: var(--as-shadow-dialog);
+}
+.dialog h2 {
+  margin: 0 0 12px;
+  font-size: var(--as-text-title);
+}
+.dialog p {
+  margin: 0;
+  color: var(--as-secondary);
+  line-height: 1.5;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 24px;
+}
+.dialog-actions button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  background: var(--as-surface);
+}
+.dialog-actions button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.dialog-actions .primary-button {
+  border-color: var(--as-action);
+  background: var(--as-action);
+  color: var(--as-on-action);
+}
+.dialog-actions .primary-button:hover:not(:disabled) {
+  background: var(--as-action-hover);
+}
+.dialog-actions .danger-button {
+  color: var(--as-error);
+}
+@media (max-width: 900px) {
+  .latex-build-controls select {
+    min-width: 88px;
+    max-width: 112px;
+  }
+  .sidebar,
+  .outline-pane {
+    flex-basis: 205px;
+  }
+}
+@media (max-width: 700px) {
+  .sidebar,
+  .outline-pane {
+    flex-basis: 170px;
+  }
+  .ribbon.latex-ribbon .latex-save span,
+  .ribbon.latex-ribbon .latex-open-folder span,
+  .ribbon.latex-ribbon .latex-compile span,
+  .ribbon.latex-ribbon .latex-sync span {
+    display: none;
+  }
+  .ribbon.latex-ribbon .latex-save,
+  .ribbon.latex-ribbon .latex-open-folder,
+  .ribbon.latex-ribbon .latex-compile,
+  .ribbon.latex-ribbon .latex-sync {
+    width: 30px;
+    padding: 0;
+  }
+  .status-bar > div > span:first-child {
+    display: none;
+  }
+}
+
+.latex-workbench {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  padding: 0 6px 6px;
+}
+.latex-workbench > .workspace { gap: 0; padding: 0; }
+.latex-document-area { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.latex-document-area.is-split > .latex-split-first { flex: 0 0 clamp(140px, calc(var(--latex-source-ratio) - 3px), calc(100% - 146px)); }
+.latex-document-area.is-split > .latex-split-second { flex: 1 1 0; min-width: 140px; }
+.latex-document-area > [data-pane-drop-target='true'] { outline: 2px solid var(--as-action); outline-offset: -2px; background: var(--as-selection); }
+.latex-pane-drag-handle { cursor: grab; touch-action: none; }
+.latex-pane-drag-handle:active { cursor: grabbing; }
+.latex-workbench.is-resizing .latex-pdf-pane { pointer-events: none; }
+.latex-document-area > .latex-pdf-pane { flex: 1 1 0; }
+.latex-workbench > .workspace > .latex-agent-dock:not(.collapsed):not([data-agent-placement='floating']) { padding: 0 0 0 4px; }
+.latex-workbench > .workspace > .latex-agent-dock:not(.collapsed)[data-agent-placement='left'] { padding: 0 4px 0 0; }
+.latex-workbench > .workspace > .latex-agent-dock:not([data-agent-placement='floating']) .ai-v3-panel {
+  width: calc(var(--ai-panel-width, 392px) - 4px);
+  min-width: calc(var(--ai-panel-width, 392px) - 4px);
+  max-width: calc(var(--ai-panel-width, 392px) - 4px);
+}
+.latex-sidebar-dock {
+  display: flex; flex: none; width: var(--latex-sidebar-w); min-height: 0; overflow: hidden;
+  transition: width var(--as-motion-sheet) var(--as-spring-sheet), opacity var(--as-motion-medium) var(--as-ease-out);
+}
+.latex-sidebar-dock.is-collapsed {
+  width: 0; opacity: 0; visibility: hidden; pointer-events: none;
+  transition: width var(--as-motion-sheet) var(--as-ease-exit), opacity var(--as-motion-exit) var(--as-ease-exit), visibility 0s linear var(--as-motion-sheet);
+}
+.latex-workbench.is-resizing .latex-sidebar-dock { transition: none; }
+.latex-workbench .latex-project-sidebar { flex: 0 0 auto; }
+.latex-editor-host, .latex-editor-host > .source-editor { height: 100%; min-height: 0; }
+.latex-editor-host { position: relative; }
+.latex-format-notice {
+  position: absolute;
+  z-index: 4;
+  inset-inline: 12px;
+  inset-block-end: 10px;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px 5px 10px;
+  background: var(--as-surface);
+  color: var(--as-text);
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-smallCard);
+  box-shadow: var(--as-shadow-card);
+  font-size: var(--as-text-caption);
+}
+.latex-format-notice button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--as-radius-field);
+  background: transparent;
+  color: var(--as-secondary);
+}
+.latex-format-notice button:hover { background: var(--hover); }
+.latex-panel-resizer, .latex-split-resizer {
+  position: relative;
+  flex: 0 0 6px;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  padding: 0;
+  touch-action: none;
+  user-select: none;
+  background: transparent;
+}
+.latex-panel-resizer-horizontal, .latex-split-resizer { cursor: col-resize; }
+.latex-panel-resizer-vertical { cursor: row-resize; }
+.latex-panel-resizer::after, .latex-split-resizer::after {
+  position: absolute;
+  content: '';
+  inset: 0;
+  margin: auto;
+  width: 2px; height: 36px; background: var(--as-border); opacity: 0.72;
+  transition: transform var(--as-motion-fast) var(--as-ease-out), background var(--as-motion-fast) var(--as-ease-out);
+  border-radius: var(--as-radius-capsule);
+}
+.latex-panel-resizer-vertical::after { width: 36px; height: 2px; }
+.latex-panel-resizer:hover::after, .latex-split-resizer:hover::after,
+.latex-panel-resizer:focus-visible::after, .latex-split-resizer:focus-visible::after { background: var(--as-action); }
+.latex-panel-resizer:focus-visible, .latex-split-resizer:focus-visible { outline: 2px solid var(--as-focus); outline-offset: -2px; }
+.latex-panel-resizer-horizontal:hover::after, .latex-split-resizer:hover::after { transform: scaleY(1.25); }
+.latex-panel-resizer-vertical:hover::after { transform: scaleX(1.25); }
+.latex-quick-actions, .latex-ribbon-tablist, .latex-sidebar-tabs, .latex-sidebar-tools, .latex-bottom-tabs,
+.latex-font-control { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.latex-quick-actions { flex: 0 0 auto; }
+.latex-quick-actions .qa-btn { display: flex; gap: 5px; padding-inline: 8px; }
+.latex-sidebar-tabs button, .latex-bottom-tabs button,
+.latex-folder-target {
+  border: 0;
+  min-height: 26px;
+  background: transparent;
+  padding: 0 9px;
+  border-radius: var(--as-radius-field);
+  white-space: nowrap;
+}
+.latex-sidebar-tabs button:hover, .latex-bottom-tabs button:hover,
+.latex-folder-target:hover { background: var(--hover); }
+.latex-sidebar-tabs button[aria-pressed='true'], .latex-bottom-tabs button[aria-pressed='true'] {
+  background: var(--as-selection);
+  color: var(--as-selection-text);
+}
+
+.latex-sidebar-tabs, .latex-sidebar-tools { padding: 5px 7px; flex-wrap: wrap; border-bottom: 1px solid var(--as-separator); }
+.latex-sidebar-tabs button { flex: 1 1 0; text-align: center; }
+.latex-sidebar-tools button { flex: 0 0 25px; width: 25px; }
+.latex-bib-search { padding: 8px; }
+.latex-root-badge { flex: 0 0 auto; border-radius: var(--as-radius-field); padding: 2px 4px; font-size: var(--as-text-caption); color: var(--as-selection-text); background: var(--as-selection); }
+.latex-bib-row { display: flex; align-items: center; }
+.latex-bib-row > button:first-child { flex: 1 1 auto; min-width: 0; }
+.latex-bib-row > button.icon-button { flex: 0 0 28px; width: 28px; padding: 0; justify-content: center; }
+.latex-bib-search input, .latex-drawer-tools select, .latex-font-control select {
+  min-height: 26px;
+  padding-inline: 6px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  background: var(--as-surface);
+  color: var(--as-text);
+  font: inherit;
+}
+.latex-bib-search input { width: 100%; }
+.latex-bottom { flex: 0 0 auto; border: 1px solid var(--as-chrome-stroke); border-radius: var(--as-radius-smallCard); background: var(--as-surface); min-width: 0; overflow: hidden; }
+.latex-workbench > .workspace + .latex-bottom { margin-top: 4px; }
+.latex-bottom-bar { display: flex; min-width: 0; min-height: 32px; gap: 5px; align-items: center; padding: 0 7px; }
+.latex-bottom-bar .latex-build-status { margin: 0; padding: 0 4px; flex: 1 1 auto; min-width: 0; background: none; border: 0; justify-content: flex-end; }
+.latex-bottom-tabs { flex: 0 0 auto; }
+.latex-bottom-tabs button > span { color: var(--as-secondary); font-variant-numeric: tabular-nums; }
+.latex-bottom-body { border-top: 1px solid var(--as-separator); display: flex; flex-direction: column; overflow: hidden; }
+.latex-bottom-body { transition: height var(--as-motion-sheet) var(--as-spring-sheet), opacity var(--as-motion-medium) var(--as-ease-out); }
+.latex-bottom-body[aria-hidden='true'] { border: 0; opacity: 0; visibility: hidden; transition: height var(--as-motion-sheet) var(--as-ease-exit), opacity var(--as-motion-exit) var(--as-ease-exit), visibility 0s linear var(--as-motion-sheet); }
+.latex-workbench.is-resizing .latex-bottom-body { transition: none; }
+.latex-drawer-tools { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-bottom: 1px solid var(--as-separator); }
+.latex-drawer-tools > span { color: var(--as-secondary); }
+.latex-drawer-tools button { border: 1px solid var(--as-border); border-radius: var(--as-radius-field); background: var(--as-surface); min-height: 26px; padding-inline: 7px; }
+.latex-drawer-tools button:hover:not(:disabled) { background: var(--hover); }
+.latex-problem-list, .latex-raw-log { overflow: auto; flex: 1 1 auto; min-height: 0; }
+.latex-problem { display: flex; align-items: center; gap: 6px; padding: 2px 8px; min-height: 27px; }
+.latex-count-error, .latex-problem-error > svg { color: var(--as-error); }
+.latex-problem-warning > svg { color: var(--as-warning); }
+.latex-problem-info > svg { color: var(--as-secondary); }
+.latex-problem-message { flex: 1 1 auto; min-width: 0; display: flex; gap: 8px; text-align: start; border: 0; background: transparent; padding: 4px 2px; }
+.latex-problem-message:hover:not(:disabled) { background: var(--hover); }
+.latex-problem-message span { overflow-wrap: anywhere; }
+.latex-problem-message:disabled { opacity: 1; color: var(--as-secondary); }
+.latex-problem-message strong { flex: 0 1 auto; max-width: 42%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.latex-raw-log { margin: 0; padding: 8px 12px; font-family: var(--as-font-mono); font-size: var(--as-text-compact); white-space: pre-wrap; overflow-wrap: anywhere; }
+.latex-symbol-anchor { position: absolute; inset: 112px auto auto min(22vw, 300px); z-index: 40; }
+@media (max-width: 720px) {
+  .latex-workbench { padding-inline: 6px; }
+  .latex-quick-actions .qa-btn span, .ribbon.latex-ribbon .ribbon-agent-btn span { display: none; }
+  .latex-quick-actions .qa-btn { padding-inline: 5px; }
+  .latex-ribbon-tablist button { padding-inline: 6px; }
+  .latex-workbench .latex-project-sidebar { max-width: 36vw; }
+  .latex-workbench .latex-agent-dock:not([hidden]) { max-width: 58vw; }
+  .latex-symbol-anchor { inset-inline-start: 8px; }
+}
+
+@media (max-width: 1100px) {
+  .latex-build-controls select { min-width: 82px; max-width: 120px; }
+}
+
+/* 双行排版工具与快速动作共用现有功能区语义色。 */
+.ribbon.latex-ribbon .ribbon-body {
+  min-height: 86px;
+  height: 86px;
+  max-height: 86px;
+}
+.latex-ribbon-panel { display: contents; }
+.latex-ribbon .ribbon-group { flex-shrink: 0; }
+/* 图标按钮均有独立的可访问名称；下拉选项与数值在压缩时仍保留。 */
+.ribbon.latex-ribbon .np-ribbon-compact-labels .ribbon-group:not([data-np-open]) .rb-btn[aria-label] > span { display: none; }
+.ribbon.latex-ribbon .np-ribbon-compact-labels .ribbon-group:not([data-np-open]) .rb-btn { padding-inline: 5px; }
+.ribbon.latex-ribbon .np-ribbon-tight .ribbon-group:not([data-np-open]) { padding-inline: 3px; }
+.ribbon.latex-ribbon .np-ribbon-tight .ribbon-group:not([data-np-open]) :is(.ribbon-group-items, .latex-ribbon-stack > div) { gap: 2px; }
+.ribbon.latex-ribbon .np-ribbon-tight .ribbon-group:not([data-np-open]) .latex-format-dropdown > .gs-dd-btn { max-width: 11ch; }
+.ribbon.latex-ribbon .np-ribbon-tight .ribbon-group:not([data-np-open]) .latex-ribbon-stack select { max-width: 12ch; }
+.latex-ribbon .ribbon-tab-track { flex: 0 1 auto; }
+.latex-ribbon-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.latex-ribbon-stack > div { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.latex-ribbon-stack label { color: var(--as-secondary); font-size: var(--as-text-caption); }
+.latex-ribbon-stack select {
+  max-width: 17ch; min-height: 25px; padding-inline: 5px;
+  color: var(--as-text); background: var(--as-surface);
+  border: 1px solid var(--as-border); border-radius: var(--as-radius-field); font: inherit;
+}
+.ribbon.latex-ribbon .latex-ribbon-stack .rb-btn { min-height: 24px; padding-inline: 6px; }
+.latex-format-dropdown { min-width: 0; }
+.latex-format-dropdown > .gs-dd-btn { min-height: 26px; height: 26px; max-width: 18ch; }
+.ribbon.latex-ribbon .latex-format-button { min-height: 26px; min-width: 27px; padding-inline: 5px; }
+.latex-ribbon-sep { flex: none; width: 1px; height: 16px; margin-inline: 1px; background: var(--as-separator); }
+.ribbon.latex-ribbon .rb-btn:hover:not(:disabled) { background: var(--as-ribbon-btn-hover); }
+.ribbon.latex-ribbon .rb-btn[aria-pressed='true'] { background: var(--as-selection); color: var(--as-selection-text); }
+.latex-quick-actions .latex-build-primary:not(:disabled) {
+  background: var(--as-action-soft, var(--as-selection)); color: var(--as-action-text, var(--as-selection-text));
+  border-radius: var(--as-radius-field);
+}
+.latex-quick-actions .latex-build-primary:hover:not(:disabled) { background: var(--as-selection); }
+.latex-quick-actions .latex-build-primary.is-compiling > svg { animation: latex-build-breathe var(--as-motion-shimmer) ease-in-out infinite alternate; }
+@keyframes latex-build-breathe { from { opacity: 0.5; } to { opacity: 1; } }
+.latex-save-dirty { position: relative; }
+.latex-save-dirty::after { content: ''; position: absolute; inset-block-start: 3px; inset-inline-end: 4px;
+  width: 5px; height: 5px; border-radius: 50%; background: var(--as-action); }
+.latex-format-float {
+  position: fixed; z-index: 60;
+  display: flex; align-items: center; gap: 2px;
+  max-width: calc(100vw - 16px); padding: 4px;
+  border: 1px solid var(--as-border); border-radius: var(--as-radius-card);
+  color: var(--as-text); background: color-mix(in srgb, var(--as-surface) 94%, transparent);
+  backdrop-filter: blur(8px); box-shadow: var(--as-shadow-card);
+  animation: latex-format-in var(--as-motion-medium) var(--as-spring-ease) both;
+}
+@keyframes latex-format-in {
+  from { opacity: 0; transform: translateY(5px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+.latex-format-float button {
+  display: grid; place-items: center; min-width: 27px; min-height: 28px; padding: 3px;
+  border: 0; border-radius: var(--as-radius-field); background: transparent;
+  transition: transform var(--as-motion-fast) var(--as-spring-press), background-color var(--as-motion-fast) var(--as-ease-out);
+}
+.latex-format-float button:hover { background: var(--hover); }
+.latex-format-float button:active { transform: scale(0.96); }
+.latex-format-float button[aria-pressed='true'] { background: var(--as-selection); color: var(--as-selection-text); }
+.latex-format-separator { width: 1px; height: 17px; margin-inline: 2px; background: var(--as-separator); }
+/* 源码定位高亮带：与 PDF 侧同步的缓慢亮起再淡出动画 */
+.latex-source-sync-line {
+  background: transparent;
+  animation: latex-source-locate 2000ms cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+}
+@keyframes latex-source-locate {
+  0% { background: transparent; }
+  25% { background: color-mix(in srgb, var(--as-accent) 22%, transparent); }
+  55% { background: color-mix(in srgb, var(--as-accent) 20%, transparent); }
+  100% { background: transparent; }
+}
+.latex-sync-status { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.latex-sync-status > span { overflow: hidden; text-overflow: ellipsis; }
+.latex-sync-status.is-ready > svg { color: var(--as-success, var(--as-action)); }
+@media (max-width: 520px) {
+  .latex-quick-actions .latex-quick-history { padding-inline: 3px; }
+  .latex-ribbon .ribbon-tabs-spacer { min-width: 0; }
+  .latex-format-float { flex-wrap: wrap; }
+}
+.latex-app :is(.tree-row,.outline-list button,.icon-button,.tab,.tab-close,.latex-sidebar-tabs button,.latex-bottom-tabs button,.latex-drawer-tools button,.latex-preview-tools button,.rb-btn) {
+  transition: background-color var(--as-motion-fast) var(--as-ease-out), color var(--as-motion-fast) var(--as-ease-out), border-color var(--as-motion-fast) var(--as-ease-out), transform var(--as-motion-fast) var(--as-spring-press);
+}
+.latex-app :is(.tree-row,.outline-list button,.icon-button,.tab-close,.latex-sidebar-tabs button,.latex-bottom-tabs button,.latex-drawer-tools button,.latex-preview-tools button,.rb-btn):active:not(:disabled) { transform: scale(0.96); }
+@keyframes latex-pane-settle { from { opacity: 0.8; } to { opacity: 1; } }
+.latex-document-area.is-swapping > :is(.main-pane,.latex-pdf-pane), .dialog-scrim { animation: latex-pane-settle var(--as-motion-medium) var(--as-ease-out); }
+.latex-app :is(.dialog,.notice,.latex-format-notice) { animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease); }
+@media (prefers-reduced-motion: reduce) {
+  .latex-app :is(.latex-sidebar-dock,.latex-bottom-body,.dialog,.dialog-scrim,.notice,.latex-format-notice,.main-pane,.latex-pdf-pane) { animation: none !important; transition: none !important; }
+  .latex-app button:active, .latex-app [role='separator']::after { transform: none !important; }
+  .latex-format-float, .latex-quick-actions .latex-build-primary.is-compiling > svg { animation: none; }
+  .latex-source-sync-line { background: color-mix(in srgb, var(--as-accent) 18%, transparent); animation: none; }
+  .latex-format-float button { transition: none; }
+  .latex-format-float button:active { transform: none; }
+}
+
+/* 只定制补全列表，不改变公式悬浮预览。 */
+.cm-editor .cm-tooltip.latex-autocomplete-tooltip {
+  padding: var(--as-space-xs);
+  overflow: hidden;
+  color: var(--as-text);
+  background: color-mix(in srgb, var(--as-surface) 92%, transparent);
+  backdrop-filter: blur(var(--as-chrome-blur));
+  border: 1px solid var(--as-chrome-stroke);
+  border-radius: var(--as-radius-smallCard);
+  box-shadow: var(--as-shadow-popover);
+  animation: latex-autocomplete-in var(--as-motion-fast) var(--as-spring-ease) both;
+}
+.cm-editor .cm-tooltip.cm-tooltip-below.latex-autocomplete-tooltip { margin-top: var(--as-space-xs); }
+.cm-editor .cm-tooltip.cm-tooltip-above.latex-autocomplete-tooltip { margin-bottom: var(--as-space-xs); }
+@keyframes latex-autocomplete-in { from { opacity: 0; translate: 0 -3px; } to { opacity: 1; translate: none; } }
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete.latex-autocomplete-tooltip > ul {
+  min-width: min(180px, 70vw); max-width: min(340px, 80vw); max-height: min(240px, 42vh);
+  margin: 0; padding: 0;
+  font-family: var(--latex-source-font-family); font-size: var(--latex-source-font-size, var(--as-text-compact));
+}
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete.latex-autocomplete-tooltip > ul::-webkit-scrollbar { width: 6px; }
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete.latex-autocomplete-tooltip > ul::-webkit-scrollbar-track { background: transparent; }
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete.latex-autocomplete-tooltip > ul::-webkit-scrollbar-thumb { background: var(--as-scrollbar-thumb); border-radius: var(--as-radius-capsule); }
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete.latex-autocomplete-tooltip > ul::-webkit-scrollbar-thumb:hover { background: var(--as-scrollbar-thumb-hover); }
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete.latex-autocomplete-tooltip > ul > li {
+  display: flex; align-items: center; gap: var(--as-space-sm); min-height: var(--as-menu-item-height);
+  padding: var(--as-space-xs) var(--as-space-sm); border-radius: var(--as-radius-field); color: var(--as-text);
+  transition: background-color var(--as-motion-fast) var(--as-ease-out), color var(--as-motion-fast) var(--as-ease-out);
+}
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete.latex-autocomplete-tooltip > ul > li:hover { background: var(--hover); }
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete.latex-autocomplete-tooltip > ul > li[aria-selected='true'] { background: var(--as-mod-latex-wash); color: var(--as-mod-latex-text); }
+.latex-autocomplete-tooltip .cm-completionLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.latex-autocomplete-tooltip .cm-completionMatchedText { font-weight: 600; color: var(--as-mod-latex-text); text-decoration: none; }
+.latex-autocomplete-tooltip .cm-completionDetail { margin-inline-start: auto; font: normal var(--as-text-caption) var(--as-font-ui); color: var(--as-secondary); }
+.cm-latex-ghost, .cm-latex-ghost-block { font-family: var(--latex-source-font-family); pointer-events: none; user-select: none; color: var(--text-muted); }
+.cm-latex-ghost-hint {
+  display: inline-block; margin-inline-start: 6px; padding-inline: 4px; border: 1px solid var(--as-separator);
+  border-radius: var(--as-radius-compact); color: var(--as-secondary); background: var(--as-surface-subtle);
+  font: normal var(--as-text-caption)/1.3 var(--as-font-ui);
+}
+.cm-latex-ghost-block { white-space: pre; padding-inline: var(--as-space-xs); }
+.source-editor-wrap { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.source-editor-wrap > .source-editor { flex: 1 1 auto; height: auto; min-height: 0; }
+.cm-editor .cm-latex-ghost-block {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  max-height: 18em;
+  pointer-events: auto;
+  scrollbar-width: thin;
+}
+.cm-latex-ghost-suffix { color: var(--text); }
+.cm-latex-ghost-block-hint {
+  display: block;
+  padding-top: 3px;
+  color: var(--text-muted);
+  font: 11px var(--as-font-ui);
+}
+.latex-ai-completion-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 38px;
+  padding: 3px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.latex-ai-completion-controls button {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  min-height: 30px;
+  padding: 5px 10px;
+  color: var(--text-muted);
+  background: var(--surface);
+  font: 11px var(--as-font-ui);
+  cursor: pointer;
+}
+.latex-ai-completion-controls button:hover { color: var(--text); background: var(--hover); }
+.latex-ai-completion-controls button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.latex-ai-completion-controls button:disabled { opacity: .5; cursor: default; }
+@media (prefers-reduced-motion: reduce) {
+  .cm-editor .cm-tooltip.latex-autocomplete-tooltip, .cm-editor .cm-tooltip.cm-tooltip-autocomplete.latex-autocomplete-tooltip > ul > li { animation: none; transition: none; }
+}
+
+.latex-source-menu { position: fixed; z-index: 75; display: grid; min-width: 154px; max-height: calc(100vh - 8px); overflow: auto; padding: 4px; border: 1px solid var(--as-border); border-radius: var(--as-radius-card); background: var(--as-surface); box-shadow: var(--as-shadow-card); }
+.latex-source-menu button { border: 0; background: none; color: var(--as-text); text-align: start; padding: 5px 10px; }
+.latex-source-menu button:not(:disabled):is(:hover,:focus-visible) { background: var(--hover); }
+.latex-source-menu button:disabled { opacity: .45; }
+.latex-source-menu hr { width: 100%; border: none; border-top: 1px solid var(--as-border); margin: 3px 0; }

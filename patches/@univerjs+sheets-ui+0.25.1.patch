@@ -1,0 +1,123 @@
+diff --git a/node_modules/@univerjs/sheets-ui/LICENSE.baiduyun.uploading.cfg b/node_modules/@univerjs/sheets-ui/LICENSE.baiduyun.uploading.cfg
+new file mode 100644
+index 0000000..e9a6959
+Binary files /dev/null and b/node_modules/@univerjs/sheets-ui/LICENSE.baiduyun.uploading.cfg differ
+diff --git a/node_modules/@univerjs/sheets-ui/README.md.baiduyun.uploading.cfg b/node_modules/@univerjs/sheets-ui/README.md.baiduyun.uploading.cfg
+new file mode 100644
+index 0000000..110ebdd
+Binary files /dev/null and b/node_modules/@univerjs/sheets-ui/README.md.baiduyun.uploading.cfg differ
+diff --git a/node_modules/@univerjs/sheets-ui/lib/cjs/index.js b/node_modules/@univerjs/sheets-ui/lib/cjs/index.js
+index 632ee43..0f976b7 100644
+--- a/node_modules/@univerjs/sheets-ui/lib/cjs/index.js
++++ b/node_modules/@univerjs/sheets-ui/lib/cjs/index.js
+@@ -21832,7 +21832,7 @@ function SheetBarMenu() {
+ 		})), [menu]),
+ 		open: visible,
+ 		onOpenChange: onVisibleChange,
+-		children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SheetBarButton, { children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_univerjs_icons.ConvertIcon, {}) }) })
++		children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SheetBarButton, { "aria-label": "Sheet list", title: "Sheet list", children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_univerjs_icons.ConvertIcon, {}) }) })
+ 	});
+ }
+ 
+@@ -23214,6 +23214,8 @@ const SheetBar = () => {
+ 				className: "univer-flex univer-items-center",
+ 				children: [addSheetButtonShow && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SheetBarButton, {
+ 					className: "univer-mr-2",
++					"aria-label": "Add sheet",
++					title: "Add sheet",
+ 					onClick: addSheet,
+ 					disabled: !((workbookCreateSheetPermission === null || workbookCreateSheetPermission === void 0 ? void 0 : workbookCreateSheetPermission.value) && (workbookEditablePermission === null || workbookEditablePermission === void 0 ? void 0 : workbookEditablePermission.value)),
+ 					children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_univerjs_icons.IncreaseIcon, {})
+@@ -23223,10 +23225,14 @@ const SheetBar = () => {
+ 			(!leftScrollState || !rightScrollState) && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+ 				className: "univer-relative univer-flex univer-items-center univer-px-2 after:univer-absolute after:univer-right-0 after:univer-top-1/2 after:univer-h-4 after:univer-w-px after:-univer-translate-y-1/2 after:univer-bg-gray-200 after:univer-content-[\"\"]",
+ 				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(SheetBarButton, {
++					"aria-label": "Scroll sheets left",
++					title: "Scroll sheets left",
+ 					disabled: leftScrollState,
+ 					onClick: handleScrollLeft,
+ 					children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_univerjs_icons.MoreIcon, { className: "univer-rotate-180" })
+ 				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SheetBarButton, {
++					"aria-label": "Scroll sheets right",
++					title: "Scroll sheets right",
+ 					disabled: rightScrollState,
+ 					onClick: handleScrollRight,
+ 					children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_univerjs_icons.MoreIcon, {})
+diff --git a/node_modules/@univerjs/sheets-ui/lib/es/index.js b/node_modules/@univerjs/sheets-ui/lib/es/index.js
+index f7987c3..04764f7 100644
+--- a/node_modules/@univerjs/sheets-ui/lib/es/index.js
++++ b/node_modules/@univerjs/sheets-ui/lib/es/index.js
+@@ -21803,7 +21803,7 @@ function SheetBarMenu() {
+ 		})), [menu]),
+ 		open: visible,
+ 		onOpenChange: onVisibleChange,
+-		children: /* @__PURE__ */ jsx("div", { children: /* @__PURE__ */ jsx(SheetBarButton, { children: /* @__PURE__ */ jsx(ConvertIcon, {}) }) })
++		children: /* @__PURE__ */ jsx("div", { children: /* @__PURE__ */ jsx(SheetBarButton, { "aria-label": "Sheet list", title: "Sheet list", children: /* @__PURE__ */ jsx(ConvertIcon, {}) }) })
+ 	});
+ }
+ 
+@@ -23185,6 +23185,8 @@ const SheetBar = () => {
+ 				className: "univer-flex univer-items-center",
+ 				children: [addSheetButtonShow && /* @__PURE__ */ jsx(SheetBarButton, {
+ 					className: "univer-mr-2",
++					"aria-label": "Add sheet",
++					title: "Add sheet",
+ 					onClick: addSheet,
+ 					disabled: !((workbookCreateSheetPermission === null || workbookCreateSheetPermission === void 0 ? void 0 : workbookCreateSheetPermission.value) && (workbookEditablePermission === null || workbookEditablePermission === void 0 ? void 0 : workbookEditablePermission.value)),
+ 					children: /* @__PURE__ */ jsx(IncreaseIcon, {})
+@@ -23194,10 +23196,14 @@ const SheetBar = () => {
+ 			(!leftScrollState || !rightScrollState) && /* @__PURE__ */ jsxs("div", {
+ 				className: "univer-relative univer-flex univer-items-center univer-px-2 after:univer-absolute after:univer-right-0 after:univer-top-1/2 after:univer-h-4 after:univer-w-px after:-univer-translate-y-1/2 after:univer-bg-gray-200 after:univer-content-[\"\"]",
+ 				children: [/* @__PURE__ */ jsx(SheetBarButton, {
++					"aria-label": "Scroll sheets left",
++					title: "Scroll sheets left",
+ 					disabled: leftScrollState,
+ 					onClick: handleScrollLeft,
+ 					children: /* @__PURE__ */ jsx(MoreIcon, { className: "univer-rotate-180" })
+ 				}), /* @__PURE__ */ jsx(SheetBarButton, {
++					"aria-label": "Scroll sheets right",
++					title: "Scroll sheets right",
+ 					disabled: rightScrollState,
+ 					onClick: handleScrollRight,
+ 					children: /* @__PURE__ */ jsx(MoreIcon, {})
+diff --git a/node_modules/@univerjs/sheets-ui/lib/index.js b/node_modules/@univerjs/sheets-ui/lib/index.js
+index f7987c3..04764f7 100644
+--- a/node_modules/@univerjs/sheets-ui/lib/index.js
++++ b/node_modules/@univerjs/sheets-ui/lib/index.js
+@@ -21803,7 +21803,7 @@ function SheetBarMenu() {
+ 		})), [menu]),
+ 		open: visible,
+ 		onOpenChange: onVisibleChange,
+-		children: /* @__PURE__ */ jsx("div", { children: /* @__PURE__ */ jsx(SheetBarButton, { children: /* @__PURE__ */ jsx(ConvertIcon, {}) }) })
++		children: /* @__PURE__ */ jsx("div", { children: /* @__PURE__ */ jsx(SheetBarButton, { "aria-label": "Sheet list", title: "Sheet list", children: /* @__PURE__ */ jsx(ConvertIcon, {}) }) })
+ 	});
+ }
+ 
+@@ -23185,6 +23185,8 @@ const SheetBar = () => {
+ 				className: "univer-flex univer-items-center",
+ 				children: [addSheetButtonShow && /* @__PURE__ */ jsx(SheetBarButton, {
+ 					className: "univer-mr-2",
++					"aria-label": "Add sheet",
++					title: "Add sheet",
+ 					onClick: addSheet,
+ 					disabled: !((workbookCreateSheetPermission === null || workbookCreateSheetPermission === void 0 ? void 0 : workbookCreateSheetPermission.value) && (workbookEditablePermission === null || workbookEditablePermission === void 0 ? void 0 : workbookEditablePermission.value)),
+ 					children: /* @__PURE__ */ jsx(IncreaseIcon, {})
+@@ -23194,10 +23196,14 @@ const SheetBar = () => {
+ 			(!leftScrollState || !rightScrollState) && /* @__PURE__ */ jsxs("div", {
+ 				className: "univer-relative univer-flex univer-items-center univer-px-2 after:univer-absolute after:univer-right-0 after:univer-top-1/2 after:univer-h-4 after:univer-w-px after:-univer-translate-y-1/2 after:univer-bg-gray-200 after:univer-content-[\"\"]",
+ 				children: [/* @__PURE__ */ jsx(SheetBarButton, {
++					"aria-label": "Scroll sheets left",
++					title: "Scroll sheets left",
+ 					disabled: leftScrollState,
+ 					onClick: handleScrollLeft,
+ 					children: /* @__PURE__ */ jsx(MoreIcon, { className: "univer-rotate-180" })
+ 				}), /* @__PURE__ */ jsx(SheetBarButton, {
++					"aria-label": "Scroll sheets right",
++					title: "Scroll sheets right",
+ 					disabled: rightScrollState,
+ 					onClick: handleScrollRight,
+ 					children: /* @__PURE__ */ jsx(MoreIcon, {})
+diff --git a/node_modules/@univerjs/sheets-ui/package.json.baiduyun.uploading.cfg b/node_modules/@univerjs/sheets-ui/package.json.baiduyun.uploading.cfg
+new file mode 100644
+index 0000000..981745d
+Binary files /dev/null and b/node_modules/@univerjs/sheets-ui/package.json.baiduyun.uploading.cfg differ

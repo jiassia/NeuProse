@@ -1,0 +1,86 @@
+.gs-imgview-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--color-bg-overlay);
+  -webkit-app-region: no-drag;
+}
+
+.gs-imgview-img {
+  flex: none;
+  max-width: none;
+  transform-origin: center center;
+  cursor: grab;
+  user-select: none;
+  box-shadow: var(--shadow-menu);
+}
+
+.gs-imgview-img.dragging {
+  cursor: grabbing;
+}
+
+.gs-imgview-bar {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--as-chrome-rim);
+  border-radius: var(--as-radius-capsule);
+  background: var(--as-chrome-tint);
+  backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
+  -webkit-backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
+  color: var(--as-text);
+  box-shadow: var(--as-shadow-popover);
+}
+
+.gs-imgview-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--as-radius-capsule);
+  background: none;
+  color: var(--as-text);
+  cursor: pointer;
+  transition: background var(--as-motion-fast) ease, transform var(--as-motion-fast) var(--as-spring-ease);
+}
+
+.gs-imgview-btn:hover {
+  background: var(--hover);
+}
+
+.gs-imgview-btn.active {
+  color: var(--accent);
+}
+
+.gs-imgview-11 {
+  font-size: var(--as-text-caption);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.gs-imgview-zoom {
+  min-width: 44px;
+  text-align: center;
+  font-size: var(--as-text-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+
+.gs-imgview-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--border);
+}

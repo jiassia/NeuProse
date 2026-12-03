@@ -1,0 +1,73 @@
+import { createRoot } from 'react-dom/client'
+import { htmlDir, htmlLang, type Lang } from '@neuprose/i18n'
+import App from './App'
+import { LocaleProvider } from './i18n/locale'
+import type { DocTheme, UiTheme } from '../shared/ipc'
+import '@neuprose/ui/tokens.css'
+import '@neuprose/ui/screentip.css'
+import '@neuprose/ui/ai-model-picker.css'
+import '@neuprose/ui/ai-queue-strip.css'
+import '@neuprose/ui/ai-usage.css'
+import '@neuprose/ui/ai-skills.css'
+import '@neuprose/ui/ai-review.css'
+import '@neuprose/ui/dropdown.css'
+import '@neuprose/ui/find-panel.css'
+import '@neuprose/ui/ribbon-collapse.css'
+import '@neuprose/ui/markdown.css'
+import '@neuprose/ui/ai-panel-prefs.css'
+import '@neuprose/ui/ai-scope-quote.css'
+import '@neuprose/ui/image-viewer.css'
+import 'katex/dist/katex.min.css'
+import './styles.css'
+import '@neuprose/ui/v2-surface.css'
+import '@neuprose/ui/ribbon-v2.css'
+import './v2-markdown.css'
+import './markdown-themes.css'
+import { applyAiPanelPrefs, installScreenTips, V2SpriteRoot } from '@neuprose/ui'
+import type { MarkdownTheme } from '../shared/markdown-theme'
+
+installScreenTips()
+
+function applyTheme(theme: UiTheme): void {
+  if (theme === 'system') document.documentElement.removeAttribute('data-theme')
+  else document.documentElement.setAttribute('data-theme', theme)
+}
+
+function applyMarkdownTheme(theme: MarkdownTheme): void {
+
+  if (theme === 'default') document.documentElement.removeAttribute('data-markdown-theme')
+  else document.documentElement.setAttribute('data-markdown-theme', theme)
+}
+
+function applyDocumentTheme(theme: DocTheme): void {
+
+  if (theme === 'follow') document.documentElement.removeAttribute('data-doc-theme')
+  else document.documentElement.setAttribute('data-doc-theme', theme)
+}
+
+void (async () => {
+  const [lang, theme, docTheme, mdTheme] = await Promise.all([
+    window.markdownApi.getLanguage().catch(() => 'zh' as const),
+    window.markdownApi.getTheme().catch(() => 'system' as const),
+    window.markdownApi.getDocumentTheme?.().catch(() => 'follow' as const),
+    window.markdownApi.getMarkdownTheme?.().catch(() => 'default' as const),
+  ])
+  document.documentElement.lang = htmlLang(lang as Lang)
+  document.documentElement.dir = htmlDir(lang)
+  applyTheme(theme)
+  applyDocumentTheme(docTheme ?? 'follow')
+  applyMarkdownTheme(mdTheme)
+  window.markdownApi.onThemeChanged(applyTheme)
+  window.markdownApi.onDocumentThemeChanged?.(applyDocumentTheme)
+  await window.markdownApi
+    ?.getAiPanelPrefs?.()
+    .then(applyAiPanelPrefs)
+    .catch(() => {})
+  window.markdownApi?.onAiPanelPrefsChanged?.(applyAiPanelPrefs)
+  createRoot(document.getElementById('root')!).render(
+    <LocaleProvider initial={lang}>
+      <V2SpriteRoot />
+      <App />
+    </LocaleProvider>,
+  )
+})()

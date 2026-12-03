@@ -1,0 +1,150 @@
+diff --git a/node_modules/@univerjs/ui/LICENSE.baiduyun.uploading.cfg b/node_modules/@univerjs/ui/LICENSE.baiduyun.uploading.cfg
+new file mode 100644
+index 0000000..d8a127b
+Binary files /dev/null and b/node_modules/@univerjs/ui/LICENSE.baiduyun.uploading.cfg differ
+diff --git a/node_modules/@univerjs/ui/README.md.baiduyun.uploading.cfg b/node_modules/@univerjs/ui/README.md.baiduyun.uploading.cfg
+new file mode 100644
+index 0000000..2f0e9c3
+Binary files /dev/null and b/node_modules/@univerjs/ui/README.md.baiduyun.uploading.cfg differ
+diff --git a/node_modules/@univerjs/ui/lib/cjs/index.js b/node_modules/@univerjs/ui/lib/cjs/index.js
+index aa6473b..a5b4897 100644
+--- a/node_modules/@univerjs/ui/lib/cjs/index.js
++++ b/node_modules/@univerjs/ui/lib/cjs/index.js
+@@ -1551,7 +1551,7 @@ function ProgressBar(props) {
+ 		};
+ 	}, [count, done]);
+ 	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+-		className: (0, _univerjs_design.clsx)("univer-mx-2 univer-flex univer-items-center univer-gap-2", {
++		className: (0, _univerjs_design.clsx)("univer-mx-2 univer-items-center univer-gap-2", {
+ 			"univer-flex": visible,
+ 			"univer-hidden univer-w-0": !visible
+ 		}),
+@@ -1573,8 +1573,10 @@ function ProgressBar(props) {
+ 				})
+ 			}),
+ 			/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+-				className: "univer-flex univer-size-4 univer-cursor-pointer univer-items-center univer-justify-center univer-border-none univer-bg-transparent univer-p-0 hover:univer-opacity-50",
++				className: "univer-flex univer-size-7 univer-cursor-pointer univer-items-center univer-justify-center univer-border-none univer-bg-transparent univer-p-0 hover:univer-opacity-50",
+ 				type: "button",
++				"aria-label": "Cancel",
++				title: "Cancel",
+ 				onClick: onTerminate,
+ 				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_univerjs_icons.CloseIcon, { className: "univer-size-3.5 dark:!univer-text-white" })
+ 			})
+@@ -3816,6 +3818,8 @@ const ToolbarItem = (0, react.forwardRef)((props, ref) => {
+ 		return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ToolbarButton, {
+ 			"data-u-command": id,
+ 			className: "univer-text-sm",
++			"aria-label": tooltipTitle || (title ? localeService.t(title) : id),
++			title: tooltipTitle || (title ? localeService.t(title) : void 0),
+ 			noIcon: !icon,
+ 			active: activated,
+ 			disabled,
+@@ -5070,9 +5074,10 @@ function Sidebar() {
+ 					children: [options === null || options === void 0 ? void 0 : options.header, /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+ 						ref: closeButtonRef,
+ 						type: "button",
+-						className: "focus:univer-ring-primary-500/50 univer-cursor-pointer univer-appearance-none univer-rounded-sm univer-border-none univer-bg-transparent univer-p-0 univer-text-gray-500 focus:univer-outline-none focus:univer-ring-2 dark:!univer-text-gray-300",
++						className: "focus:univer-ring-primary-500/50 univer-flex univer-size-7 univer-cursor-pointer univer-appearance-none univer-items-center univer-justify-center univer-rounded-sm univer-border-none univer-bg-transparent univer-p-0 univer-text-gray-500 focus:univer-outline-none focus:univer-ring-2 dark:!univer-text-gray-300",
+ 						onClick: handleClose,
+ 						"aria-label": "Close sidebar",
++						title: "Close sidebar",
+ 						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_univerjs_icons.CloseIcon, {})
+ 					})]
+ 				}),
+diff --git a/node_modules/@univerjs/ui/lib/es/index.js b/node_modules/@univerjs/ui/lib/es/index.js
+index 6c1e55d..f087a9b 100644
+--- a/node_modules/@univerjs/ui/lib/es/index.js
++++ b/node_modules/@univerjs/ui/lib/es/index.js
+@@ -1521,7 +1521,7 @@ function ProgressBar(props) {
+ 		};
+ 	}, [count, done]);
+ 	return /* @__PURE__ */ jsxs("div", {
+-		className: clsx("univer-mx-2 univer-flex univer-items-center univer-gap-2", {
++		className: clsx("univer-mx-2 univer-items-center univer-gap-2", {
+ 			"univer-flex": visible,
+ 			"univer-hidden univer-w-0": !visible
+ 		}),
+@@ -1543,8 +1543,10 @@ function ProgressBar(props) {
+ 				})
+ 			}),
+ 			/* @__PURE__ */ jsx("button", {
+-				className: "univer-flex univer-size-4 univer-cursor-pointer univer-items-center univer-justify-center univer-border-none univer-bg-transparent univer-p-0 hover:univer-opacity-50",
++				className: "univer-flex univer-size-7 univer-cursor-pointer univer-items-center univer-justify-center univer-border-none univer-bg-transparent univer-p-0 hover:univer-opacity-50",
+ 				type: "button",
++				"aria-label": "Cancel",
++				title: "Cancel",
+ 				onClick: onTerminate,
+ 				children: /* @__PURE__ */ jsx(CloseIcon, { className: "univer-size-3.5 dark:!univer-text-white" })
+ 			})
+@@ -3786,6 +3788,8 @@ const ToolbarItem = forwardRef((props, ref) => {
+ 		return /* @__PURE__ */ jsx(ToolbarButton, {
+ 			"data-u-command": id,
+ 			className: "univer-text-sm",
++			"aria-label": tooltipTitle || (title ? localeService.t(title) : id),
++			title: tooltipTitle || (title ? localeService.t(title) : void 0),
+ 			noIcon: !icon,
+ 			active: activated,
+ 			disabled,
+@@ -5040,9 +5044,10 @@ function Sidebar() {
+ 					children: [options === null || options === void 0 ? void 0 : options.header, /* @__PURE__ */ jsx("button", {
+ 						ref: closeButtonRef,
+ 						type: "button",
+-						className: "focus:univer-ring-primary-500/50 univer-cursor-pointer univer-appearance-none univer-rounded-sm univer-border-none univer-bg-transparent univer-p-0 univer-text-gray-500 focus:univer-outline-none focus:univer-ring-2 dark:!univer-text-gray-300",
++						className: "focus:univer-ring-primary-500/50 univer-flex univer-size-7 univer-cursor-pointer univer-appearance-none univer-items-center univer-justify-center univer-rounded-sm univer-border-none univer-bg-transparent univer-p-0 univer-text-gray-500 focus:univer-outline-none focus:univer-ring-2 dark:!univer-text-gray-300",
+ 						onClick: handleClose,
+ 						"aria-label": "Close sidebar",
++						title: "Close sidebar",
+ 						children: /* @__PURE__ */ jsx(CloseIcon, {})
+ 					})]
+ 				}),
+diff --git a/node_modules/@univerjs/ui/lib/index.js b/node_modules/@univerjs/ui/lib/index.js
+index 6c1e55d..f087a9b 100644
+--- a/node_modules/@univerjs/ui/lib/index.js
++++ b/node_modules/@univerjs/ui/lib/index.js
+@@ -1521,7 +1521,7 @@ function ProgressBar(props) {
+ 		};
+ 	}, [count, done]);
+ 	return /* @__PURE__ */ jsxs("div", {
+-		className: clsx("univer-mx-2 univer-flex univer-items-center univer-gap-2", {
++		className: clsx("univer-mx-2 univer-items-center univer-gap-2", {
+ 			"univer-flex": visible,
+ 			"univer-hidden univer-w-0": !visible
+ 		}),
+@@ -1543,8 +1543,10 @@ function ProgressBar(props) {
+ 				})
+ 			}),
+ 			/* @__PURE__ */ jsx("button", {
+-				className: "univer-flex univer-size-4 univer-cursor-pointer univer-items-center univer-justify-center univer-border-none univer-bg-transparent univer-p-0 hover:univer-opacity-50",
++				className: "univer-flex univer-size-7 univer-cursor-pointer univer-items-center univer-justify-center univer-border-none univer-bg-transparent univer-p-0 hover:univer-opacity-50",
+ 				type: "button",
++				"aria-label": "Cancel",
++				title: "Cancel",
+ 				onClick: onTerminate,
+ 				children: /* @__PURE__ */ jsx(CloseIcon, { className: "univer-size-3.5 dark:!univer-text-white" })
+ 			})
+@@ -3786,6 +3788,8 @@ const ToolbarItem = forwardRef((props, ref) => {
+ 		return /* @__PURE__ */ jsx(ToolbarButton, {
+ 			"data-u-command": id,
+ 			className: "univer-text-sm",
++			"aria-label": tooltipTitle || (title ? localeService.t(title) : id),
++			title: tooltipTitle || (title ? localeService.t(title) : void 0),
+ 			noIcon: !icon,
+ 			active: activated,
+ 			disabled,
+@@ -5040,9 +5044,10 @@ function Sidebar() {
+ 					children: [options === null || options === void 0 ? void 0 : options.header, /* @__PURE__ */ jsx("button", {
+ 						ref: closeButtonRef,
+ 						type: "button",
+-						className: "focus:univer-ring-primary-500/50 univer-cursor-pointer univer-appearance-none univer-rounded-sm univer-border-none univer-bg-transparent univer-p-0 univer-text-gray-500 focus:univer-outline-none focus:univer-ring-2 dark:!univer-text-gray-300",
++						className: "focus:univer-ring-primary-500/50 univer-flex univer-size-7 univer-cursor-pointer univer-appearance-none univer-items-center univer-justify-center univer-rounded-sm univer-border-none univer-bg-transparent univer-p-0 univer-text-gray-500 focus:univer-outline-none focus:univer-ring-2 dark:!univer-text-gray-300",
+ 						onClick: handleClose,
+ 						"aria-label": "Close sidebar",
++						title: "Close sidebar",
+ 						children: /* @__PURE__ */ jsx(CloseIcon, {})
+ 					})]
+ 				}),
+diff --git a/node_modules/@univerjs/ui/package.json.baiduyun.uploading.cfg b/node_modules/@univerjs/ui/package.json.baiduyun.uploading.cfg
+new file mode 100644
+index 0000000..33e6f53
+Binary files /dev/null and b/node_modules/@univerjs/ui/package.json.baiduyun.uploading.cfg differ

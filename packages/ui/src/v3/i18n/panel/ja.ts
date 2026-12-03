@@ -1,0 +1,28 @@
+import type { zh } from './zh'
+
+export const ja = {
+  panelOptions: 'パネル設定',
+  dockLeft: '左側に固定',
+  dockRight: '右側に固定',
+  dockFloating: 'フローティング',
+  showAiChanges: 'AI の変更を表示',
+  subagentCatalogCount: '{count} 件のサブエージェント',
+  subagentCatalogRunning: '{count} 件のサブエージェント · {running} 件実行中',
+  subagentCatalogTitle: 'サブエージェント一覧',
+  subagentStop: '停止',
+  subagentStopping: '停止中',
+  subagentStopped: '停止済み',
+  subagentViewTranscript: '会話を見る',
+  subagentTranscriptTitle: 'サブエージェント会話履歴',
+  subagentNoMessages: 'メッセージ履歴はありません',
+  subagentLoading: '履歴を読み込み中…',
+  subagentLoadFailed: '履歴の読み込みに失敗しました',
+  toolErrorBadge: '失敗',
+  toolStepsExecuted: '{count} 件のステップを実行',
+  commandModeAsk: '毎回確認',
+  commandModeAuto: '自動承認',
+  commandModeFull: 'すべて許可',
+  commandModeTipAsk: 'コマンドの実行方法：毎回確認（実行前に確認し、サンドボックス内で動作します。設定で変更可能）',
+  commandModeTipAuto: 'コマンドの実行方法：自動承認（サンドボックス内で自動実行します。設定で変更可能）',
+  commandModeTipFull: 'コマンドの実行方法：すべて許可（サンドボックス制限なしで実行します。信頼できるタスクのみで使用してください。設定で変更可能）',
+} satisfies Record<keyof typeof zh, string>

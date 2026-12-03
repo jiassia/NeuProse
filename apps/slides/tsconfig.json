@@ -1,0 +1,32 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    // Pin resolution to this repo's workspace sources (avoids stale types when node_modules links point elsewhere)
+    "baseUrl": ".",
+    "paths": {
+      "@neuprose/standalone-agent-runtime": ["./src/types/standalone-agent-runtime.d.ts"],
+      "@neuprose/pptx-engine": ["../../packages/pptx-engine/src/index.ts"],
+      "@neuprose/pptx-engine/table-grid": ["../../packages/pptx-engine/src/table-grid.ts"],
+      "@neuprose/pptx-engine/identity": ["../../packages/pptx-engine/src/identity.ts"],
+      "@neuprose/pptx-engine/named-action": ["../../packages/pptx-engine/src/named-action.ts"],
+      "@neuprose/pptx-engine/background-promote": [
+        "../../packages/pptx-engine/src/background-promote.ts"
+      ],
+      "@neuprose/pptx-ops": ["../../packages/pptx-ops/src/index.ts"],
+      "@neuprose/pptx-ops/op-docs": ["../../packages/pptx-ops/src/op-docs.ts"],
+      "@neuprose/pptx-ops/font-size": ["../../packages/pptx-ops/src/font-size.ts"],
+      "@neuprose/pptx-render": ["../../packages/pptx-render/src/index.ts"],
+      "@neuprose/pipelines/slides": ["../../packages/pipelines/src/slides/index.ts"],
+      "@neuprose/pipelines/slides/layout-audit": [
+        "../../packages/pipelines/src/slides/layout-audit.ts"
+      ],
+      "@neuprose/docx-engine/metafile": ["../../packages/docx-engine/src/metafile.ts"],
+      "@neuprose/docx-engine/math": ["../../packages/docx-engine/src/math.ts"],
+      "@neuprose/electron-utils": ["../../packages/electron-utils/src/index.ts"]
+    }
+  },
+  "include": ["src", "tests", "electron.vite.config.ts", "vitest.config.ts", "../../packages/ui/src/wavedrom.d.ts"]
+}

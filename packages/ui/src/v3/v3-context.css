@@ -1,0 +1,117 @@
+.ai-v3-panel {
+  border-radius: var(--as-radius-smallCard);
+  box-shadow: none;
+}
+
+.ai-v3-panel :focus-visible {
+  outline: 2px solid var(--as-accent);
+  outline-offset: 2px;
+}
+
+.ai-v3-context-bar {
+  padding: 10px 16px 11px;
+  gap: 8px;
+  background: transparent;
+}
+
+.ai-v3-scope-line {
+  justify-content: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ai-v3-context-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  color: var(--as-secondary);
+}
+
+.ai-v3-scope-label {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: flex-start;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ai-v3-context-doc-pill {
+  max-width: 100%;
+  height: auto;
+  min-width: 0;
+  padding: 0;
+  gap: 7px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: var(--as-text-compact);
+  line-height: 18px;
+}
+
+.ai-v3-context-prefix {
+  font-weight: 400;
+}
+
+.ai-v3-context-doc-title {
+  max-width: none;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.ai-v3-context-scope-pill {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+  line-height: 17px;
+  text-overflow: ellipsis;
+}
+
+.ai-v3-icon-btn.ai-v3-context-dismiss {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+.ai-v3-task-card {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: min(36%, 260px);
+  overflow: auto;
+  margin: 10px 16px 4px;
+  padding: 10px 12px;
+  border-radius: var(--as-radius-row);
+  background: var(--as-surface-subtle);
+}
+
+.ai-v3-task-step,
+.ai-v3-subagent-toggle,
+.ai-v3-subagent-goal,
+.ai-v3-subagent-status,
+.ai-v3-quality-section,
+.ai-v3-task-completed-line,
+.ai-v3-task-saved-line,
+.ai-v3-usage-details > summary {
+  font-size: var(--as-text-caption);
+}
+
+.ai-v3-subagent-toggle {
+  min-height: 28px;
+}
+
+.ai-v3-subagent-item {
+  border: 0;
+  background: transparent;
+}
+

@@ -1,0 +1,172 @@
+import { normalizeCustomProfile } from './custom-profile'
+import { isThinkingEffort } from './thinking-effort'
+import type { AiCustomEndpoint, AiProviderConfig, AiSettings } from './types'
+
+const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
+
+export function newCustomEndpointId(): string {
+  let id = ''
+  for (let i = 0; i < 8; i += 1) id += ID_ALPHABET[Math.floor(Math.random() * ID_ALPHABET.length)]
+  return `ep-${id}`
+}
+
+const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
+
+function configuredSlot(config: AiProviderConfig | undefined): boolean {
+  return Boolean(str(config?.baseUrl) || str(config?.model) || str(config?.apiKey))
+}
+
+function thinkingFieldsOf(raw: { thinking?: unknown }): Pick<AiCustomEndpoint, 'thinking'> {
+  const rawThinking = raw.thinking
+  if (typeof rawThinking !== 'object' || rawThinking === null || Array.isArray(rawThinking)) {
+    return {}
+  }
+  const thinking: Record<string, string> = {}
+  for (const [model, level] of Object.entries(rawThinking as Record<string, unknown>)) {
+    if (model !== '' && isThinkingEffort(level)) thinking[model] = level
+  }
+  return Object.keys(thinking).length > 0 ? { thinking } : {}
+}
+
+function profileFieldsOf(raw: Record<string, unknown>): Partial<AiCustomEndpoint> {
+  const profile = normalizeCustomProfile(raw)
+  if (!profile) return {}
+  return {
+    ...(profile.api ? { api: profile.api } : {}),
+    ...(profile.apiKeyEnv ? { apiKeyEnv: profile.apiKeyEnv } : {}),
+    ...(profile.headers ? { headers: profile.headers } : {}),
+    ...(profile.idleTimeoutMs !== undefined ? { idleTimeoutMs: profile.idleTimeoutMs } : {}),
+    ...(profile.compat ? { compat: profile.compat } : {}),
+    ...(profile.bodyExtras ? { bodyExtras: profile.bodyExtras } : {}),
+    ...(profile.modelProfiles ? { modelProfiles: profile.modelProfiles } : {}),
+    ...(profile.probedProfiles ? { probedProfiles: profile.probedProfiles } : {}),
+  }
+}
+
+function normalizeEndpoints(raw: unknown): AiCustomEndpoint[] {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  const out: AiCustomEndpoint[] = []
+  for (const entry of raw) {
+    if (typeof entry !== 'object' || entry === null) continue
+    const e = entry as Record<string, unknown>
+    const id = str(e.id)
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    const models = Array.isArray(e.models)
+      ? [
+          ...new Set(
+            e.models.filter((m): m is string => typeof m === 'string').map((m) => m.trim()),
+          ),
+        ].filter(Boolean)
+      : undefined
+    out.push({
+      id,
+      name: str(e.name),
+      baseUrl: str(e.baseUrl),
+      apiKey: str(e.apiKey),
+      model: str(e.model),
+      ...profileFieldsOf(e),
+      ...thinkingFieldsOf(e),
+      ...(models && models.length > 0 ? { models } : {}),
+    })
+  }
+  return out
+}
+
+export function resolveCustomEndpoints(settings: AiSettings): AiSettings {
+  let endpoints = normalizeEndpoints(settings.customEndpoints)
+  const slot = settings.providers?.custom
+  if (endpoints.length === 0 && configuredSlot(slot)) {
+    endpoints = [
+      {
+        id: newCustomEndpointId(),
+        name: '',
+        baseUrl: str(slot?.baseUrl),
+        apiKey: str(slot?.apiKey),
+        model: str(slot?.model),
+        ...profileFieldsOf((slot?.profile ?? {}) as Record<string, unknown>),
+        ...thinkingFieldsOf(slot ?? {}),
+      },
+    ]
+  }
+  if (endpoints.length === 0) {
+    const { customEndpoints: _list, customEndpoint: _active, ...rest } = settings
+    return rest
+  }
+  const active =
+    endpoints.find((e) => e.id === str(settings.customEndpoint)) ??
+    (endpoints[0] as AiCustomEndpoint)
+  const {
+    id: _id,
+    name: _name,
+    baseUrl: _baseUrl,
+    apiKey: _apiKey,
+    model: _model,
+    models: _models,
+    thinking,
+    ...profile
+  } = active
+  const profileOnly = Object.keys(profile).length > 0 ? profile : undefined
+  return {
+    ...settings,
+    customEndpoints: endpoints,
+    customEndpoint: active.id,
+    providers: {
+      ...settings.providers,
+      custom: {
+        apiKey: active.apiKey,
+        model: active.model,
+        baseUrl: active.baseUrl,
+
+        ...(thinking ? { thinking } : {}),
+        ...(profileOnly ? { profile } : {}),
+      },
+    },
+  }
+}
+
+export function activeCustomEndpoint(settings: AiSettings): AiCustomEndpoint | undefined {
+  return settings.customEndpoints?.find((e) => e.id === settings.customEndpoint)
+}
+
+export function selectCustomEndpoint(settings: AiSettings, id: string): AiSettings {
+  return resolveCustomEndpoints({ ...settings, customEndpoint: id })
+}
+
+export function upsertCustomEndpoint(
+  settings: AiSettings,
+  endpoint: AiCustomEndpoint,
+  activate = false,
+): AiSettings {
+  const list = settings.customEndpoints ?? []
+  const exists = list.some((e) => e.id === endpoint.id)
+  const customEndpoints = exists
+    ? list.map((e) => (e.id === endpoint.id ? endpoint : e))
+    : [...list, endpoint]
+  return resolveCustomEndpoints({
+    ...settings,
+    customEndpoints,
+    customEndpoint: activate || !exists ? endpoint.id : settings.customEndpoint,
+  })
+}
+
+export function removeCustomEndpoint(settings: AiSettings, id: string): AiSettings {
+  const customEndpoints = (settings.customEndpoints ?? []).filter((e) => e.id !== id)
+
+  const blank: AiProviderConfig = { apiKey: '', model: '', baseUrl: '' }
+  return resolveCustomEndpoints({
+    ...settings,
+    customEndpoints,
+    providers: { ...settings.providers, custom: blank },
+  })
+}
+
+export function customEndpointLabel(endpoint: AiCustomEndpoint, fallback: string): string {
+  if (endpoint.name) return endpoint.name
+  try {
+    return new URL(endpoint.baseUrl).host || fallback
+  } catch {
+    return endpoint.baseUrl || fallback
+  }
+}

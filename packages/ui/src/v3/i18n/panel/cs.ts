@@ -1,0 +1,28 @@
+import type { zh } from './zh'
+
+export const cs = {
+  panelOptions: 'Možnosti panelu',
+  dockLeft: 'Ukotvit vlevo',
+  dockRight: 'Ukotvit vpravo',
+  dockFloating: 'Plovoucí',
+  showAiChanges: 'Zobrazit změny AI',
+  subagentCatalogCount: '{count} podagentů',
+  subagentCatalogRunning: '{count} podagentů · {running} běží',
+  subagentCatalogTitle: 'Podagenti',
+  subagentStop: 'Zastavit',
+  subagentStopping: 'Zastavování',
+  subagentStopped: 'Zastaveno',
+  subagentViewTranscript: 'Záznam',
+  subagentTranscriptTitle: 'Záznam podagenta',
+  subagentNoMessages: 'Zatím žádné zprávy',
+  subagentLoading: 'Načítání…',
+  subagentLoadFailed: 'Načtení selhalo',
+  toolErrorBadge: 'Selhalo',
+  toolStepsExecuted: 'Provedeno {count} kroků',
+  commandModeAsk: 'Ask every time',
+  commandModeAuto: 'Auto-approve',
+  commandModeFull: 'Allow everything',
+  commandModeTipAsk: 'Command mode: Ask every time (commands ask for confirmation and still run sandboxed; change in Settings)',
+  commandModeTipAuto: 'Command mode: Auto-approve (commands run automatically in the sandbox; change in Settings)',
+  commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
+} satisfies Record<keyof typeof zh, string>

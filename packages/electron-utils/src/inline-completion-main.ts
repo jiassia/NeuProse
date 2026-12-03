@@ -1,0 +1,152 @@
+import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { createHmac, randomBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  completeText, completionCapability, defaultAiSettings, normalizeCompletionSettings, normalizeInlineCompletionSettings,
+  resolveAiSettings, resolveCompletionTarget, resolveProfileCredential,
+} from '@neuprose/ai-provider'
+import type { AiSettings } from '@neuprose/ai-provider'
+import {
+  INLINE_COMPLETION_CHANNELS,
+  type InlineCompletionMode,
+  type InlineCompletionRequest,
+} from './inline-completion-wire'
+
+interface Binding { wc: WebContents; mode: InlineCompletionMode; expectedUrl: string }
+interface ActiveRequest { requestId: string; controller: AbortController; configKey: string }
+
+const bindings = new Map<number, Binding>()
+const activeRequests = new Map<number, ActiveRequest>()
+const keySecret = randomBytes(32)
+let registered = false
+
+function readSettings(): AiSettings {
+  let stored: unknown = {}
+  try {
+    const bytes = readFileSync(join(app.getPath('userData'), 'ai-settings.json'))
+    if (bytes.length <= 2 * 1024 * 1024) stored = JSON.parse(bytes.toString('utf8'))
+  } catch { /* Missing or invalid settings mean the model is not configured. */ }
+  return resolveAiSettings(stored, defaultAiSettings())
+}
+
+function status(settings: AiSettings): { enabled: boolean; configKey: string; acceptKey: 'Tab' | 'Alt+Enter' } {
+  const selection = normalizeCompletionSettings(settings.completion)
+  const { acceptKey } = normalizeInlineCompletionSettings(settings.inlineCompletion)
+  const target = resolveCompletionTarget(settings)
+  const credential = target ? resolveProfileCredential(target.config) : undefined
+  const configKey = createHmac('sha256', keySecret)
+    .update(JSON.stringify({ selection, target: credential, acceptKey })).digest('hex')
+  const ready = !!target &&
+    !(target.provider === 'deepseek' && target.config.deepseekAuth === 'account') &&
+    !(target.provider === 'custom' && !target.config.baseUrl?.trim()) &&
+    (target.provider === 'codex' || target.provider === 'custom' || !!credential?.apiKey?.trim()) &&
+    completionCapability(target, selection).valid
+  return { enabled: selection.enabled && ready, configKey, acceptKey }
+}
+
+function allowedLocation(actualUrl: string, expectedUrl: string): boolean {
+  try {
+    const actual = new URL(actualUrl)
+    const expected = new URL(expectedUrl)
+    return actual.protocol === expected.protocol && actual.host === expected.host && actual.pathname === expected.pathname
+  } catch { return false }
+}
+
+function authorized(event: IpcMainInvokeEvent): Binding {
+  const binding = bindings.get(event.sender.id)
+  if (!binding || binding.wc !== event.sender || event.sender.isDestroyed() ||
+      !event.senderFrame || event.senderFrame !== event.sender.mainFrame ||
+      !allowedLocation(event.senderFrame.url, binding.expectedUrl))
+    throw new Error('Unauthorized completion frame')
+  return binding
+}
+
+function validRequest(value: unknown, mode: InlineCompletionMode): value is InlineCompletionRequest {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const input = value as Record<string, unknown>
+  return Object.keys(input).every(key => ['requestId', 'prefix', 'suffix', 'context', 'mode'].includes(key)) &&
+    typeof input.requestId === 'string' && /^[\w-]{1,128}$/.test(input.requestId) &&
+    typeof input.prefix === 'string' && input.prefix.length <= 24_000 &&
+    typeof input.suffix === 'string' && input.suffix.length <= 12_000 &&
+    typeof input.context === 'string' && input.context.length <= 16_000 && input.mode === mode
+}
+
+function abortRequest(id: number): void {
+  const active = activeRequests.get(id)
+  if (!active) return
+  activeRequests.delete(id)
+  active.controller.abort()
+}
+
+/** Called when settings are persisted, so old streams stop before the renderer is notified. */
+export function invalidateInlineCompletions(): void {
+  if (!activeRequests.size) return
+  const currentKey = status(readSettings()).configKey
+  for (const [id, active] of activeRequests) {
+    if (active.configKey !== currentKey) abortRequest(id)
+  }
+}
+
+function registerInlineCompletionIpc(): void {
+  if (registered) return
+  registered = true
+  ipcMain.handle(INLINE_COMPLETION_CHANNELS.status, event => {
+    authorized(event)
+    return status(readSettings())
+  })
+  ipcMain.handle(INLINE_COMPLETION_CHANNELS.request, async (event, value: unknown) => {
+    const binding = authorized(event)
+    if (!validRequest(value, binding.mode)) return { text: '' }
+    const settings = readSettings()
+    const selected = status(settings)
+    if (!selected.enabled) return { text: '', configKey: selected.configKey }
+    const id = event.sender.id
+    abortRequest(id)
+    const active = { requestId: value.requestId, controller: new AbortController(), configKey: selected.configKey }
+    activeRequests.set(id, active)
+    const timer = setTimeout(() => active.controller.abort(), 60_000)
+    try {
+      const text = await completeText(settings, value, active.controller.signal)
+      if (active.controller.signal.aborted || activeRequests.get(id) !== active ||
+          bindings.get(id) !== binding || event.sender.isDestroyed() ||
+          !event.senderFrame || event.senderFrame !== event.sender.mainFrame ||
+          !allowedLocation(event.senderFrame.url, binding.expectedUrl) ||
+          status(readSettings()).configKey !== selected.configKey) return { text: '' }
+      return { text, configKey: selected.configKey }
+    } catch {
+      return { text: '' }
+    } finally {
+      clearTimeout(timer)
+      if (activeRequests.get(id) === active) activeRequests.delete(id)
+    }
+  })
+  ipcMain.handle(INLINE_COMPLETION_CHANNELS.cancel, (event, requestId: unknown) => {
+    authorized(event)
+    if (typeof requestId === 'string' && activeRequests.get(event.sender.id)?.requestId === requestId)
+      abortRequest(event.sender.id)
+  })
+}
+
+/** Bind only the editor WebContents created by the Markdown or Word host. */
+export function grantInlineCompletion(wc: WebContents, mode: InlineCompletionMode, expectedUrl: string): void {
+  registerInlineCompletionIpc()
+  abortRequest(wc.id)
+  const binding = { wc, mode, expectedUrl }
+  bindings.set(wc.id, binding)
+  wc.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
+    if (isMainFrame && !isInPlace && bindings.get(wc.id) === binding) abortRequest(wc.id)
+  })
+  wc.once('destroyed', () => {
+    if (bindings.get(wc.id) === binding) revokeInlineCompletion(wc)
+  })
+  wc.on('render-process-gone', () => {
+    if (bindings.get(wc.id) === binding) abortRequest(wc.id)
+  })
+}
+
+export function revokeInlineCompletion(wc: WebContents): void {
+  if (bindings.get(wc.id)?.wc !== wc) return
+  bindings.delete(wc.id)
+  abortRequest(wc.id)
+}

@@ -1,0 +1,3285 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type {
+  CSSProperties,
+  DragEvent as ReactDragEvent,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactElement,
+  ReactNode,
+  RefObject,
+} from 'react'
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpRight,
+  ChevronRight,
+  Clock,
+  FileCode2,
+  FileSearch2,
+  FileText,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  FolderTree,
+  MoreHorizontal,
+  Plus,
+  Presentation,
+  Search,
+  Settings,
+  Sigma,
+  Sparkles,
+  Star,
+  Table2,
+  Tag,
+  Upload,
+  X,
+} from 'lucide-react'
+import appIcon from './assets/app-icon.png'
+import { KbAskPanel } from './KbAskPanel'
+import { FileBadge, moduleOfExt, type HomeModule } from './file-badge'
+import type {
+  FolderEntry,
+  FolderListing,
+  FolderRoot,
+  HomeApi,
+  MoveConflictPolicy,
+  RecentEntry,
+  FileSearchHit,
+  FileSearchPage,
+} from '../../shared/home-api'
+import type { IntegrationsApi } from '../../shared/integrations-api'
+import { markText } from '../../shared/text-marks'
+import {
+  ConfirmDialog,
+  ContextMenu,
+  MenuPopover,
+  ModalDialog,
+  type MenuEntry,
+} from '@neuprose/ui'
+import { fileCountLabel, visiblePageCount } from './counts'
+import { useI18n } from './locale'
+import type { I18n, StringKey } from './locale'
+import { SettingsModal } from './SettingsModal'
+import type { SettingsTarget } from './SettingsModal'
+import { onFilesChanged } from './file-events'
+
+import type { ProjectApi } from '@neuprose/project-store'
+
+declare global {
+  interface Window {
+    aiOffice: HomeApi
+    aiOfficeIntegrations?: IntegrationsApi
+
+    projectApi?: ProjectApi
+  }
+}
+
+const PAGE_SIZE = 50
+
+const GREET_ASK_KEYS = [
+  'greetAsk1',
+  'greetAsk2',
+  'greetAsk3',
+  'greetAsk4',
+  'greetAsk5',
+  'greetAsk6',
+] as const satisfies readonly StringKey[]
+
+const OPEN_LOCAL_EXTENSIONS =
+  '.docx / .doc / .dot / .odt / .ott / .hwpx / .hwp / .xlsx / .xlsm / .xls / .csv / .tsv / .ods / .ots / .pptx / .odp / .otp / .pdf / .md / .tex'
+
+const DRAG_PATHS_MIME = 'application/x-neuprose-paths'
+
+const DRAG_EXPAND_DELAY_MS = 600
+
+const TREE_STATE_KEY = 'home.folderTree'
+
+const SIDEBAR_WIDTH_KEY = 'home.sidebarWidth'
+const SIDEBAR_MIN_WIDTH = 180
+const SIDEBAR_MAX_WIDTH = 480
+const COMPANION_WIDTH_KEY = 'home.companionWidth'
+const COMPANION_MIN_WIDTH = 280
+const COMPANION_MAX_WIDTH = 680
+
+function readSidebarWidth(): number | null {
+  try {
+    const n = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY))
+    return n >= SIDEBAR_MIN_WIDTH && n <= SIDEBAR_MAX_WIDTH ? n : null
+  } catch {
+    return null
+  }
+}
+
+function readCompanionWidth(): number | null {
+  try {
+    const n = Number(localStorage.getItem(COMPANION_WIDTH_KEY))
+    return n >= COMPANION_MIN_WIDTH && n <= COMPANION_MAX_WIDTH ? n : null
+  } catch {
+    return null
+  }
+}
+
+function FolderGlyph({ size = 16, open = false }: { size?: number; open?: boolean }) {
+  return open ? (
+    <FolderOpen size={size} strokeWidth={1.75} aria-hidden="true" />
+  ) : (
+    <Folder size={size} strokeWidth={1.75} aria-hidden="true" />
+  )
+}
+
+function ChevronGlyph({ open }: { open: boolean }) {
+  return (
+    <ChevronRight
+      size={13}
+      strokeWidth={1.75}
+      aria-hidden="true"
+      className={open ? 'tree-chevron-svg is-open' : 'tree-chevron-svg'}
+    />
+  )
+}
+
+type StudioEmptyIcon = 'file-text' | 'folder-open' | 'star' | 'search' | 'clock' | 'close'
+
+function StudioIconGlyph({ name, size = 16, className }: { name: StudioEmptyIcon; size?: number; className?: string }) {
+  const props = { size, strokeWidth: 1.75, className, 'aria-hidden': true as const }
+  switch (name) {
+    case 'folder-open':
+      return <FolderOpen {...props} />
+    case 'star':
+      return <Star {...props} />
+    case 'search':
+      return <Search {...props} />
+    case 'clock':
+      return <Clock {...props} />
+    case 'close':
+      return <X {...props} />
+    default:
+      return <FileText {...props} />
+  }
+}
+
+function StudioModuleGlyph({
+  moduleId,
+  size = 20,
+}: {
+  moduleId: HomeModule
+  size?: number
+}) {
+  const props = { size, strokeWidth: 1.75, 'aria-hidden': true as const }
+  switch (moduleId) {
+    case 'docs':
+      return <FileText {...props} />
+    case 'sheets':
+      return <Table2 {...props} />
+    case 'slides':
+      return <Presentation {...props} />
+    case 'markdown':
+      return <FileCode2 {...props} />
+    case 'latex':
+      return <Sigma {...props} />
+    case 'pdf':
+      return <FileSearch2 {...props} />
+  }
+}
+
+function formatModified(mtimeMs: number, i18n: I18n): string {
+  const date = new Date(mtimeMs)
+  const now = new Date()
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const days = Math.round((startOfDay(now) - startOfDay(date)) / 86400000)
+  if (days <= 0) {
+    return `${i18n.t('today')} · ${date.toLocaleTimeString(i18n.dateLocale, { hour: '2-digit', minute: '2-digit' })}`
+  }
+  if (days === 1) return i18n.t('yesterday')
+  return date.toLocaleDateString(i18n.dateLocale, { month: 'short', day: 'numeric' })
+}
+
+function formatSize(bytes: number): string {
+  if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+function splitPath(path: string): string[] {
+  return path.split(/[\\/]/).filter(Boolean)
+}
+
+function parentDir(path: string): string {
+  const parts = splitPath(path)
+  return parts[parts.length - 2] ?? ''
+}
+
+function dirOf(path: string): string {
+  const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  if (cut < 0) return path
+
+  const dir = path.slice(0, cut)
+  return dir === '' || /^[A-Za-z]:$/.test(dir) ? path.slice(0, cut + 1) : dir
+}
+
+function isUnder(root: string, path: string): boolean {
+  if (path === root) return true
+  if (/[\\/]$/.test(root)) return path.startsWith(root)
+  return path.startsWith(root + '/') || path.startsWith(root + '\\')
+}
+
+function fileName(path: string): string {
+  return path.split(/[\\/]/).pop() ?? path
+}
+
+function baseName(entry: RecentEntry): string {
+  return entry.ext ? entry.name.slice(0, -(entry.ext.length + 1)) : entry.name
+}
+
+function rootOf(path: string, roots: readonly FolderRoot[]): FolderRoot | null {
+  let best: FolderRoot | null = null
+  for (const root of roots) {
+    if (isUnder(root.path, path) && (!best || root.path.length > best.path.length)) best = root
+  }
+  return best
+}
+
+function locationLabel(path: string, roots: readonly FolderRoot[]): string {
+  const dir = dirOf(path)
+  const root = rootOf(dir, roots)
+  if (root) {
+    if (dir === root.path) return root.name
+    return splitPath(dir.slice(root.path.length)).join(' / ')
+  }
+  return parentDir(path)
+}
+
+function crumbsOf(root: FolderRoot, dir: string): Array<{ path: string; name: string }> {
+  const crumbs = [{ path: root.path, name: root.name }]
+  if (dir === root.path) return crumbs
+  const sep = dir.includes('\\') && !dir.includes('/') ? '\\' : '/'
+  let acc = root.path
+  for (const part of splitPath(dir.slice(root.path.length))) {
+    acc = `${acc}${sep}${part}`
+    crumbs.push({ path: acc, name: part })
+  }
+  return crumbs
+}
+
+const FILTERS: { key: string; label: StringKey }[] = [
+  { key: 'all', label: 'filterAll' },
+  { key: 'docx', label: 'filterDocs' },
+  { key: 'xlsx', label: 'filterSheets' },
+  { key: 'pptx', label: 'filterSlides' },
+  { key: 'pdf', label: 'filterPdf' },
+  { key: 'md', label: 'filterMd' },
+  { key: 'tex', label: 'filterLatex' },
+]
+
+const FILTER_FAMILY: Record<string, readonly string[]> = {
+  docx: ['docx', 'doc', 'dot', 'odt', 'ott', 'hwpx', 'hwp'],
+  xlsx: ['xlsx', 'xlsm', 'xls', 'csv', 'tsv', 'ods', 'ots'],
+  pptx: ['pptx', 'ppt', 'odp', 'otp'],
+  md: ['md', 'markdown', 'txt', 'json'],
+}
+
+function matchesFilter(entry: RecentEntry, filter: string): boolean {
+  if (filter === 'all') return true
+  return (FILTER_FAMILY[filter] ?? [filter]).includes(entry.ext)
+}
+
+function highlightText(text: string, needles: readonly string[]): ReactElement[] | string {
+  const marks = markText(text, needles)
+  if (!marks.some((m) => m.hit)) return text
+  return marks.map((m, i) =>
+    m.hit ? (
+      <mark key={i} className="search-hit">
+        {m.text}
+      </mark>
+    ) : (
+      <span key={i}>{m.text}</span>
+    ),
+  )
+}
+
+interface TreeState {
+  expanded: string[]
+
+  root: string | null
+}
+
+function readTreeState(): TreeState {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TREE_STATE_KEY) ?? 'null') as TreeState | null
+    if (raw && Array.isArray(raw.expanded)) {
+      return {
+        expanded: raw.expanded.filter((p): p is string => typeof p === 'string'),
+        root: typeof raw.root === 'string' ? raw.root : null,
+      }
+    }
+  } catch {
+
+  }
+  return { expanded: [], root: null }
+}
+
+function writeTreeState(state: TreeState): void {
+  try {
+    localStorage.setItem(TREE_STATE_KEY, JSON.stringify(state))
+  } catch {
+
+  }
+}
+
+function useFolderListings() {
+  const [listings, setListings] = useState<ReadonlyMap<string, FolderListing>>(new Map())
+  const inflight = useRef(new Map<string, boolean>())
+
+  const load = useCallback((dir: string, force = false) => {
+    if (inflight.current.has(dir)) {
+      if (force) inflight.current.set(dir, true)
+      return
+    }
+    inflight.current.set(dir, false)
+    void window.aiOffice
+      .listFolder(dir)
+      .then((listing) => {
+        setListings((prev) => {
+          const next = new Map(prev)
+          next.set(dir, listing)
+          return next
+        })
+      })
+      .finally(() => {
+        const again = inflight.current.get(dir)
+        inflight.current.delete(dir)
+        if (again) load(dir, true)
+      })
+  }, [])
+
+  const invalidate = useCallback(
+    (dirs: readonly string[]) => {
+      setListings((prev) => {
+        let changed = false
+        const next = new Map(prev)
+        for (const dir of dirs) {
+          if (next.delete(dir)) changed = true
+        }
+        return changed ? next : prev
+      })
+      for (const dir of dirs) load(dir, true)
+    },
+    [load],
+  )
+
+  const reset = useCallback(() => setListings(new Map()), [])
+
+  const tracked = useCallback(
+    (dir: string) => listings.has(dir) || inflight.current.has(dir),
+    [listings],
+  )
+
+  return { listings, load, invalidate, reset, tracked }
+}
+
+interface FolderPickerProps {
+  roots: readonly FolderRoot[]
+
+  currentDirs: ReadonlySet<string>
+
+  movingDirs: readonly string[]
+  count: number
+  onCancel: () => void
+  onPick: (dir: string) => void
+  onError: (message: string) => void
+}
+
+function FolderPicker({
+  roots,
+  currentDirs,
+  movingDirs,
+  count,
+  onCancel,
+  onPick,
+  onError,
+}: FolderPickerProps) {
+  const { t } = useI18n()
+  const { listings, load } = useFolderListings()
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(
+    () => new Set(roots.map((r) => r.path)),
+  )
+  const [picked, setPicked] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [creatingIn, setCreatingIn] = useState<string | null>(null)
+  const [newName, setNewName] = useState('')
+
+  useEffect(() => {
+    for (const dir of expanded) load(dir)
+  }, [expanded, load])
+
+  const disabledDir = (dir: string) =>
+    currentDirs.has(dir) ||
+    movingDirs.some((m) => isUnder(m, dir)) ||
+    rootOf(dir, roots)?.usable === false
+
+  const creatingRef = useRef<{ parent: string; name: string } | null>(null)
+  creatingRef.current = creatingIn ? { parent: creatingIn, name: newName } : null
+  const commitCreate = async () => {
+    const pending = creatingRef.current
+    creatingRef.current = null
+    setCreatingIn(null)
+    setNewName('')
+    const parent = pending?.parent
+    const name = pending?.name.trim()
+    if (!parent || !name) return
+    const result = await window.aiOffice.createFolder(parent, name)
+    if (!result.ok) {
+      onError(result.error ?? t('renameFailed'))
+      return
+    }
+    load(parent, true)
+    setExpanded((prev) => new Set([...prev, parent]))
+    if (result.path) setPicked(result.path)
+  }
+
+  const needle = query.trim().toLowerCase()
+  const renderNode = (entry: { path: string; name: string }, depth: number): ReactElement => {
+    const listing = listings.get(entry.path)
+    const isOpen = expanded.has(entry.path)
+    const children = listing?.folders ?? []
+    const disabled = disabledDir(entry.path)
+    const isCurrent = currentDirs.has(entry.path)
+    return (
+      <li key={entry.path}>
+        <div
+          className={`picker-row${picked === entry.path ? ' active' : ''}${disabled ? ' disabled' : ''}`}
+          style={{ paddingLeft: 8 + depth * 16 }}
+          role="treeitem"
+          aria-selected={picked === entry.path}
+          aria-expanded={children.length > 0 ? isOpen : undefined}
+          onClick={() => {
+            if (!disabled) setPicked(entry.path)
+          }}
+          onDoubleClick={() => {
+            if (!disabled) onPick(entry.path)
+          }}
+        >
+          <button
+            type="button"
+            className="tree-chevron"
+            tabIndex={-1}
+            aria-hidden="true"
+            style={{ visibility: listing && children.length === 0 ? 'hidden' : undefined }}
+            onClick={(e) => {
+              e.stopPropagation()
+              setExpanded((prev) => {
+                const next = new Set(prev)
+                if (next.has(entry.path)) next.delete(entry.path)
+                else next.add(entry.path)
+                return next
+              })
+            }}
+          >
+            <ChevronGlyph open={isOpen} />
+          </button>
+          <FolderGlyph open={isOpen} />
+          <span className="picker-name">{entry.name}</span>
+          {isCurrent && <span className="picker-current">{t('currentFolder')}</span>}
+        </div>
+        {isOpen && (
+          <ul role="group">
+            {children.map((child) => renderNode(child, depth + 1))}
+            {creatingIn === entry.path && (
+              <li>
+                <div className="picker-row" style={{ paddingLeft: 8 + (depth + 1) * 16 }}>
+                  <span className="tree-chevron" aria-hidden="true" />
+                  <FolderGlyph />
+                  <input
+                    className="folder-rename-input inline"
+                    autoFocus
+                    placeholder={t('untitledFolder')}
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    onBlur={() => void commitCreate()}
+                    onKeyDown={(e) => {
+                      e.stopPropagation()
+                      if (e.nativeEvent.isComposing) return
+                      if (e.key === 'Enter') void commitCreate()
+                      if (e.key === 'Escape') {
+                        setCreatingIn(null)
+                        setNewName('')
+                      }
+                    }}
+                  />
+                </div>
+              </li>
+            )}
+          </ul>
+        )}
+      </li>
+    )
+  }
+
+  const renderSearch = (): ReactElement => {
+    const hits: Array<{ path: string; name: string; rel: string }> = []
+    for (const listing of listings.values()) {
+      for (const f of listing.folders) {
+        if (f.name.toLowerCase().includes(needle)) {
+          hits.push({ path: f.path, name: f.name, rel: locationLabel(f.path + '/x', roots) })
+        }
+        if (!listings.has(f.path)) load(f.path)
+      }
+    }
+    hits.sort((a, b) => a.name.localeCompare(b.name))
+    if (hits.length === 0) return <p className="picker-empty">{t('noMatchingFolders')}</p>
+    return (
+      <ul role="tree">
+        {hits.map((h) => {
+          const disabled = disabledDir(h.path)
+          return (
+            <li key={h.path}>
+              <div
+                className={`picker-row${picked === h.path ? ' active' : ''}${disabled ? ' disabled' : ''}`}
+                role="treeitem"
+                aria-selected={picked === h.path}
+                onClick={() => {
+                  if (!disabled) setPicked(h.path)
+                }}
+                onDoubleClick={() => {
+                  if (!disabled) onPick(h.path)
+                }}
+              >
+                <span className="tree-chevron" aria-hidden="true" />
+                <FolderGlyph />
+                <span className="picker-name">{h.name}</span>
+                <span className="picker-rel">{h.rel}</span>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+    )
+  }
+
+  return (
+    <ModalDialog
+      size="lg"
+      title={t('moveToFolderTitle')}
+      onClose={onCancel}
+      leadingFooter={
+        <button
+          type="button"
+          className="as-v2-btn"
+          onClick={() => {
+            const parent = picked ?? roots.find((r) => r.usable)?.path
+            if (!parent) return
+            setExpanded((prev) => new Set([...prev, parent]))
+            setCreatingIn(parent)
+            setNewName('')
+          }}
+        >
+          <FolderPlus size={15} strokeWidth={1.75} aria-hidden="true" />
+          <span>{t('newFolder')}</span>
+        </button>
+      }
+      footer={
+        <>
+          <button type="button" className="as-v2-btn" onClick={onCancel}>
+            {t('cancel')}
+          </button>
+          <button
+            type="button"
+            className="as-v2-btn is-primary"
+            disabled={!picked || disabledDir(picked)}
+            onClick={() => {
+              if (picked) onPick(picked)
+            }}
+          >
+            {t('moveCount', { n: count })}
+          </button>
+        </>
+      }
+    >
+      <div className="picker-search-wrap">
+        <Search size={15} strokeWidth={1.75} aria-hidden="true" />
+        <input
+          className="picker-search"
+          type="search"
+          placeholder={t('searchFolders')}
+          aria-label={t('searchFolders')}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </div>
+      <div className="picker-tree">
+        {needle ? (
+          renderSearch()
+        ) : (
+          <ul role="tree">{roots.map((root) => renderNode(root, 0))}</ul>
+        )}
+      </div>
+    </ModalDialog>
+  )
+}
+
+interface ConflictPromptProps {
+  names: string[]
+  onChoose: (policy: MoveConflictPolicy) => void
+}
+
+function ConflictPrompt({ names, onChoose }: ConflictPromptProps) {
+  const { t } = useI18n()
+  return (
+    <ModalDialog
+      role="alertdialog"
+      size="sm"
+      title={t('conflictTitle')}
+      description={
+        names.length === 1
+          ? t('conflictBodyOne', { name: names[0] })
+          : t('conflictBodyMany', { n: names.length })
+      }
+      onClose={() => onChoose('skip')}
+      footer={
+        <>
+          <button type="button" className="as-v2-btn" onClick={() => onChoose('skip')}>
+            {t('cancel')}
+          </button>
+          <button type="button" className="as-v2-btn" onClick={() => onChoose('keepBoth')}>
+            {t('conflictKeepBoth')}
+          </button>
+          <button type="button" className="as-v2-btn is-danger" onClick={() => onChoose('replace')}>
+            {t('conflictReplace')}
+          </button>
+        </>
+      }
+    >
+      {names.length > 1 ? (
+        <ul className="modal-file-list">
+          {names.slice(0, 6).map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+          {names.length > 6 && <li>{t('deleteMoreCount', { n: names.length })}</li>}
+        </ul>
+      ) : null}
+    </ModalDialog>
+  )
+}
+
+interface GroupPickerProps {
+  groups: readonly string[]
+  count: number
+  onCancel: () => void
+  onPick: (group: string) => void
+  onCreate: (name: string) => void
+  onRemove: () => void
+}
+
+function GroupPicker({ groups, count, onCancel, onPick, onCreate, onRemove }: GroupPickerProps) {
+  const { t } = useI18n()
+  const [name, setName] = useState('')
+
+  const create = () => {
+    const trimmed = name.trim()
+    if (!trimmed) return
+    setName('')
+    onCreate(trimmed)
+  }
+
+  return (
+    <ModalDialog
+      size="sm"
+      title={t('moveToGroupTitle')}
+      description={t('selectedCount', { n: count })}
+      onClose={onCancel}
+      leadingFooter={
+        <button type="button" className="as-v2-btn" onClick={onRemove}>
+          {t('removeFromGroup')}
+        </button>
+      }
+      footer={
+        <>
+          <button type="button" className="as-v2-btn" onClick={onCancel}>
+            {t('cancel')}
+          </button>
+          <button
+            type="button"
+            className="as-v2-btn is-primary"
+            disabled={!name.trim()}
+            onClick={create}
+          >
+            {t('newGroup')}
+          </button>
+        </>
+      }
+    >
+      {groups.length > 0 && (
+        <ul className="group-picker-list">
+          {groups.map((group) => (
+            <li key={group}>
+              <button
+                type="button"
+                className="group-picker-row"
+                onClick={() => {
+                  setName('')
+                  onPick(group)
+                }}
+              >
+                <Tag size={15} strokeWidth={1.75} aria-hidden="true" />
+                <span className="group-picker-name">{group}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="group-picker-new">
+        <input
+          className="as-v2-input"
+          autoFocus={groups.length === 0}
+          placeholder={t('groupNamePlaceholder')}
+          aria-label={t('groupNamePlaceholder')}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              create()
+            }
+          }}
+        />
+      </div>
+    </ModalDialog>
+  )
+}
+
+interface RenameModalState {
+  kind: 'file' | 'folder'
+  path: string
+  initialBase: string
+  ext?: string
+}
+
+function RenameDialog({
+  target,
+  onCancel,
+  onSubmit,
+}: {
+  target: RenameModalState
+  onCancel: () => void
+  onSubmit: (nextBase: string) => void
+}) {
+  const { t } = useI18n()
+  const [value, setValue] = useState(target.initialBase)
+  const trimmed = value.trim()
+  const canCommit = trimmed.length > 0 && trimmed !== target.initialBase
+
+  const commit = () => {
+    if (!trimmed) return
+    if (trimmed === target.initialBase) {
+      onCancel()
+      return
+    }
+    onSubmit(trimmed)
+  }
+
+  return (
+    <ModalDialog
+      size="sm"
+      title={t('rename')}
+      description={target.kind === 'file' ? fileName(target.path) : target.initialBase}
+      onClose={onCancel}
+      footer={
+        <>
+          <button type="button" className="as-v2-btn" onClick={onCancel}>
+            {t('cancel')}
+          </button>
+          <button
+            type="button"
+            className="as-v2-btn is-primary"
+            disabled={!canCommit}
+            onClick={commit}
+          >
+            {t('rename')}
+          </button>
+        </>
+      }
+    >
+      <div className="home-rename-dialog-row">
+        <input
+          className="as-v2-input"
+          autoFocus
+          value={value}
+          aria-label={t('rename')}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              commit()
+            }
+          }}
+        />
+        {target.ext ? <span className="home-rename-ext">.{target.ext}</span> : null}
+      </div>
+    </ModalDialog>
+  )
+}
+
+function SettingsTriggerButton({
+  open,
+  onClick,
+}: {
+  open: boolean
+  onClick: () => void
+}) {
+  const { t } = useI18n()
+  return (
+    <div className="account-entry">
+      <button
+        type="button"
+        className="studio-icon-btn account-btn"
+        onClick={onClick}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={t('settings')}
+        title={t('settings')}
+      >
+        <Settings size={16} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+    </div>
+  )
+}
+
+function DropToOpenOverlay(): ReactElement | null {
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
+    let depth = 0
+    const hasFiles = (ev: DragEvent): boolean => ev.dataTransfer?.types.includes('Files') ?? false
+    const onDragEnter = (ev: DragEvent) => {
+      if (!hasFiles(ev)) return
+      depth += 1
+      setVisible(true)
+    }
+    const onDragLeave = (ev: DragEvent) => {
+      if (!hasFiles(ev)) return
+      depth = Math.max(0, depth - 1)
+      if (depth === 0) setVisible(false)
+    }
+    const onHide = () => {
+      depth = 0
+      setVisible(false)
+    }
+    window.addEventListener('dragenter', onDragEnter)
+    window.addEventListener('dragleave', onDragLeave)
+    window.addEventListener('drop', onHide)
+    window.addEventListener('blur', onHide)
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter)
+      window.removeEventListener('dragleave', onDragLeave)
+      window.removeEventListener('drop', onHide)
+      window.removeEventListener('blur', onHide)
+    }
+  }, [])
+  const { t } = useI18n()
+  if (!visible) return null
+  return (
+    <div className="home-drop-overlay" aria-hidden="true">
+      <div className="home-drop-card">
+        <span className="home-drop-orb">
+          <Upload size={26} strokeWidth={1.75} aria-hidden="true" />
+        </span>
+        <h2>{t('dropToOpenTitle')}</h2>
+        <p>{OPEN_LOCAL_EXTENSIONS}</p>
+      </div>
+    </div>
+  )
+}
+
+function useSlidingIndicator(
+  containerRef: RefObject<HTMLElement | null>,
+  itemSelector: string,
+  prefix: '--seg' | '--pill',
+  activeKey: string | null,
+  layoutKey: string,
+) {
+  useLayoutEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    const measure = () => {
+      const active = container.querySelector<HTMLElement>(`${itemSelector}.active`)
+      if (!active || active.offsetWidth === 0) {
+        delete container.dataset.indicatorReady
+        return
+      }
+      container.style.setProperty(`${prefix}-x`, `${active.offsetLeft}px`)
+      container.style.setProperty(`${prefix}-w`, `${active.offsetWidth}px`)
+      if (prefix === '--pill') {
+        container.style.setProperty(`${prefix}-y`, `${active.offsetTop}px`)
+        container.style.setProperty(`${prefix}-h`, `${active.offsetHeight}px`)
+      }
+      container.dataset.indicatorReady = 'true'
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(container)
+    container.querySelectorAll(itemSelector).forEach((item) => observer.observe(item))
+    return () => observer.disconnect()
+  }, [containerRef, itemSelector, prefix, activeKey, layoutKey])
+}
+
+function FilterPills({ label, activeKey, layoutKey, children }: {
+  label: string
+  activeKey: string | null
+  layoutKey: string
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useSlidingIndicator(ref, '.filter-pill', '--pill', activeKey, layoutKey)
+  return (
+    <div ref={ref} className="filter-pills" role="tablist" aria-label={label}>
+      <span className="filter-pill-indicator" aria-hidden="true" />
+      {children}
+    </div>
+  )
+}
+
+function updateCardHighlight(event: ReactPointerEvent<HTMLButtonElement>) {
+  if (event.pointerType !== 'mouse' || !window.matchMedia(
+    '(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)',
+  ).matches) return
+  const card = event.currentTarget
+  const { left, top, width, height } = card.getBoundingClientRect()
+  if (!width || !height) return
+  const percent = (offset: number, size: number) => `${Math.max(0, Math.min(100, offset / size * 100)).toFixed(1)}%`
+  card.style.setProperty('--mx', percent(event.clientX - left, width))
+  card.style.setProperty('--my', percent(event.clientY - top, height))
+}
+
+export function Home() {
+  const i18n = useI18n()
+  const { t, lang } = i18n
+  const [entries, setEntries] = useState<RecentEntry[]>([])
+  const [listTotal, setListTotal] = useState(0)
+  const [navCounts, setNavCounts] = useState({ recent: 0, starred: 0 })
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth)
+  const [sidebarResizing, setSidebarResizing] = useState(false)
+  const folderDockRef = useRef<HTMLDivElement>(null)
+  const [companionWidth, setCompanionWidth] = useState(readCompanionWidth)
+  const [companionResizing, setCompanionResizing] = useState(false)
+  const companionDockRef = useRef<HTMLDivElement>(null)
+  const sidebarRef = useRef<HTMLElement>(null)
+  const initialStageAnimated = useRef(false)
+  const segmentNavRef = useRef<HTMLElement>(null)
+  const [view, setView] = useState<'recent' | 'starred'>('recent')
+  const [askMode, setAskMode] = useState(false)
+  const [folderDrawerOpen, setFolderDrawerOpen] = useState(false)
+  const [companionOpen, setCompanionOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsTarget, setSettingsTarget] = useState<SettingsTarget | null>(null)
+  const openSettings = useCallback((to: SettingsTarget | null) => {
+    setSettingsTarget(to)
+    setSettingsOpen(true)
+  }, [])
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      initialStageAnimated.current = true
+    }, 500)
+    return () => window.clearTimeout(id)
+  }, [])
+  const [filter, setFilter] = useState('all')
+  const [starredGroups, setStarredGroups] = useState<string[]>([])
+  const [groupFilter, setGroupFilter] = useState<string | null>(null)
+  const [groupPicker, setGroupPicker] = useState<string[] | null>(null)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchPage, setSearchPage] = useState<FileSearchPage | null>(null)
+  useEffect(
+    () =>
+      window.aiOffice.onOpenSettings?.((target) => {
+        if (target.section !== 'extensions') openSettings({ section: target.section })
+      }),
+    [openSettings],
+  )
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const composingRef = useRef(false)
+  const searchSeq = useRef(0)
+  const searchActive = searchQuery.trim().length > 0
+
+  const [fileSort, setFileSort] = useState<'recent' | 'oldest'>('recent')
+  const [sortAnchorEl, setSortAnchorEl] = useState<HTMLElement | null>(null)
+  const [filePopover, setFilePopover] = useState<{
+    entry: RecentEntry
+    context: 'global' | 'folder'
+    anchorEl: HTMLElement
+  } | null>(null)
+  const [fileContextMenu, setFileContextMenu] = useState<{
+    entry: RecentEntry
+    context: 'global' | 'folder'
+    x: number
+    y: number
+  } | null>(null)
+  const [folderPopover, setFolderPopover] = useState<{
+    entry: { path: string; name: string }
+    where: 'tree' | 'table'
+    rootEntry?: FolderRoot
+    anchorEl: HTMLElement
+  } | null>(null)
+  const [folderContextMenu, setFolderContextMenu] = useState<{
+    entry: { path: string; name: string }
+    where: 'tree' | 'table'
+    rootEntry?: FolderRoot
+    x: number
+    y: number
+  } | null>(null)
+
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
+  const [renameTarget, setRenameTarget] = useState<RenameModalState | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<string[] | null>(null)
+  const [confirmMissing, setConfirmMissing] = useState<RecentEntry | null>(null)
+  const [errorAlert, setErrorAlert] = useState<string | null>(null)
+  const [greetAskKey] = useState(
+    () => GREET_ASK_KEYS[Math.floor(Math.random() * GREET_ASK_KEYS.length)]!,
+  )
+
+  const [roots, setRoots] = useState<FolderRoot[]>([])
+  const root = roots[0] ?? null
+  const canMove = roots.some((r) => r.usable)
+  const editableAt = (path: string) => rootOf(path, roots)?.usable !== false
+  const [panelDrop, setPanelDrop] = useState(false)
+  const [treeState] = useState(readTreeState)
+  const [selectedFolder, setSelectedFolder] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(treeState.expanded))
+  const seededRoot = useRef<string | null>(null)
+  const {
+    listings,
+    load: loadFolder,
+    invalidate: invalidateFolders,
+    reset: resetFolders,
+    tracked: trackedFolder,
+  } = useFolderListings()
+  const [creating, setCreating] = useState<{ parent: string } | null>(null)
+  const [newFolderName, setNewFolderName] = useState('')
+  const [confirmDeleteFolder, setConfirmDeleteFolder] = useState<string | null>(null)
+  const [movePicker, setMovePicker] = useState<string[] | null>(null)
+  const [conflict, setConflict] = useState<{ paths: string[]; targetDir: string } | null>(null)
+  const [dropTarget, setDropTarget] = useState<string | null>(null)
+  const dragExpandTimer = useRef<number | null>(null)
+
+  const closeAllMenus = useCallback(() => {
+    setSortAnchorEl(null)
+    setFilePopover(null)
+    setFileContextMenu(null)
+    setFolderPopover(null)
+    setFolderContextMenu(null)
+  }, [])
+
+  const hasAnyPopover =
+    sortAnchorEl !== null || filePopover !== null || folderPopover !== null
+  useEffect(() => {
+    if (!hasAnyPopover) return
+    const onScroll = (e: Event) => {
+      const target = e.target as Element | null
+      if (target?.closest?.('.as-v2-menu')) return
+      setSortAnchorEl(null)
+      setFilePopover(null)
+      setFolderPopover(null)
+    }
+    window.addEventListener('scroll', onScroll, true)
+    return () => window.removeEventListener('scroll', onScroll, true)
+  }, [hasAnyPopover])
+
+  const loadRoot = useCallback(() => {
+    void window.aiOffice.folderRoots().then((next) => {
+      setRoots((prev) => {
+        if (prev[0] && prev[0].path !== next[0]?.path) {
+          resetFolders()
+          setSelectedFolder(null)
+          setExpanded(new Set(next.map((r) => r.path)))
+        } else if (prev.length > 0) {
+          const known = new Set(prev.map((r) => r.path))
+          const added = next.filter((r) => !known.has(r.path)).map((r) => r.path)
+          if (added.length > 0) setExpanded((e) => new Set([...e, ...added]))
+        }
+        return next
+      })
+    })
+  }, [resetFolders])
+
+  useEffect(loadRoot, [loadRoot])
+
+  useEffect(() => {
+    if (root?.usable) writeTreeState({ expanded: [...expanded], root: root.path })
+  }, [expanded, root])
+
+  useEffect(() => {
+    if (!root?.usable) return
+    if (seededRoot.current !== root.path) {
+      seededRoot.current = root.path
+      if (treeState.root !== root.path) {
+        setExpanded(new Set(roots.map((r) => r.path)))
+        return
+      }
+    }
+    for (const dir of expanded) loadFolder(dir)
+  }, [root, roots, expanded, loadFolder, treeState])
+
+  useEffect(() => {
+    if (selectedFolder) loadFolder(selectedFolder)
+  }, [selectedFolder, loadFolder])
+
+  useEffect(() => {
+    if (!selectedFolder || roots.length === 0) return
+    const owner = rootOf(selectedFolder, roots)
+    if (!owner?.readable) {
+      setSelectedFolder(null)
+      return
+    }
+    if (listings.get(selectedFolder)?.missing) {
+      setSelectedFolder(selectedFolder === owner.path ? null : dirOf(selectedFolder))
+    }
+  }, [roots, selectedFolder, listings])
+
+  useEffect(() => {
+    return window.aiOffice.onFolderChanged((dirs) => {
+      invalidateFolders(dirs.filter(trackedFolder))
+    })
+  }, [invalidateFolders, trackedFolder])
+
+  const requestSeq = useRef(0)
+  const entriesLen = useRef(0)
+  entriesLen.current = entries.length
+
+  const reload = (keepCount: boolean) => {
+    const seq = ++requestSeq.current
+    const ext = filter === 'all' ? undefined : filter
+    const group = view === 'starred' && groupFilter ? groupFilter : undefined
+    const limit = keepCount ? Math.max(entriesLen.current, PAGE_SIZE) : PAGE_SIZE
+    const primary = view === 'recent' ? window.aiOffice.recents : window.aiOffice.starred
+    const secondary = view === 'recent' ? window.aiOffice.starred : window.aiOffice.recents
+    void primary({ offset: 0, limit, ext, group }).then((page) => {
+      if (seq !== requestSeq.current) return
+      setEntries(page.entries)
+      setListTotal(page.total)
+      setNavCounts((prev) =>
+        view === 'recent'
+          ? { ...prev, recent: visiblePageCount(page) }
+          : { ...prev, starred: visiblePageCount(page) },
+      )
+    })
+    void secondary({ offset: 0, limit: 0, ext }).then((page) => {
+      if (seq !== requestSeq.current) return
+      setNavCounts((prev) =>
+        view === 'recent'
+          ? { ...prev, starred: visiblePageCount(page) }
+          : { ...prev, recent: visiblePageCount(page) },
+      )
+    })
+    void window.aiOffice.starredGroups().then((groups) => {
+      if (seq !== requestSeq.current) return
+      setStarredGroups(groups)
+      setGroupFilter((cur) => (cur && !groups.includes(cur) ? null : cur))
+    })
+  }
+  const reloadRef = useRef(reload)
+  reloadRef.current = reload
+
+  const refresh = () => {
+    reloadRef.current(true)
+    loadRoot()
+    invalidateFolders([...listings.keys()])
+  }
+  const refreshRef = useRef(refresh)
+  refreshRef.current = refresh
+
+  useEffect(() => {
+    reloadRef.current(false)
+  }, [view, filter, groupFilter])
+
+  const q = searchQuery.trim()
+  useEffect(() => {
+    if (!q) {
+      searchSeq.current++
+      setSearchPage(null)
+      return
+    }
+    let timer = 0
+    const run = () => {
+      if (composingRef.current) {
+        timer = window.setTimeout(run, 150)
+        return
+      }
+      const seq = ++searchSeq.current
+      const ext = filter === 'all' ? undefined : filter
+      void window.aiOffice.searchFiles({ q, ext, limit: 100 }).then((page) => {
+        if (seq !== searchSeq.current) return
+        setSearchPage(page)
+        if (page.index.pending > 0 || page.index.scanning) timer = window.setTimeout(run, 1500)
+      })
+    }
+    timer = window.setTimeout(run, 150)
+    return () => window.clearTimeout(timer)
+  }, [q, filter])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
+      if (event.key !== 'f' && event.key !== 'p') return
+      const input = searchInputRef.current
+      if (!input) return
+      event.preventDefault()
+      input.focus()
+      input.select()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  useEffect(() => {
+    const onFocus = () => refreshRef.current()
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [])
+
+  useEffect(() => onFilesChanged(() => refreshRef.current()), [])
+
+  useEffect(() => window.aiOffice.onRecentsChanged?.(() => refreshRef.current()), [])
+
+  const hasMore = entries.length < listTotal
+
+  const loadMore = () => {
+    if (loadingMore || !hasMore) return
+    setLoadingMore(true)
+    const seq = requestSeq.current
+    const ext = filter === 'all' ? undefined : filter
+    const api = view === 'recent' ? window.aiOffice.recents : window.aiOffice.starred
+    void api({ offset: entriesLen.current, limit: PAGE_SIZE, ext }).then((page) => {
+      setLoadingMore(false)
+      if (seq !== requestSeq.current) return
+      setEntries((prev) => [...prev, ...page.entries])
+      setListTotal(page.total)
+    })
+  }
+  const loadMoreRef = useRef(loadMore)
+  loadMoreRef.current = loadMore
+
+  useEffect(() => {
+    if (fileSort === 'oldest' && hasMore) loadMoreRef.current()
+  }, [fileSort, hasMore, entries.length])
+
+  const sentinelRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = sentinelRef.current
+    if (!el) return
+    const observer = new IntersectionObserver(
+      (records) => {
+        if (records.some((r) => r.isIntersecting)) loadMoreRef.current()
+      },
+      { rootMargin: '240px' },
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [hasMore, entries.length])
+
+  const renderModifiedHeader = () => (
+    <div className="file-col-sort">
+      <button
+        type="button"
+        className="file-col-sort-btn"
+        aria-haspopup="menu"
+        aria-expanded={sortAnchorEl !== null}
+        onClick={(e) => {
+          const trigger = e.currentTarget
+          setFilePopover(null)
+          setFileContextMenu(null)
+          setFolderPopover(null)
+          setFolderContextMenu(null)
+          setSortAnchorEl((prev) => (prev === trigger ? null : trigger))
+        }}
+      >
+        <span>{t('colModified')}</span>
+        {fileSort === 'oldest' ? (
+          <ArrowUp size={12} strokeWidth={1.75} aria-hidden="true" />
+        ) : (
+          <ArrowDown size={12} strokeWidth={1.75} aria-hidden="true" />
+        )}
+      </button>
+    </div>
+  )
+
+  const selectedPaths = entries.filter((e) => selected.has(e.path)).map((e) => e.path)
+  const allSelected = entries.length > 0 && selectedPaths.length === entries.length
+
+  const folderListing = selectedFolder ? listings.get(selectedFolder) : undefined
+  const folderFiles = (folderListing?.files ?? []).filter((e) => matchesFilter(e, filter))
+  const folderSubfolders = folderListing?.folders ?? []
+  const folderSelectedPaths = folderFiles.filter((e) => selected.has(e.path)).map((e) => e.path)
+  const folderAllSelected =
+    folderFiles.length > 0 && folderSelectedPaths.length === folderFiles.length
+
+  const changeView = (next: 'recent' | 'starred') => {
+    setView(next)
+    setSelectedFolder(null)
+    setAskMode(false)
+    setSelected(new Set())
+    closeAllMenus()
+    setGroupFilter(null)
+  }
+
+  const changeFilter = (key: string) => {
+    setFilter(key)
+    setSelected(new Set())
+    closeAllMenus()
+  }
+
+  const changeGroupFilter = (group: string | null) => {
+    setGroupFilter(group)
+    setSelected(new Set())
+    closeAllMenus()
+  }
+
+  const selectFolder = (dir: string) => {
+    setSelectedFolder(dir)
+    setAskMode(false)
+    setSelected(new Set())
+    closeAllMenus()
+  }
+
+  const toggleExpanded = (dir: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(dir)) next.delete(dir)
+      else next.add(dir)
+      return next
+    })
+  }
+
+  const expandTo = (dir: string) => {
+    const owner = rootOf(dir, roots)
+    if (!owner) return
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      for (const crumb of crumbsOf(owner, dir)) next.add(crumb.path)
+      return next
+    })
+  }
+
+  const toggleSelect = (path: string, on: boolean) => {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (on) next.add(path)
+      else next.delete(path)
+      return next
+    })
+  }
+
+  const toggleSelectAll = () => {
+    setSelected(allSelected ? new Set() : new Set(entries.map((e) => e.path)))
+  }
+
+  const toggleSelectAllFolder = () => {
+    setSelected(folderAllSelected ? new Set() : new Set(folderFiles.map((e) => e.path)))
+  }
+
+  const toggleStar = (path: string) => {
+    void window.aiOffice.toggleStar(path).then(refresh)
+  }
+
+  const removeRecent = (paths: string[]) => {
+    closeAllMenus()
+    setSelected(new Set())
+    void window.aiOffice.removeRecent(paths).then(refresh)
+  }
+
+  const unstarSelected = (paths: string[]) => {
+    closeAllMenus()
+    setSelected(new Set())
+    void window.aiOffice.unstarPaths(paths).then(refresh)
+  }
+
+  const assignGroup = (paths: string[], group: string | null) => {
+    setGroupPicker(null)
+    closeAllMenus()
+    void window.aiOffice.setStarredGroup(paths, group).then(refresh)
+  }
+
+  const deleteFiles = (paths: string[]) => {
+    closeAllMenus()
+    setConfirmDelete(paths)
+  }
+
+  const confirmDeleteNow = () => {
+    const paths = confirmDelete ?? []
+    setConfirmDelete(null)
+    setSelected(new Set())
+    void window.aiOffice.deleteFiles(paths).then(refresh)
+  }
+
+  const duplicateFile = (path: string) => {
+    closeAllMenus()
+    void window.aiOffice.duplicateFile(path).then(refresh)
+  }
+
+  const startRename = (entry: RecentEntry) => {
+    closeAllMenus()
+    setRenameTarget({
+      kind: 'file',
+      path: entry.path,
+      initialBase: baseName(entry),
+      ext: entry.ext || undefined,
+    })
+  }
+
+  const startCreateFolder = (parent: string) => {
+    closeAllMenus()
+    expandTo(parent)
+    setCreating({ parent })
+    setNewFolderName('')
+  }
+
+  const creatingFolderRef = useRef<{ parent: string; name: string } | null>(null)
+  creatingFolderRef.current = creating ? { parent: creating.parent, name: newFolderName } : null
+
+  const commitCreateFolder = async () => {
+    const pending = creatingFolderRef.current
+    creatingFolderRef.current = null
+    const name = pending?.name.trim()
+    setCreating(null)
+    setNewFolderName('')
+    if (!pending || !name) return
+    const result = await window.aiOffice.createFolder(pending.parent, name)
+    if (!result.ok) {
+      setErrorAlert(result.error ?? t('renameFailed'))
+      return
+    }
+    invalidateFolders([pending.parent])
+  }
+
+  const startRenameFolder = (entry: { path: string; name: string }) => {
+    closeAllMenus()
+    setRenameTarget({
+      kind: 'folder',
+      path: entry.path,
+      initialBase: entry.name,
+    })
+  }
+
+  const submitRenameDialog = async (nextBase: string) => {
+    const target = renameTarget
+    setRenameTarget(null)
+    if (!target) return
+    if (target.kind === 'file') {
+      const newName = target.ext ? `${nextBase}.${target.ext}` : nextBase
+      const result = await window.aiOffice.renameFile(target.path, newName)
+      if (!result.ok) setErrorAlert(result.error ?? t('renameFailed'))
+      refresh()
+      return
+    }
+    const result = await window.aiOffice.renameFolder(target.path, nextBase)
+    if (!result.ok) {
+      setErrorAlert(result.error ?? t('renameFailed'))
+      return
+    }
+    if (result.path) {
+      const renamed = result.path
+      const rebase = (p: string) =>
+        p === target.path || isUnder(target.path, p) ? renamed + p.slice(target.path.length) : p
+      setExpanded((prev) => new Set([...prev].map(rebase)))
+      if (selectedFolder) setSelectedFolder(rebase(selectedFolder))
+    }
+    refresh()
+  }
+
+  const confirmDeleteFolderNow = async () => {
+    const dir = confirmDeleteFolder
+    setConfirmDeleteFolder(null)
+    if (!dir) return
+    await window.aiOffice.deleteFolder(dir)
+    if (selectedFolder && (selectedFolder === dir || isUnder(dir, selectedFolder))) {
+      setSelectedFolder(dirOf(dir))
+    }
+    refresh()
+  }
+
+  const startMove = (paths: string[]) => {
+    closeAllMenus()
+    if (paths.length > 0) setMovePicker(paths)
+  }
+
+  const doMove = async (paths: string[], targetDir: string, policy: MoveConflictPolicy) => {
+    setMovePicker(null)
+    setConflict(null)
+    setSelected(new Set())
+    const result = await window.aiOffice.movePaths(paths, targetDir, policy)
+    if (result.moved.length > 0 && selectedFolder) {
+      for (const { from, to } of result.moved) {
+        if (selectedFolder === from || isUnder(from, selectedFolder)) {
+          setSelectedFolder(to + selectedFolder.slice(from.length))
+        }
+      }
+    }
+    refresh()
+    if (result.failed.length > 0) setErrorAlert(result.failed[0].error)
+    if (result.conflicts.length > 0) setConflict({ paths: result.conflicts, targetDir })
+  }
+
+  const buildFileMenuItems = (entry: RecentEntry, context: 'global' | 'folder'): MenuEntry[] => {
+    const editable = editableAt(entry.path)
+    const canDelete =
+      context === 'folder' ? folderSelectedPaths.length === 0 : selectedPaths.length === 0
+    const items: MenuEntry[] = [
+      {
+        id: 'open',
+        label: t('open'),
+        icon: 'file',
+        onSelect: () => void window.aiOffice.openPath(entry.path),
+      },
+      {
+        id: 'reveal',
+        label: t('revealInFolder'),
+        icon: 'folder-open',
+        onSelect: () => void window.aiOffice.revealPath(entry.path),
+      },
+      {
+        id: 'copy-path',
+        label: t('copyPath'),
+        icon: 'copy',
+        onSelect: () => void navigator.clipboard.writeText(entry.path),
+      },
+    ]
+
+    if (canMove && editable && !entry.missing) {
+      items.push(
+        { type: 'separator', id: 'sep-move' },
+        {
+          id: 'move',
+          label: t('moveToFolder'),
+          icon: 'folder',
+          ariaHasPopup: 'dialog',
+          onSelect: () => startMove([entry.path]),
+        },
+      )
+    }
+
+    if (editable) {
+      items.push(
+        { type: 'separator', id: 'sep-edit' },
+        {
+          id: 'rename',
+          label: `${t('rename')}…`,
+          icon: 'rename',
+          ariaHasPopup: 'dialog',
+          onSelect: () => startRename(entry),
+        },
+        {
+          id: 'duplicate',
+          label: t('duplicate'),
+          icon: 'duplicate',
+          onSelect: () => duplicateFile(entry.path),
+        },
+      )
+    }
+
+    if (entry.starred) {
+      items.push(
+        { type: 'separator', id: 'sep-group' },
+        {
+          id: 'group',
+          label: t('moveToGroup'),
+          icon: 'tag',
+          ariaHasPopup: 'dialog',
+          onSelect: () => setGroupPicker([entry.path]),
+        },
+      )
+    }
+
+    if (canDelete && (context === 'global' || editable)) {
+      items.push({ type: 'separator', id: 'sep-delete' })
+      if (context === 'global') {
+        if (view === 'starred') {
+          items.push({
+            id: 'unstar',
+            label: t('unstar'),
+            icon: 'star',
+            onSelect: () => unstarSelected([entry.path]),
+          })
+        } else {
+          items.push({
+            id: 'remove-recent',
+            label: t('removeFromList'),
+            icon: 'close',
+            onSelect: () => removeRecent([entry.path]),
+          })
+        }
+      }
+      if (editable) {
+        items.push({
+          id: 'delete',
+          label: t('deleteFiles'),
+          icon: 'trash',
+          danger: true,
+          ariaHasPopup: 'dialog',
+          onSelect: () => deleteFiles([entry.path]),
+        })
+      }
+    }
+
+    return items
+  }
+
+  const buildFolderMenuItems = (
+    entry: { path: string; name: string },
+    where: 'tree' | 'table',
+    rootEntry?: FolderRoot,
+  ): MenuEntry[] => {
+    const editable = editableAt(entry.path)
+    const items: MenuEntry[] = []
+
+    if (where === 'table') {
+      items.push({
+        id: 'open',
+        label: t('open'),
+        icon: 'folder-open',
+        onSelect: () => {
+          expandTo(entry.path)
+          selectFolder(entry.path)
+        },
+      })
+    } else if (editable) {
+      items.push({
+        id: 'new-subfolder',
+        label: t('newSubfolder'),
+        icon: 'folder-plus',
+        onSelect: () => startCreateFolder(entry.path),
+      })
+    }
+
+    if (!rootEntry && editable) {
+      items.push(
+        {
+          id: 'rename',
+          label: `${t('rename')}…`,
+          icon: 'rename',
+          ariaHasPopup: 'dialog',
+          onSelect: () => startRenameFolder(entry),
+        },
+        {
+          id: 'move',
+          label: t('moveToFolder'),
+          icon: 'folder',
+          ariaHasPopup: 'dialog',
+          onSelect: () => startMove([entry.path]),
+        },
+      )
+    }
+
+    if (rootEntry?.readable ?? true) {
+      items.push({
+        id: 'reveal',
+        label: t('revealInFolder'),
+        icon: 'external-link',
+        onSelect: () => void window.aiOffice.revealPath(entry.path),
+      })
+    }
+
+    if (!rootEntry && editable) {
+      items.push(
+        { type: 'separator', id: 'sep-del' },
+        {
+          id: 'delete-folder',
+          label: t('deleteFolder'),
+          icon: 'trash',
+          danger: true,
+          ariaHasPopup: 'dialog',
+          onSelect: () => setConfirmDeleteFolder(entry.path),
+        },
+      )
+    }
+
+    if (rootEntry?.removable) {
+      items.push(
+        { type: 'separator', id: 'sep-root' },
+        {
+          id: 'remove-root',
+          label: t('removeFolderRoot'),
+          icon: 'close',
+          onSelect: () => removeFolderRoot(entry.path),
+        },
+      )
+    }
+
+    return items
+  }
+
+  const dragPathsFor = (path: string, context: 'global' | 'folder'): string[] => {
+    const pool = context === 'folder' ? folderSelectedPaths : selectedPaths
+    return pool.includes(path) ? pool : [path]
+  }
+
+  const onRowDragStart = (event: ReactDragEvent, paths: string[]) => {
+    event.dataTransfer.setData(DRAG_PATHS_MIME, JSON.stringify(paths))
+    event.dataTransfer.effectAllowed = 'move'
+    closeAllMenus()
+  }
+
+  const readDragPaths = (event: ReactDragEvent): string[] => {
+    try {
+      const raw = JSON.parse(event.dataTransfer.getData(DRAG_PATHS_MIME)) as unknown
+      return Array.isArray(raw) ? raw.filter((p): p is string => typeof p === 'string') : []
+    } catch {
+      return []
+    }
+  }
+
+  const clearDragExpand = () => {
+    if (dragExpandTimer.current !== null) {
+      window.clearTimeout(dragExpandTimer.current)
+      dragExpandTimer.current = null
+    }
+  }
+
+  const folderDropProps = (dir: string, { autoExpand }: { autoExpand: boolean }) => ({
+    onDragOver: (event: ReactDragEvent) => {
+      if (rootOf(dir, roots)?.usable === false) return
+      if (!event.dataTransfer.types.includes(DRAG_PATHS_MIME)) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'move'
+      if (dropTarget !== dir) {
+        setDropTarget(dir)
+        clearDragExpand()
+        if (autoExpand && !expanded.has(dir)) {
+          dragExpandTimer.current = window.setTimeout(() => {
+            setExpanded((prev) => new Set([...prev, dir]))
+          }, DRAG_EXPAND_DELAY_MS)
+        }
+      }
+    },
+    onDragLeave: (event: ReactDragEvent) => {
+      if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+      if (dropTarget === dir) setDropTarget(null)
+      clearDragExpand()
+    },
+    onDrop: (event: ReactDragEvent) => {
+      event.preventDefault()
+      setDropTarget(null)
+      clearDragExpand()
+      const paths = readDragPaths(event).filter((p) => p !== dir && !isUnder(p, dir))
+      if (paths.length > 0) void doMove(paths, dir, 'ask')
+    },
+  })
+
+  const newFileOpts =
+    selectedFolder && root && selectedFolder !== root.path && rootOf(selectedFolder, roots)?.usable
+      ? { dir: selectedFolder }
+      : undefined
+
+  const isZh = lang === 'zh' || lang === 'zh-TW'
+
+  const NEW_ITEMS: Array<{
+    ext: string
+    moduleId: HomeModule
+    title: string
+    sub: string
+    tagline: string
+    action: () => Promise<unknown>
+  }> = [
+    {
+      ext: 'docx',
+      moduleId: 'docs',
+      title: t('newDoc'),
+      sub: '.docx',
+      tagline: isZh ? '智能排版、长文撰写与文献审校' : 'Editorial writing, formatting & review',
+      action: () => window.aiOffice.newDoc(newFileOpts),
+    },
+    {
+      ext: 'pptx',
+      moduleId: 'slides',
+      title: t('newSlide'),
+      sub: '.pptx',
+      tagline: isZh ? '叙事大纲、视觉版式与丝滑演示' : 'Visual decks, layouts & smooth motion',
+      action: () => window.aiOffice.newSlide(newFileOpts),
+    },
+    {
+      ext: 'xlsx',
+      moduleId: 'sheets',
+      title: t('newSheet'),
+      sub: '.xlsx',
+      tagline: isZh ? '公式建模与数据透视' : 'Formulas & data modeling',
+      action: () => window.aiOffice.newSheet(newFileOpts),
+    },
+    {
+      ext: 'md',
+      moduleId: 'markdown',
+      title: t('newMarkdown'),
+      sub: '.md',
+      tagline: isZh ? '轻量写作与知识笔记' : 'Notes & knowledge links',
+      action: () => window.aiOffice.newMarkdown(newFileOpts),
+    },
+    {
+      ext: 'tex',
+      moduleId: 'latex',
+      title: t('newLatex'),
+      sub: '.tex',
+      tagline: isZh ? '源码编辑与项目管理' : 'Source editing & projects',
+      action: () => window.aiOffice.newLatex(newFileOpts),
+    },
+    {
+      ext: 'pdf',
+      moduleId: 'pdf',
+      title: t('newPdf'),
+      sub: '.pdf',
+      tagline: isZh ? '精准阅览、批注与编辑' : 'Reading, markup & editing',
+      action: () => window.aiOffice.newPdf(newFileOpts),
+    },
+  ]
+
+  function renderQuickCards(compact = false) {
+    if (compact) {
+      return (
+        <div className="studio-compact-creates">
+          {NEW_ITEMS.map((item) => (
+            <button
+              type="button"
+              key={item.ext}
+              className="studio-compact-chip"
+              data-module={item.moduleId}
+              onClick={() => void item.action()}
+            >
+              <span className="studio-chip-emblem" data-module={item.moduleId}>
+                <StudioModuleGlyph moduleId={item.moduleId} size={15} />
+              </span>
+              <span>{item.title}</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            className="studio-compact-chip is-open-local"
+            onClick={() => void window.aiOffice.browse()}
+            data-tip={OPEN_LOCAL_EXTENSIONS}
+          >
+            <FolderOpen size={15} strokeWidth={1.75} aria-hidden="true" />
+            <span>{t('openLocal')}</span>
+          </button>
+        </div>
+      )
+    }
+
+    return (
+      <div className="quick-cards studio-bento-grid">
+        {NEW_ITEMS.map((item, idx) => (
+          <button
+            type="button"
+            key={item.ext}
+            className={`quick-card studio-bento-card${initialStageAnimated.current ? '' : ' is-initial-enter'}`}
+            data-module={item.moduleId}
+            style={{ '--studio-stagger': idx } as CSSProperties}
+            onPointerMove={updateCardHighlight}
+            onClick={() => void item.action()}
+          >
+            <span className="studio-bento-emblem" data-module={item.moduleId}>
+              <StudioModuleGlyph moduleId={item.moduleId} size={22} />
+            </span>
+            <span className="studio-bento-body">
+              <span className="studio-bento-title-row">
+                <span className="quick-title">{item.title}</span>
+                <span className="studio-bento-ext">{item.sub}</span>
+              </span>
+              <span className="studio-bento-tagline">{item.tagline}</span>
+            </span>
+            <span className="studio-bento-arrow" aria-hidden="true">
+              <ArrowUpRight size={15} strokeWidth={1.75} />
+            </span>
+          </button>
+        ))}
+      </div>
+    )
+  }
+
+  const addFolderRoot = () => {
+    void window.aiOffice.addFolderRoot().then((added) => {
+      if (added) loadRoot()
+    })
+  }
+
+  const removeFolderRoot = (path: string) => {
+    closeAllMenus()
+    if (selectedFolder && isUnder(path, selectedFolder)) setSelectedFolder(null)
+    setExpanded((prev) => new Set([...prev].filter((dir) => !isUnder(path, dir))))
+    void window.aiOffice.removeFolderRoot(path).then(loadRoot)
+  }
+
+  const panelDropProps = {
+    onDragOver: (event: ReactDragEvent) => {
+      if (!event.dataTransfer.types.includes('Files')) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'link'
+      if (!panelDrop) setPanelDrop(true)
+    },
+    onDragLeave: (event: ReactDragEvent) => {
+      if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+      setPanelDrop(false)
+    },
+    onDrop: (event: ReactDragEvent) => {
+      if (!event.dataTransfer.types.includes('Files')) return
+      event.preventDefault()
+      setPanelDrop(false)
+      const paths = Array.from(event.dataTransfer.files)
+        .map((file) => window.aiOffice.pathForFile(file))
+        .filter(Boolean)
+      if (paths.length === 0) return
+      void window.aiOffice.dropFolderRoots(paths).then((added) => {
+        if (added.length > 0) loadRoot()
+      })
+    },
+  }
+
+  const isFolderPopoverOpen = (where: 'tree' | 'table', path: string) =>
+    folderPopover?.where === where && folderPopover.entry.path === path
+
+  const renderFolderTrigger = (entry: { path: string; name: string }, rootEntry?: FolderRoot) => {
+    const isOpen = isFolderPopoverOpen('tree', entry.path)
+    return (
+      <div className={`folder-menu-wrap${isOpen ? ' is-open' : ''}`}>
+        <button
+          type="button"
+          className="folder-more-btn"
+          data-tip={t('folderMoreActions', { name: entry.name })}
+          aria-label={t('folderMoreActions', { name: entry.name })}
+          aria-haspopup="menu"
+          aria-expanded={isOpen}
+          onClick={(e) => {
+            e.stopPropagation()
+            const trigger = e.currentTarget
+            setSortAnchorEl(null)
+            setFilePopover(null)
+            setFileContextMenu(null)
+            setFolderContextMenu(null)
+            setFolderPopover((prev) =>
+              prev?.where === 'tree' && prev.entry.path === entry.path
+                ? null
+                : { entry, where: 'tree', rootEntry, anchorEl: trigger },
+            )
+          }}
+        >
+          <MoreHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      </div>
+    )
+  }
+
+  const renderNewFolderInput = (depth: number) => (
+    <li className="tree-item">
+      <div className="tree-row" style={{ paddingLeft: 8 + depth * 14 }}>
+        <span className="tree-chevron" aria-hidden="true" />
+        <span className="tree-icon" aria-hidden="true">
+          <FolderGlyph />
+        </span>
+        <input
+          className="folder-rename-input inline"
+          autoFocus
+          placeholder={t('untitledFolder')}
+          value={newFolderName}
+          onChange={(e) => setNewFolderName(e.target.value)}
+          onBlur={() => void commitCreateFolder()}
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.nativeEvent.isComposing) return
+            if (e.key === 'Enter') void commitCreateFolder()
+            if (e.key === 'Escape') {
+              setCreating(null)
+              setNewFolderName('')
+            }
+          }}
+        />
+      </div>
+    </li>
+  )
+
+  function renderTreeNode(
+    entry: { path: string; name: string; hasSubfolders: boolean },
+    depth: number,
+  ): ReactElement {
+    const rootEntry = roots.find((r) => r.path === entry.path)
+    const isRoot = rootEntry !== undefined
+    const unavailable = rootEntry !== undefined && !rootEntry.readable
+    const isOpen = expanded.has(entry.path) && !unavailable
+    const children = listings.get(entry.path)?.folders ?? []
+    const isActive = selectedFolder === entry.path
+    const showChevron = !unavailable && (isRoot || entry.hasSubfolders || children.length > 0)
+    return (
+      <li key={entry.path} className="tree-item">
+        <div
+          className={`tree-row${isActive ? ' active' : ''}${dropTarget === entry.path ? ' drop-target' : ''}${unavailable ? ' unavailable' : ''}`}
+          style={{ paddingLeft: 8 + depth * 14 }}
+          role="treeitem"
+          aria-selected={isActive}
+          aria-expanded={showChevron ? isOpen : undefined}
+          tabIndex={0}
+          title={isRoot ? entry.path : undefined}
+          onClick={() => {
+            if (!unavailable) selectFolder(entry.path)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !unavailable) selectFolder(entry.path)
+            if (e.key === 'ArrowRight' && !isOpen) toggleExpanded(entry.path)
+            if (e.key === 'ArrowLeft' && isOpen) toggleExpanded(entry.path)
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            setSortAnchorEl(null)
+            setFilePopover(null)
+            setFileContextMenu(null)
+            setFolderPopover(null)
+            setFolderContextMenu({
+              entry,
+              where: 'tree',
+              rootEntry,
+              x: e.clientX,
+              y: e.clientY,
+            })
+          }}
+          draggable={!isRoot}
+          onDragStart={(e) => onRowDragStart(e, [entry.path])}
+          {...folderDropProps(entry.path, { autoExpand: true })}
+        >
+          <button
+            type="button"
+            className="tree-chevron"
+            tabIndex={-1}
+            aria-hidden="true"
+            style={{ visibility: showChevron ? undefined : 'hidden' }}
+            onClick={(e) => {
+              e.stopPropagation()
+              toggleExpanded(entry.path)
+            }}
+          >
+            <ChevronGlyph open={isOpen} />
+          </button>
+          <span className="tree-icon" aria-hidden="true">
+            <FolderGlyph open={isOpen} />
+          </span>
+          <span className="tree-name">{entry.name}</span>
+          {unavailable && <span className="tree-hint">{t('rootUnavailable')}</span>}
+          {renderFolderTrigger(entry, rootEntry)}
+        </div>
+        {isOpen && (children.length > 0 || creating?.parent === entry.path) && (
+          <ul className="tree-children" role="group">
+            {creating?.parent === entry.path && renderNewFolderInput(depth + 1)}
+            {children.map((child) => renderTreeNode(child, depth + 1))}
+          </ul>
+        )}
+      </li>
+    )
+  }
+
+  function renderFolderPanel() {
+    const createIn = selectedFolder ?? root?.path
+    const canCreate = createIn !== undefined && rootOf(createIn, roots)?.usable === true
+    return (
+      <div className={`folder-panel${panelDrop ? ' drop-target' : ''}`} {...panelDropProps}>
+        <div className="folder-panel-head">
+          <span className="folder-panel-title">{t('folders')}</span>
+          <div className="folder-panel-actions">
+            <button
+              type="button"
+              className="folder-add-btn folder-add-root-btn"
+              data-tip={t('addFolderRoot')}
+              aria-label={t('addFolderRoot')}
+              onClick={addFolderRoot}
+            >
+              <FolderPlus size={14} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+            {canCreate && (
+              <button
+                type="button"
+                className="folder-add-btn folder-new-btn"
+                data-tip={t('newFolder')}
+                aria-label={t('newFolder')}
+                onClick={() => startCreateFolder(createIn)}
+              >
+                <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
+        {roots.length === 0 ? (
+          <div className="folder-empty-state">
+            <button type="button" className="folder-empty-cta" onClick={addFolderRoot}>
+              <FolderPlus size={15} strokeWidth={1.75} aria-hidden="true" />
+              <span>{t('addFolderRoot')}</span>
+            </button>
+          </div>
+        ) : (
+          <ul className="tree" role="tree">
+            {root && !root.usable ? (
+              <li className="folder-unusable">
+                <p>{t('rootUnusable')}</p>
+                <button
+                  type="button"
+                  className="as-v2-btn as-v2-btn--sm"
+                  onClick={() => void window.aiOffice.pickDefaultSaveDir().then(() => loadRoot())}
+                >
+                  {t('pickSaveDir')}
+                </button>
+              </li>
+            ) : (
+              root && renderTreeNode({ path: root.path, name: root.name, hasSubfolders: true }, 0)
+            )}
+            {roots
+              .slice(1)
+              .map((r) =>
+                renderTreeNode({ path: r.path, name: r.name, hasSubfolders: r.readable }, 0),
+              )}
+          </ul>
+        )}
+      </div>
+    )
+  }
+
+  const openFileContextMenu = (
+    event: ReactMouseEvent,
+    entry: RecentEntry,
+    context: 'global' | 'folder',
+  ) => {
+    event.preventDefault()
+    setSortAnchorEl(null)
+    setFilePopover(null)
+    setFolderPopover(null)
+    setFolderContextMenu(null)
+    setFileContextMenu({ entry, context, x: event.clientX, y: event.clientY })
+  }
+
+  function renderFileRow(entry: RecentEntry, context: 'global' | 'folder') {
+    const isMenuOpen = filePopover?.entry.path === entry.path && filePopover.context === context
+    return (
+      <li className="recent-row" key={entry.path}>
+        <div
+          className={`recent-item${entry.missing ? ' missing' : ''}`}
+          role="button"
+          tabIndex={0}
+          draggable={!entry.missing}
+          onDragStart={(e) => onRowDragStart(e, dragPathsFor(entry.path, context))}
+          onClick={() => {
+            if (entry.missing) setConfirmMissing(entry)
+            else void window.aiOffice.openPath(entry.path)
+          }}
+          onContextMenu={(e) => openFileContextMenu(e, entry, context)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && event.target === event.currentTarget) {
+              if (entry.missing) setConfirmMissing(entry)
+              else void window.aiOffice.openPath(entry.path)
+            }
+          }}
+        >
+          <span className="col-check" onClick={(event) => event.stopPropagation()}>
+            <input
+              type="checkbox"
+              className="row-check"
+              checked={selected.has(entry.path)}
+              onChange={(event) => toggleSelect(entry.path, event.target.checked)}
+              aria-label={t('selectFile', { name: entry.name })}
+            />
+          </span>
+          <span className="recent-icon" data-module={moduleOfExt(entry.ext)}>
+            <FileBadge ext={entry.ext} size={17} />
+          </span>
+          <span className="recent-name">{entry.name}</span>
+          <span className="recent-path" title={dirOf(entry.path)}>
+            {locationLabel(entry.path, roots)}
+          </span>
+          <span className="recent-time">
+            {entry.missing ? '—' : formatModified(entry.mtimeMs, i18n)}
+          </span>
+          <span className="recent-size">{entry.missing ? '—' : formatSize(entry.sizeBytes)}</span>
+          <button
+            type="button"
+            className={`star-btn${entry.starred ? ' starred' : ''}`}
+            aria-label={entry.starred ? t('unstar') : t('star')}
+            onClick={(event) => {
+              event.stopPropagation()
+              toggleStar(entry.path)
+            }}
+          >
+            <Star
+              size={15}
+              strokeWidth={1.75}
+              fill={entry.starred ? 'currentColor' : 'none'}
+              aria-hidden="true"
+            />
+          </button>
+          <span className="recent-actions" onClick={(event) => event.stopPropagation()}>
+            <button
+              type="button"
+              className="more-btn"
+              aria-label={t('moreActions')}
+              aria-haspopup="menu"
+              aria-expanded={isMenuOpen}
+              onClick={(e) => {
+                const trigger = e.currentTarget
+                setSortAnchorEl(null)
+                setFileContextMenu(null)
+                setFolderPopover(null)
+                setFolderContextMenu(null)
+                setFilePopover((prev) =>
+                  prev?.entry.path === entry.path && prev.context === context
+                    ? null
+                    : { entry, context, anchorEl: trigger },
+                )
+              }}
+            >
+              <MoreHorizontal size={15} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </span>
+        </div>
+      </li>
+    )
+  }
+
+  function renderSubfolderRow(entry: FolderEntry) {
+    const isMenuOpen = isFolderPopoverOpen('table', entry.path)
+    return (
+      <li className="recent-row" key={entry.path}>
+        <div
+          className={`recent-item folder-item${dropTarget === entry.path ? ' drop-target' : ''}`}
+          role="button"
+          tabIndex={0}
+          draggable
+          onDragStart={(e) => onRowDragStart(e, [entry.path])}
+          {...folderDropProps(entry.path, { autoExpand: false })}
+          onClick={() => {
+            expandTo(entry.path)
+            selectFolder(entry.path)
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && event.target === event.currentTarget) {
+              expandTo(entry.path)
+              selectFolder(entry.path)
+            }
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            setSortAnchorEl(null)
+            setFilePopover(null)
+            setFileContextMenu(null)
+            setFolderPopover(null)
+            setFolderContextMenu({
+              entry,
+              where: 'table',
+              x: e.clientX,
+              y: e.clientY,
+            })
+          }}
+        >
+          <span className="col-check" aria-hidden="true" />
+          <span className="recent-icon folder-badge">
+            <FolderGlyph size={22} />
+          </span>
+          <span className="recent-name">{entry.name}</span>
+          <span className="recent-path">{t('folderType')}</span>
+          <span className="recent-time">{formatModified(entry.mtimeMs, i18n)}</span>
+          <span className="recent-size">—</span>
+          <span />
+          <span className="recent-actions" onClick={(event) => event.stopPropagation()}>
+            <button
+              type="button"
+              className="more-btn"
+              aria-label={t('folderMoreActions', { name: entry.name })}
+              aria-haspopup="menu"
+              aria-expanded={isMenuOpen}
+              onClick={(e) => {
+                const trigger = e.currentTarget
+                setSortAnchorEl(null)
+                setFilePopover(null)
+                setFileContextMenu(null)
+                setFolderContextMenu(null)
+                setFolderPopover((prev) =>
+                  prev?.where === 'table' && prev.entry.path === entry.path
+                    ? null
+                    : { entry, where: 'table', anchorEl: trigger },
+                )
+              }}
+            >
+              <MoreHorizontal size={15} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </span>
+        </div>
+      </li>
+    )
+  }
+
+  const renderEmpty = (
+    hint: string,
+    opts?: {
+      icon?: StudioEmptyIcon
+      actionLabel?: string
+      actionIcon?: StudioEmptyIcon
+      onAction?: () => void
+    },
+  ) => (
+    <div className="as-v2-empty proj-empty">
+      <span className="proj-empty-orb" aria-hidden="true">
+        <StudioIconGlyph className="proj-empty-icon" name={opts?.icon ?? 'file-text'} size={22} />
+      </span>
+      <p className="as-v2-empty-desc empty-hint">{hint}</p>
+      {opts?.actionLabel && opts.onAction ? (
+        <button type="button" className="studio-empty-cta" onClick={opts.onAction}>
+          {opts.actionIcon ? <StudioIconGlyph name={opts.actionIcon} size={15} /> : null}
+          <span>{opts.actionLabel}</span>
+        </button>
+      ) : null}
+    </div>
+  )
+
+  const clearSearch = () => {
+    setSearchQuery('')
+    searchInputRef.current?.focus()
+  }
+
+  const renderSearchBox = () => (
+    <div className={`file-search${searchActive ? ' active' : ''}`}>
+      <Search size={15} strokeWidth={1.75} aria-hidden="true" />
+      <input
+        ref={searchInputRef}
+        type="search"
+        value={searchQuery}
+        placeholder={t('searchFilesPlaceholder')}
+        aria-label={t('searchFilesPlaceholder')}
+        spellCheck={false}
+        onChange={(e) => setSearchQuery(e.target.value)}
+        onCompositionStart={() => {
+          composingRef.current = true
+        }}
+        onCompositionEnd={(e) => {
+          composingRef.current = false
+          setSearchQuery(e.currentTarget.value)
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && searchQuery) {
+            e.stopPropagation()
+            clearSearch()
+          }
+        }}
+      />
+      {searchQuery && (
+        <button
+          type="button"
+          className="file-search-clear"
+          aria-label={t('searchClear')}
+          onClick={clearSearch}
+        >
+          <X size={12} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  )
+
+  const renderSearchRow = (hit: FileSearchHit) => (
+    <li
+      key={hit.path}
+      className="search-row"
+      role="button"
+      tabIndex={0}
+      onClick={() => void window.aiOffice.openPath(hit.path)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') void window.aiOffice.openPath(hit.path)
+      }}
+    >
+      <span className="recent-icon" data-module={moduleOfExt(hit.ext)}>
+        <FileBadge ext={hit.ext} size={17} />
+      </span>
+      <div className="search-main">
+        <div className="search-head">
+          <span className="search-name">{highlightText(hit.name, hit.needles)}</span>
+          <span className="search-path" title={dirOf(hit.path)}>
+            {highlightText(locationLabel(hit.path, roots), hit.needles)}
+          </span>
+        </div>
+        {hit.snippet && (
+          <p className="search-snippet">
+            {hit.snippet.map((part, i) =>
+              part.hit ? (
+                <mark key={i} className="search-hit">
+                  {part.text}
+                </mark>
+              ) : (
+                <span key={i}>{part.text}</span>
+              ),
+            )}
+          </p>
+        )}
+      </div>
+      <span className="search-time">{formatModified(hit.mtimeMs, i18n)}</span>
+    </li>
+  )
+
+  const renderSearchResults = () => {
+    const page = searchPage
+    const busy = !!page && (page.index.pending > 0 || page.index.scanning)
+    return (
+      <div className="search-results" aria-live="polite">
+        {busy && (
+          <div className="search-status">
+            <span className="load-more-spinner" />
+            {t('searchIndexing', { n: page.index.pending })}
+          </div>
+        )}
+        {page && page.hits.length === 0 && !busy
+          ? renderEmpty(t('searchNoResults', { q }), {
+              icon: 'search',
+              actionLabel: t('searchClear'),
+              actionIcon: 'close',
+              onAction: clearSearch,
+            })
+          : page && <ul className="search-list">{page.hits.map(renderSearchRow)}</ul>}
+      </div>
+    )
+  }
+
+  const renderSearchHeading = () => {
+    const total = searchPage?.total ?? 0
+    return (
+      <div className="recents-heading">
+        <span className="file-count">
+          {t(total === 1 ? 'searchResultCountOne' : 'searchResultCount', { n: total })}
+        </span>
+      </div>
+    )
+  }
+
+  function renderFolderContent() {
+    if (roots.length === 0) return null
+    const total = folderSubfolders.length + folderFiles.length
+    const sortedFiles = fileSort === 'oldest' ? [...folderFiles].reverse() : folderFiles
+    const activeRoot = selectedFolder ? rootOf(selectedFolder, roots) : null
+    const crumbs = activeRoot && selectedFolder ? crumbsOf(activeRoot, selectedFolder) : []
+    return (
+      <main className="content studio-stage">
+        <section className="studio-folder-stage" aria-label={t('folders')}>
+          <div className="studio-folder-head">
+            <nav className="studio-breadcrumbs" aria-label={t('folders')}>
+              {crumbs.map((c, idx) => (
+                <span key={c.path} className="studio-crumb-wrap">
+                  {idx > 0 && <ChevronRight size={13} strokeWidth={1.75} aria-hidden="true" />}
+                  <button
+                    type="button"
+                    className={`studio-crumb${idx === crumbs.length - 1 ? ' is-current' : ''}`}
+                    aria-current={idx === crumbs.length - 1 ? 'location' : undefined}
+                    onClick={() => selectFolder(c.path)}
+                  >
+                    {c.name}
+                  </button>
+                </span>
+              ))}
+            </nav>
+            {renderQuickCards(true)}
+          </div>
+        </section>
+
+        <section className="recents studio-library-card" aria-label={t('folders')}>
+          <div className="recents-toolbar">
+            {folderSelectedPaths.length > 0 ? (
+              <div className="selection-bar">
+                <span className="selection-count">
+                  {t('selectedCount', { n: folderSelectedPaths.length })}
+                </span>
+                {selectedFolder && editableAt(selectedFolder) && (
+                  <>
+                    <button
+                      type="button"
+                      className="selection-action"
+                      onClick={() => startMove(folderSelectedPaths)}
+                    >
+                      {t('moveToFolder')}
+                    </button>
+                    <button
+                      type="button"
+                      className="selection-action danger"
+                      onClick={() => deleteFiles(folderSelectedPaths)}
+                    >
+                      {t('deleteFiles')}
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="selection-action"
+                  onClick={() => setSelected(new Set())}
+                >
+                  {t('cancel')}
+                </button>
+              </div>
+            ) : (
+              <FilterPills label={t('filterAria')} activeKey={filter} layoutKey={lang}>
+                {FILTERS.map((f) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={filter === f.key}
+                    key={f.key}
+                    className={`filter-pill${filter === f.key ? ' active' : ''}`}
+                    onClick={() => changeFilter(f.key)}
+                  >
+                    {t(f.label)}
+                  </button>
+                ))}
+              </FilterPills>
+            )}
+            <div className="file-search-group">{renderSearchBox()}</div>
+            {searchActive ? (
+              renderSearchHeading()
+            ) : (
+              <div className="recents-heading folder-heading">
+                <span className="file-count">
+                  {t(total === 1 ? 'itemCountOne' : 'itemCount', { n: total })}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {searchActive ? (
+            renderSearchResults()
+          ) : total === 0 ? (
+            renderEmpty(filter === 'all' ? t('emptyFolder') : t('emptyFiltered'), {
+              icon: filter === 'all' ? 'folder-open' : 'file-text',
+              actionLabel: filter !== 'all' ? t('filterAll') : undefined,
+              onAction: filter !== 'all' ? () => changeFilter('all') : undefined,
+            })
+          ) : (
+            <div
+              className={`recent-table${folderSelectedPaths.length > 0 ? ' has-selection' : ''}`}
+            >
+              <div className="recent-columns">
+                <span className="col-check">
+                  <input
+                    type="checkbox"
+                    checked={folderAllSelected}
+                    disabled={folderFiles.length === 0}
+                    onChange={toggleSelectAllFolder}
+                    aria-label={t('selectAll')}
+                  />
+                </span>
+                <span className="col-name">{t('colName')}</span>
+                <span className="col-path">{t('colLocation')}</span>
+                {renderModifiedHeader()}
+                <span className="col-size">{t('colSize')}</span>
+                <span />
+                <span />
+              </div>
+              <ul className="recent-list">
+                {folderSubfolders.map((entry) => renderSubfolderRow(entry))}
+                {sortedFiles.map((entry) => renderFileRow(entry, 'folder'))}
+              </ul>
+            </div>
+          )}
+        </section>
+      </main>
+    )
+  }
+
+  function renderGlobalContent() {
+    const now = new Date()
+    const hour = now.getHours()
+    const greetKey =
+      hour < 6
+        ? 'greetEvening'
+        : hour < 12
+          ? 'greetMorning'
+          : hour < 18
+            ? 'greetAfternoon'
+            : 'greetEvening'
+    const cjk = lang === 'zh' || lang === 'zh-TW' || lang === 'ja'
+    const greeting = `${t(greetKey)}${cjk ? '。' : '. '}`
+    return (
+      <main className="content studio-stage">
+        <section
+          className={`quick-start studio-hero-stage${initialStageAnimated.current ? '' : ' is-initial-enter'}`}
+          aria-label={t('secQuickStart')}
+        >
+          <div className="studio-hero-header">
+            <div className="home-hero">
+              <div className="studio-hero-date">
+                <Clock size={14} strokeWidth={1.75} aria-hidden="true" />
+                {new Date().toLocaleDateString(i18n.dateLocale, {
+                  weekday: 'long', month: 'long', day: 'numeric',
+                })}
+              </div>
+              <h1 className="hero-title">{greeting}</h1>
+              <p className="hero-ask">{t(greetAskKey)}</p>
+            </div>
+            <div className="studio-hero-actions">
+              <button
+                type="button"
+                className="studio-hero-primary"
+                onClick={() => void window.aiOffice.browse()}
+                data-tip={OPEN_LOCAL_EXTENSIONS}
+              >
+                <FolderOpen size={15} strokeWidth={1.75} aria-hidden="true" />
+                <span>{t('openLocal')}</span>
+              </button>
+              <button
+                type="button"
+                className="studio-hero-secondary"
+                onClick={() => {
+                  setAskMode(true)
+                  setSelectedFolder(null)
+                  setSelected(new Set())
+                  closeAllMenus()
+                }}
+              >
+                <Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />
+                <span>{t('navAsk')}</span>
+              </button>
+            </div>
+          </div>
+          <dl className="studio-hero-stats" aria-label={isZh ? '工作台概览' : 'Workspace overview'}>
+            {[
+              { label: isZh ? '最近记录' : 'Recent history', value: navCounts.recent },
+              { label: t('navStarred'), value: navCounts.starred },
+              { label: t('folders'), value: roots.length },
+            ].map(({ label, value }) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value.toLocaleString(i18n.dateLocale)}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="studio-launchpad-head">
+            <h2 className="section-label">{t('secQuickStart')}</h2>
+            <span>{isZh ? '选择一种文件格式开始' : 'Choose a file format to get started'}</span>
+          </div>
+          {renderQuickCards()}
+        </section>
+
+        <section
+          className="recents studio-library-card"
+          aria-label={view === 'recent' ? t('secRecent') : t('secStarred')}
+        >
+          <div className="recents-toolbar">
+            {selectedPaths.length > 0 ? (
+              <div className="selection-bar">
+                <span className="selection-count">
+                  {t('selectedCount', { n: selectedPaths.length })}
+                </span>
+                {canMove && (
+                  <button
+                    type="button"
+                    className="selection-action"
+                    onClick={() => startMove(selectedPaths)}
+                  >
+                    {t('moveToFolder')}
+                  </button>
+                )}
+                {view === 'starred' ? (
+                  <button
+                    type="button"
+                    className="selection-action"
+                    onClick={() => unstarSelected(selectedPaths)}
+                  >
+                    {t('unstar')}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="selection-action"
+                    onClick={() => removeRecent(selectedPaths)}
+                  >
+                    {t('removeFromList')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="selection-action danger"
+                  onClick={() => deleteFiles(selectedPaths)}
+                >
+                  {t('deleteFiles')}
+                </button>
+                <button
+                  type="button"
+                  className="selection-action"
+                  onClick={() => setSelected(new Set())}
+                >
+                  {t('cancel')}
+                </button>
+              </div>
+            ) : (
+              <div className="toolbar-filters">
+                <FilterPills label={t('filterAria')} activeKey={filter} layoutKey={lang}>
+                  {FILTERS.map((f) => (
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={filter === f.key}
+                      key={f.key}
+                      className={`filter-pill${filter === f.key ? ' active' : ''}`}
+                      onClick={() => changeFilter(f.key)}
+                    >
+                      {t(f.label)}
+                    </button>
+                  ))}
+                </FilterPills>
+                {view === 'starred' && starredGroups.length > 0 && (
+                  <FilterPills label={t('groupFilterAria')} activeKey={groupFilter} layoutKey={JSON.stringify([lang, starredGroups])}>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={groupFilter === null}
+                      className={`filter-pill${groupFilter === null ? ' active' : ''}`}
+                      onClick={() => changeGroupFilter(null)}
+                    >
+                      {t('filterAll')}
+                    </button>
+                    {starredGroups.map((g) => (
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={groupFilter === g}
+                        key={g}
+                        className={`filter-pill${groupFilter === g ? ' active' : ''}`}
+                        onClick={() => changeGroupFilter(g)}
+                      >
+                        {g}
+                      </button>
+                    ))}
+                  </FilterPills>
+                )}
+              </div>
+            )}
+            <div className="file-search-group">{renderSearchBox()}</div>
+            {searchActive ? (
+              renderSearchHeading()
+            ) : (
+              <div className="recents-heading">
+                <span className="section-label">
+                  {view === 'recent' ? t('secRecent') : t('secStarred')}
+                </span>
+                <span className="file-count">{fileCountLabel(listTotal, lang, t)}</span>
+              </div>
+            )}
+          </div>
+
+          {searchActive ? (
+            renderSearchResults()
+          ) : entries.length === 0 ? (
+            renderEmpty(
+              view === 'starred'
+                ? t('emptyStarred')
+                : navCounts.recent === 0 && filter === 'all'
+                  ? t('emptyRecent')
+                  : t('emptyFiltered'),
+              view === 'starred'
+                ? {
+                    icon: 'star',
+                    actionLabel: filter !== 'all' ? t('filterAll') : t('navRecent'),
+                    actionIcon: filter !== 'all' ? undefined : 'clock',
+                    onAction:
+                      filter !== 'all' ? () => changeFilter('all') : () => changeView('recent'),
+                  }
+                : filter !== 'all'
+                  ? {
+                      icon: 'file-text',
+                      actionLabel: t('filterAll'),
+                      onAction: () => changeFilter('all'),
+                    }
+                  : {
+                      icon: 'folder-open',
+                      actionLabel: t('openLocal'),
+                      actionIcon: 'folder-open',
+                      onAction: () => void window.aiOffice.browse(),
+                    },
+            )
+          ) : (
+            <div className={`recent-table${selectedPaths.length > 0 ? ' has-selection' : ''}`}>
+              <div className="recent-columns">
+                <span className="col-check">
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={toggleSelectAll}
+                    aria-label={t('selectAll')}
+                  />
+                </span>
+                <span className="col-name">{t('colName')}</span>
+                <span className="col-path">{t('colLocation')}</span>
+                {renderModifiedHeader()}
+                <span className="col-size">{t('colSize')}</span>
+                <span />
+                <span />
+              </div>
+              <ul className="recent-list">
+                {(fileSort === 'oldest' ? [...entries].reverse() : entries).map((entry) =>
+                  renderFileRow(entry, 'global'),
+                )}
+              </ul>
+              {hasMore && (
+                <div ref={sentinelRef} className="load-more" aria-hidden="true">
+                  <span className="load-more-spinner" />
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      </main>
+    )
+  }
+
+  const movingDirs = (paths: string[]) =>
+    paths.filter((p) => {
+      if (listings.has(p)) return true
+      const parent = listings.get(dirOf(p))
+      return parent?.folders.some((f) => f.path === p) ?? false
+    })
+
+  const activeNav = !selectedFolder ? (askMode ? 'ask' : view) : null
+  useSlidingIndicator(segmentNavRef, '.nav-item', '--seg', activeNav, lang)
+
+  const onSidebarResizeStart = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const startX = e.clientX
+
+    const startW = folderDockRef.current?.getBoundingClientRect().width ?? 248
+    const sign = getComputedStyle(e.currentTarget).direction === 'rtl' ? -1 : 1
+    const el = e.currentTarget
+    el.setPointerCapture(e.pointerId)
+    setSidebarResizing(true)
+    let next = startW
+    const move = (ev: PointerEvent) => {
+      next = Math.min(
+        SIDEBAR_MAX_WIDTH,
+        Math.max(SIDEBAR_MIN_WIDTH, startW + sign * (ev.clientX - startX)),
+      )
+      setSidebarWidth(next)
+    }
+    const finish = () => {
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', finish)
+      el.removeEventListener('pointercancel', finish)
+      setSidebarResizing(false)
+      try {
+        localStorage.setItem(SIDEBAR_WIDTH_KEY, String(Math.round(next)))
+      } catch {
+
+      }
+    }
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', finish)
+    el.addEventListener('pointercancel', finish)
+  }
+
+  const onCompanionResizeStart = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    const startX = e.clientX
+    const startW = companionDockRef.current?.getBoundingClientRect().width ?? 388
+    const sign = getComputedStyle(e.currentTarget).direction === 'rtl' ? 1 : -1
+    const el = e.currentTarget
+    el.setPointerCapture(e.pointerId)
+    setCompanionResizing(true)
+    let next = startW
+    const move = (ev: PointerEvent) => {
+      const maxW = Math.max(
+        COMPANION_MIN_WIDTH,
+        Math.min(COMPANION_MAX_WIDTH, Math.round(window.innerWidth * 0.6)),
+      )
+      next = Math.min(maxW, Math.max(COMPANION_MIN_WIDTH, startW + sign * (ev.clientX - startX)))
+      setCompanionWidth(next)
+    }
+    const finish = () => {
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', finish)
+      el.removeEventListener('pointercancel', finish)
+      setCompanionResizing(false)
+      try {
+        localStorage.setItem(COMPANION_WIDTH_KEY, String(Math.round(next)))
+      } catch {
+
+      }
+    }
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', finish)
+    el.addEventListener('pointercancel', finish)
+  }
+
+  const sortMenuItems: MenuEntry[] = [
+    {
+      id: 'recent',
+      label: t('sortRecent'),
+      checked: fileSort === 'recent',
+      onSelect: () => setFileSort('recent'),
+    },
+    {
+      id: 'oldest',
+      label: t('sortOldest'),
+      checked: fileSort === 'oldest',
+      onSelect: () => setFileSort('oldest'),
+    },
+  ]
+
+  return (
+    <div className="home">
+
+      <header className="studio-topbar">
+        <div className="studio-brand">
+          <img className="logo-lockup" src={appIcon} alt="" />
+          <span className="logo-name">Neuprose</span>
+        </div>
+
+        <nav ref={segmentNavRef} className="sidebar-nav studio-seg-nav" aria-label={isZh ? '工作台导航' : 'Studio navigation'}>
+          <span className="studio-seg-indicator" aria-hidden="true" />
+          <button
+            type="button"
+            className={`nav-item${activeNav === 'recent' ? ' active' : ''}`}
+            aria-current={activeNav === 'recent' ? 'page' : undefined}
+            onClick={() => changeView('recent')}
+          >
+            <Clock size={15} strokeWidth={1.75} aria-hidden="true" />
+            <span className="nav-label">{t('navRecent')}</span>
+            <span className="nav-count">{navCounts.recent}</span>
+          </button>
+          <button
+            type="button"
+            className={`nav-item${activeNav === 'starred' ? ' active' : ''}`}
+            aria-current={activeNav === 'starred' ? 'page' : undefined}
+            onClick={() => changeView('starred')}
+          >
+            <Star size={15} strokeWidth={1.75} aria-hidden="true" />
+            <span className="nav-label">{t('navStarred')}</span>
+            <span className="nav-count">{navCounts.starred}</span>
+          </button>
+          <button
+            type="button"
+            className={`nav-item${activeNav === 'ask' ? ' active' : ''}`}
+            aria-current={activeNav === 'ask' ? 'page' : undefined}
+            onClick={() => {
+              setAskMode(true)
+              setSelectedFolder(null)
+              setSelected(new Set())
+              closeAllMenus()
+            }}
+          >
+            <Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />
+            <span className="nav-label">{t('navAsk')}</span>
+          </button>
+        </nav>
+
+        <div className="studio-topbar-actions">
+          <button
+            type="button"
+            className={`studio-pill-toggle${folderDrawerOpen ? ' is-active' : ''}`}
+            aria-expanded={folderDrawerOpen}
+            aria-label={t('folders')}
+            onClick={() => setFolderDrawerOpen((prev) => !prev)}
+          >
+            <FolderTree size={15} strokeWidth={1.75} aria-hidden="true" />
+            <span>{t('folders')}</span>
+            {roots.length > 0 && <span className="studio-toggle-count">{roots.length}</span>}
+          </button>
+
+          {!askMode && (
+            <button
+              type="button"
+              className={`studio-agent-toggle${companionOpen ? ' is-active' : ''}`}
+              aria-expanded={companionOpen}
+              aria-label="Agent"
+              data-testid="home-agent-toggle"
+              onClick={() => setCompanionOpen((prev) => !prev)}
+            >
+              <Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />
+              <span>Agent</span>
+            </button>
+          )}
+
+          <SettingsTriggerButton
+            open={settingsOpen}
+            onClick={() => openSettings(null)}
+          />
+        </div>
+      </header>
+
+
+      <div className="studio-workspace">
+        <div
+          ref={folderDockRef}
+          className={`studio-folder-dock${folderDrawerOpen ? '' : ' collapsed'}${sidebarResizing ? ' is-resizing' : ''}`}
+          style={
+            sidebarWidth === null
+              ? undefined
+              : ({ '--studio-folder-w': `${sidebarWidth}px` } as CSSProperties)
+          }
+          aria-hidden={!folderDrawerOpen}
+          inert={!folderDrawerOpen ? true : undefined}
+        >
+          <aside className="sidebar studio-folder-card" ref={sidebarRef}>
+            {renderFolderPanel()}
+          </aside>
+        </div>
+        {folderDrawerOpen && (
+          <div
+            className="sidebar-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={t('folders')}
+            onPointerDown={onSidebarResizeStart}
+          />
+        )}
+
+        {selectedFolder && rootOf(selectedFolder, roots)?.readable ? (
+          renderFolderContent()
+        ) : askMode ? (
+          <KbAskPanel
+            onOpenPath={(path) => void window.aiOffice.openPath(path)}
+            onGoToRecents={() => changeView('recent')}
+            onOpenModelSettings={() => openSettings({ section: 'aiModel' })}
+          />
+        ) : (
+          renderGlobalContent()
+        )}
+
+        {!askMode && companionOpen && (
+          <div
+            className="sidebar-resizer companion-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={t('navAsk')}
+            aria-valuemin={COMPANION_MIN_WIDTH}
+            aria-valuemax={COMPANION_MAX_WIDTH}
+            aria-valuenow={Math.round(companionWidth ?? 388)}
+            tabIndex={0}
+            title="拖动调整 Agent 面板宽度，双击恢复默认"
+            onPointerDown={onCompanionResizeStart}
+            onKeyDown={(e) => {
+              const cur = companionWidth ?? 388
+              const maxW = Math.max(
+                COMPANION_MIN_WIDTH,
+                Math.min(COMPANION_MAX_WIDTH, Math.round(window.innerWidth * 0.6)),
+              )
+              let next: number | null = null
+              if (e.key === 'ArrowLeft') next = Math.min(maxW, cur + 24)
+              else if (e.key === 'ArrowRight') next = Math.max(COMPANION_MIN_WIDTH, cur - 24)
+              else if (e.key === 'Home') next = COMPANION_MIN_WIDTH
+              else if (e.key === 'End') next = maxW
+              if (next === null) return
+              e.preventDefault()
+              setCompanionWidth(next)
+              try {
+                localStorage.setItem(COMPANION_WIDTH_KEY, String(Math.round(next)))
+              } catch {
+
+              }
+            }}
+            onDoubleClick={() => {
+              setCompanionWidth(null)
+              try {
+                localStorage.removeItem(COMPANION_WIDTH_KEY)
+              } catch {
+
+              }
+            }}
+          />
+        )}
+
+        {!askMode && (
+          <div
+            ref={companionDockRef}
+            className={`home-agent-companion-dock${companionOpen ? '' : ' collapsed'}${companionResizing ? ' is-resizing' : ''}`}
+            style={
+              companionWidth === null
+                ? undefined
+                : ({ '--studio-agent-w': `${companionWidth}px` } as CSSProperties)
+            }
+            aria-hidden={!companionOpen}
+            inert={!companionOpen ? true : undefined}
+          >
+            <aside className="home-agent-companion" aria-label={t('navAsk')}>
+              <KbAskPanel
+                variant="companion"
+                onOpenPath={(path) => void window.aiOffice.openPath(path)}
+                onGoToRecents={() => changeView('recent')}
+                onOpenModelSettings={() => openSettings({ section: 'aiModel' })}
+              />
+            </aside>
+          </div>
+        )}
+      </div>
+
+
+      <MenuPopover
+        open={sortAnchorEl !== null}
+        anchorEl={sortAnchorEl}
+        align="start"
+        ariaLabel={t('colModified')}
+        items={sortMenuItems}
+        onClose={() => setSortAnchorEl(null)}
+      />
+
+      <MenuPopover
+        open={filePopover !== null}
+        anchorEl={filePopover?.anchorEl ?? null}
+        align="end"
+        ariaLabel={t('moreActions')}
+        items={filePopover ? buildFileMenuItems(filePopover.entry, filePopover.context) : []}
+        onClose={() => setFilePopover(null)}
+      />
+
+      {fileContextMenu ? (
+        <ContextMenu
+          x={fileContextMenu.x}
+          y={fileContextMenu.y}
+          ariaLabel={t('moreActions')}
+          items={buildFileMenuItems(fileContextMenu.entry, fileContextMenu.context)}
+          onClose={() => setFileContextMenu(null)}
+        />
+      ) : null}
+
+      <MenuPopover
+        open={folderPopover !== null}
+        anchorEl={folderPopover?.anchorEl ?? null}
+        align="end"
+        ariaLabel={
+          folderPopover ? t('folderMoreActions', { name: folderPopover.entry.name }) : undefined
+        }
+        items={
+          folderPopover
+            ? buildFolderMenuItems(
+                folderPopover.entry,
+                folderPopover.where,
+                folderPopover.rootEntry,
+              )
+            : []
+        }
+        onClose={() => setFolderPopover(null)}
+      />
+
+      {folderContextMenu ? (
+        <ContextMenu
+          x={folderContextMenu.x}
+          y={folderContextMenu.y}
+          ariaLabel={t('folderMoreActions', { name: folderContextMenu.entry.name })}
+          items={buildFolderMenuItems(
+            folderContextMenu.entry,
+            folderContextMenu.where,
+            folderContextMenu.rootEntry,
+          )}
+          onClose={() => setFolderContextMenu(null)}
+        />
+      ) : null}
+
+
+      {renameTarget && (
+        <RenameDialog
+          target={renameTarget}
+          onCancel={() => setRenameTarget(null)}
+          onSubmit={(nextBase) => void submitRenameDialog(nextBase)}
+        />
+      )}
+
+      {confirmDelete && (
+        <ConfirmDialog
+          danger
+          title={t('deleteModalTitle')}
+          description={
+            confirmDelete.length === 1
+              ? t('deleteConfirmOne', { name: fileName(confirmDelete[0]) })
+              : t('deleteConfirmMany', { n: confirmDelete.length })
+          }
+          cancelLabel={t('cancel')}
+          confirmLabel={t('delete')}
+          onCancel={() => setConfirmDelete(null)}
+          onConfirm={confirmDeleteNow}
+        >
+          {confirmDelete.length > 1 ? (
+            <ul className="modal-file-list">
+              {confirmDelete.slice(0, 6).map((p) => (
+                <li key={p}>{fileName(p)}</li>
+              ))}
+              {confirmDelete.length > 6 && (
+                <li>{t('deleteMoreCount', { n: confirmDelete.length })}</li>
+              )}
+            </ul>
+          ) : null}
+        </ConfirmDialog>
+      )}
+
+      {confirmDeleteFolder && (
+        <ConfirmDialog
+          danger
+          title={t('deleteFolderTitle')}
+          description={t('deleteFolderConfirm', { name: fileName(confirmDeleteFolder) })}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('delete')}
+          onCancel={() => setConfirmDeleteFolder(null)}
+          onConfirm={() => void confirmDeleteFolderNow()}
+        />
+      )}
+
+      {confirmMissing && (
+        <ConfirmDialog
+          danger
+          title={t('missingFileTitle')}
+          description={t('missingFileBody', { name: confirmMissing.name })}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('removeFromList')}
+          onCancel={() => setConfirmMissing(null)}
+          onConfirm={() => {
+            removeRecent([confirmMissing.path])
+            setConfirmMissing(null)
+          }}
+        />
+      )}
+
+      {movePicker && canMove && (
+        <FolderPicker
+          roots={roots}
+          currentDirs={new Set(movePicker.map(dirOf))}
+          movingDirs={movingDirs(movePicker)}
+          count={movePicker.length}
+          onCancel={() => setMovePicker(null)}
+          onPick={(dir) => void doMove(movePicker, dir, 'ask')}
+          onError={(msg) => setErrorAlert(msg)}
+        />
+      )}
+
+      {groupPicker && (
+        <GroupPicker
+          groups={starredGroups}
+          count={groupPicker.length}
+          onCancel={() => setGroupPicker(null)}
+          onPick={(group) => assignGroup(groupPicker, group)}
+          onCreate={(name) => assignGroup(groupPicker, name)}
+          onRemove={() => assignGroup(groupPicker, null)}
+        />
+      )}
+
+      {conflict && (
+        <ConflictPrompt
+          names={conflict.paths.map(fileName)}
+          onChoose={(policy) => {
+            if (policy === 'skip') setConflict(null)
+            else void doMove(conflict.paths, conflict.targetDir, policy)
+          }}
+        />
+      )}
+
+      {errorAlert && (
+        <ModalDialog
+          role="alertdialog"
+          size="sm"
+          title={t('renameFailed')}
+          description={errorAlert}
+          onClose={() => setErrorAlert(null)}
+          footer={
+            <button
+              type="button"
+              className="as-v2-btn is-primary"
+              onClick={() => setErrorAlert(null)}
+            >
+              {t('intgConfirm')}
+            </button>
+          }
+        />
+      )}
+
+
+      {settingsOpen && (
+        <SettingsModal
+          onClose={() => setSettingsOpen(false)}
+          target={settingsTarget}
+        />
+      )}
+
+      <DropToOpenOverlay />
+    </div>
+  )
+}

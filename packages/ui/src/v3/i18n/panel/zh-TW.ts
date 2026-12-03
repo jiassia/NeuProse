@@ -1,0 +1,28 @@
+import type { zh } from './zh'
+
+export const zhTW = {
+  panelOptions: '面板位置',
+  dockLeft: '停靠左側',
+  dockRight: '停靠右側',
+  dockFloating: '自由浮動',
+  showAiChanges: '顯示 AI 改動',
+  subagentCatalogCount: '{count} 個子代理',
+  subagentCatalogRunning: '{count} 個子代理 · {running} 執行中',
+  subagentCatalogTitle: '子代理目錄',
+  subagentStop: '停止',
+  subagentStopping: '正在停止',
+  subagentStopped: '已停止',
+  subagentViewTranscript: '檢視對話',
+  subagentTranscriptTitle: '子代理對話紀錄',
+  subagentNoMessages: '尚無訊息紀錄',
+  subagentLoading: '正在載入對話紀錄…',
+  subagentLoadFailed: '載入對話紀錄失敗',
+  toolErrorBadge: '失敗',
+  toolStepsExecuted: '已執行 {count} 個步驟',
+  commandModeAsk: '每次都詢問',
+  commandModeAuto: '自動核准',
+  commandModeFull: '全部放行',
+  commandModeTipAsk: '指令執行方式：每次都詢問（執行指令前需先確認，仍在沙箱內執行；可在設定中修改）',
+  commandModeTipAuto: '指令執行方式：自動核准（指令自動在沙箱內執行；可在設定中修改）',
+  commandModeTipFull: '指令執行方式：全部放行（指令不受沙箱限制，請在可信任務中使用；可在設定中修改）',
+} satisfies Record<keyof typeof zh, string>

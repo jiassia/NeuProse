@@ -1,0 +1,247 @@
+.ai-new-text {
+  background-color: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-radius: 3px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  animation: ai-new-text-enter var(--as-motion-sheet) var(--as-ease-exit) both;
+}
+
+@keyframes ai-new-text-enter {
+  from {
+    opacity: 0.55;
+    background-color: color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  to {
+    opacity: 1;
+    background-color: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+}
+
+.ai-new-text.is-settling {
+  animation: ai-new-text-settle var(--as-motion-settle) var(--as-ease-exit) forwards;
+}
+
+@keyframes ai-new-text-settle {
+  from {
+    background-color: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+.ai-stream-caret {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 1em;
+  vertical-align: baseline;
+  pointer-events: none;
+}
+
+.ai-stream-caret::before {
+  content: '';
+  position: absolute;
+  right: 1px;
+  bottom: -0.12em;
+  width: 1.1em;
+  height: 1.24em;
+  border-radius: 3px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--accent) 14%, transparent) 100%
+  );
+  animation: ai-stream-shimmer var(--as-motion-shimmer) ease-in-out infinite;
+}
+
+.ai-stream-caret::after {
+  content: '';
+  position: absolute;
+  left: 1px;
+  bottom: -0.14em;
+  width: 2px;
+  height: 1.16em;
+  border-radius: var(--as-radius-capsule);
+  background: var(--accent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 34%, transparent);
+  animation: ai-stream-caret-breathe var(--as-motion-shimmer) ease-in-out infinite;
+}
+
+@keyframes ai-stream-shimmer {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+@keyframes ai-stream-caret-breathe {
+  0%,
+  100% {
+    opacity: 0.96;
+    transform: scaleY(1);
+  }
+  50% {
+    opacity: 0.3;
+    transform: scaleY(0.88);
+  }
+}
+
+.ai-stream-replacing-inline,
+.ai-stream-replacing-block {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--as-secondary) 70%, transparent);
+  animation: ai-stream-replaced-fade var(--as-motion-settle) var(--as-ease-exit) forwards;
+}
+
+@keyframes ai-stream-replaced-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.42;
+  }
+}
+
+.ai-compare-added {
+  color: var(--as-review-added-ink) !important;
+  background-color: var(--as-review-added-bg) !important;
+  border-radius: 2px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.ai-original-text,
+.ai-original-text * {
+  color: var(--as-review-removed-ink) !important;
+  text-decoration: line-through;
+}
+
+.ai-original-text :is(img, svg, canvas, video),
+.ai-compare-added.is-node {
+  outline: 2px solid var(--as-review-added-edge);
+  outline-offset: -2px;
+}
+
+.ai-original-text :is(img, svg, canvas, video) {
+  filter: grayscale(1);
+  outline: 2px dashed var(--as-review-removed-ink);
+}
+
+@media (forced-colors: active) {
+  .ai-compare-added {
+    color: HighlightText !important;
+    background-color: Highlight !important;
+    forced-color-adjust: none;
+  }
+  .ai-compare-added.is-node { outline-color: Highlight; }
+  .ai-original-text, .ai-original-text * { color: CanvasText !important; }
+  .ai-original-text :is(img, svg, canvas, video) { outline-color: CanvasText; }
+}
+
+.ai-review-anchor {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 1em;
+  vertical-align: baseline;
+}
+
+.ai-review-anchor.is-block-anchor {
+  display: block;
+  width: 100%;
+  height: 0;
+}
+
+.ai-review-capsule {
+  position: absolute;
+  top: calc(100% + var(--as-space-sm));
+  right: 0;
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-hairline);
+  padding: var(--as-space-hairline);
+  white-space: nowrap;
+  font-family: var(--as-font-ui);
+  font-size: var(--as-text-compact);
+  font-weight: 500;
+  line-height: 1;
+  color: var(--as-text);
+  background: var(--as-glass-surface);
+  border: 1px solid var(--as-glass-border);
+  border-radius: var(--as-radius-capsule);
+  box-shadow: var(--as-shadow-popover);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  transform-origin: right top;
+  animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
+  user-select: none;
+}
+
+.ai-review-capsule.is-settling {
+  animation: ai-review-capsule-settle var(--as-motion-settle) var(--as-ease-out) forwards;
+  pointer-events: none;
+}
+
+@keyframes ai-review-capsule-settle {
+  to { opacity: 0; }
+}
+
+.ai-review-btn {
+  min-height: 26px;
+  padding: 0 var(--as-space-md);
+  border: 0;
+  border-radius: var(--as-radius-capsule);
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color var(--as-motion-fast) var(--as-spring-ease),
+    color var(--as-motion-fast) var(--as-spring-ease);
+}
+
+.ai-review-btn.is-keep {
+  color: var(--as-action-text);
+}
+
+.ai-review-btn:hover {
+  background: color-mix(in srgb, var(--as-text) 7%, transparent);
+}
+
+.ai-review-btn:active,
+.ai-review-btn.is-pressed {
+  background: color-mix(in srgb, var(--as-text) 12%, transparent);
+}
+
+.ai-review-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--as-focus-ring);
+}
+
+[data-ai-review-highlight='off'] .ai-changed,
+[data-ai-review-highlight='off'] .ai-new-text {
+  background-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+[data-ai-review-highlight='off'] .ai-review-capsule {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-new-text,
+  .ai-new-text.is-settling,
+  .ai-stream-caret::before,
+  .ai-stream-caret::after,
+  .ai-stream-replacing-inline,
+  .ai-stream-replacing-block,
+  .ai-review-capsule {
+    animation: none;
+  }
+}

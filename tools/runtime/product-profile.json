@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 1,
+  "id": "neuprose-document-sdk",
+  "version": "1.0.0",
+  "sdkProfile": "sdk",
+  "allowPlugins": [
+    "timer",
+    "llm",
+    "session",
+    "session-title",
+    "user-questions",
+    "tool-ask-user",
+    "approval",
+    "agent",
+    "jobs",
+    "llm-retry",
+    "credentials",
+    "llm-pi-ai",
+    "session-persistence-jsonl",
+    "attachment-local",
+    "session-query-sqlite",
+    "working-directory",
+    "tool-working-directory",
+    "session-projection",
+    "storage",
+    "storage-json",
+    "storage-domain",
+    "session-projection-cache",
+    "skill",
+    "tool-skill",
+    "token-meter",
+    "compaction-basic",
+    "subagent",
+    "subagent-spawn-in-process",
+    "subagent-fork-in-process",
+    "tool-subagent-control",
+    "tool-subagent",
+    "tool-subagent-fork",
+    "tools",
+    "tool-executor-native",
+    "system-prompt",
+    "agent-loop",
+    "sdk-app-startup",
+    "subprocess",
+    "sandbox",
+    "sandbox-policy",
+    "bash-sandbox",
+    "permission",
+    "shell-env",
+    "tool-bash",
+    "tool-jobs",
+    "fs-sandbox",
+    "tool-fs",
+    "tool-fs-search",
+    "agent-instructions",
+    "timeout-policy",
+    "spill-local",
+    "spill-policy",
+    "session-checkpoint-policy",
+    "tool-result-pruner",
+    "image-offload",
+    "repeat-tool-reminder",
+    "tool-todo",
+    "goal",
+    "goal-round-driver",
+    "tool-goal",
+    "ptc-runtime",
+    "workflow-ptc",
+    "tool-workflow",
+    "time-context",
+    "web",
+    "web-fetch-http",
+    "tool-web"
+  ],
+  "disabledSubagentTools": [
+    "tool-subagent-control",
+    "tool-subagent",
+    "tool-subagent-fork"
+  ],
+  "environment": {
+    "allowList": [
+      "SystemRoot",
+      "WINDIR",
+      "COMSPEC",
+      "TEMP",
+      "TMP",
+      "PATHEXT",
+      "ProgramFiles",
+      "ProgramFiles(x86)",
+      "ProgramW6432",
+      "SystemDrive",
+      "PYTHONUTF8",
+      "PYTHONIOENCODING"
+    ],
+    "telemetryDisabledValue": "1"
+  },
+  "providerRetry": {
+    "mode": "normal",
+    "maxRetries": 5,
+    "retryableCodes": ["EMPTY_RESPONSE", "RATE_LIMIT", "SERVER", "TIMEOUT", "TRANSPORT", "STREAM_CLOSED"],
+    "backoff": {
+      "initialDelayMs": 1500,
+      "maxDelayMs": 12000,
+      "jitterRatio": 0.15
+    }
+  },
+  "compaction": {
+    "thresholdRatio": 0.8,
+    "maximumHeadroomTokens": 4096,
+    "headroomContextRatio": 0.05,
+    "retainRatio": 0.16
+  },
+  "subagent": {
+    "maxActiveSubagents": 3,
+    "maxDepth": 1
+  },
+  "sandbox": {
+    "mode": "workspace-write"
+  },
+  "approval": {
+    "policy": "never"
+  },
+  "agentTeam": {
+    "maxMembers": 256,
+    "maxTasks": 256,
+    "maxMessageBytes": 65536,
+    "disposalTimeoutMs": 5000
+  },
+  "toolAgentTeam": {
+    "freshProvider": "spawn",
+    "forkProvider": "fork"
+  },
+  "systemPrompt": {
+    "includeHarnessIdentity": false,
+    "includeRuntimeContext": true,
+    "defaultPersona": "You are the NeuProse document assistant. Answer questions in chat and use the active editor's live document tools for requested edits. Use available file and scripting tools only within the applicable host policy. Subagents may analyze and propose; only the root may publish or save. Distinguish an edit receipt from a save receipt."
+  },
+  "arbitraryCode": true,
+  "telemetry": false
+}

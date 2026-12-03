@@ -1,0 +1,66 @@
+.sheet-quote-preview {
+  width: max-content;
+  min-width: 100%;
+  border-radius: var(--as-radius-compact);
+  overflow: hidden;
+  border: 1px solid var(--as-separator);
+}
+
+.sheet-quote-grid {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--as-surface);
+  color: var(--as-text);
+  font: 10px var(--as-font-ui);
+}
+
+.sheet-quote-grid th,
+.sheet-quote-grid td {
+  box-sizing: border-box;
+  overflow: hidden;
+  border-right: 1px solid var(--as-separator);
+  border-bottom: 1px solid var(--as-separator);
+}
+
+.sheet-quote-grid th {
+  height: 18px;
+  padding: 0 3px;
+  background: var(--as-surface-subtle);
+  color: var(--as-secondary);
+  font: 600 9px var(--as-font-ui);
+  text-align: center;
+}
+
+.sheet-quote-grid td {
+  padding: 2px 4px;
+  line-height: 1.2;
+}
+
+.sheet-quote-grid td > div {
+  max-height: 6em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sheet-quote-grid td.sheet-quote-omitted {
+  background-image: repeating-linear-gradient(
+    135deg,
+    transparent 0 4px,
+    var(--as-separator) 4px 5px
+  );
+}
+
+.sheet-quote-note {
+  position: sticky;
+  bottom: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(100%, 300px);
+  padding: 3px 6px;
+  background: var(--as-surface-subtle);
+  color: var(--as-secondary);
+  font: 10px/1.3 var(--as-font-ui);
+  white-space: normal;
+}

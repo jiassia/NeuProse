@@ -1,0 +1,28 @@
+import type { zh } from './zh'
+
+export const vi = {
+  panelOptions: 'Tùy chọn bảng',
+  dockLeft: 'Gắn bên trái',
+  dockRight: 'Gắn bên phải',
+  dockFloating: 'Nổi tự do',
+  showAiChanges: 'Hiển thị thay đổi của AI',
+  subagentCatalogCount: '{count} tác nhân con',
+  subagentCatalogRunning: '{count} tác nhân con · {running} đang chạy',
+  subagentCatalogTitle: 'Tác nhân con',
+  subagentStop: 'Dừng',
+  subagentStopping: 'Đang dừng',
+  subagentStopped: 'Đã dừng',
+  subagentViewTranscript: 'Nhật ký',
+  subagentTranscriptTitle: 'Nhật ký tác nhân con',
+  subagentNoMessages: 'Chưa có tin nhắn',
+  subagentLoading: 'Đang tải…',
+  subagentLoadFailed: 'Tải thất bại',
+  toolErrorBadge: 'Lỗi',
+  toolStepsExecuted: 'Đã thực hiện {count} bước',
+  commandModeAsk: 'Ask every time',
+  commandModeAuto: 'Auto-approve',
+  commandModeFull: 'Allow everything',
+  commandModeTipAsk: 'Command mode: Ask every time (commands ask for confirmation and still run sandboxed; change in Settings)',
+  commandModeTipAuto: 'Command mode: Auto-approve (commands run automatically in the sandbox; change in Settings)',
+  commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
+} satisfies Record<keyof typeof zh, string>

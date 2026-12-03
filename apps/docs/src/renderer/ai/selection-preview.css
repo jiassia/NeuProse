@@ -1,0 +1,24 @@
+.word-selection-preview {
+  padding: 0;
+  color: var(--as-text);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  font-family: var(--as-font-ui);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.word-selection-preview span {
+  font-size: 12px !important;
+}
+.word-selection-preview .word-quote-paragraph { min-height: 1em; }
+.word-selection-preview .word-quote-heading { font-size: 12.5px; font-weight: 600; }
+.word-selection-preview .word-quote-withheld { color: var(--as-accent); }
+.word-selection-preview .word-quote-table { width: 100%; border-collapse: collapse; font: inherit; }
+.word-selection-preview .word-quote-table td { min-width: 28px; padding: 2px 5px; border: 1px solid var(--as-separator); vertical-align: top; }
+.word-selection-preview .word-quote-picture { margin: 5px 0 0; }
+.word-selection-preview .word-quote-picture img { display: block; max-width: 100%; max-height: 88px; object-fit: contain; border-radius: var(--as-radius-compact); }
+.word-selection-preview .word-quote-picture figcaption, .word-selection-preview .word-quote-picture-missing { color: var(--as-secondary); font: 11px/1.4 var(--as-font-ui); }

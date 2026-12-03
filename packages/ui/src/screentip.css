@@ -1,0 +1,28 @@
+.ui-screentip {
+  position: fixed;
+  z-index: 100000;
+  max-width: 280px;
+  padding: 6px 10px;
+  border-radius: var(--as-radius-smallCard);
+  border: 1px solid var(--as-glass-border);
+  background: var(--as-glass-card);
+  backdrop-filter: var(--as-glass-blur-popover);
+  -webkit-backdrop-filter: var(--as-glass-blur-popover);
+  color: var(--as-text);
+  font: var(--as-text-compact) / 1.45 var(--as-font-ui);
+  box-shadow: var(--as-shadow-popover);
+  pointer-events: none;
+  visibility: hidden;
+
+  white-space: pre-line;
+}
+
+.ui-screentip-kbd {
+  margin-left: 6px;
+  color: var(--text-tertiary);
+}
+
+.ui-screentip-detail {
+  margin-top: 2px;
+  color: var(--text-secondary);
+}

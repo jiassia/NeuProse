@@ -1,0 +1,28 @@
+import type { zh } from './zh'
+
+export const ar = {
+  panelOptions: 'خيارات اللوحة',
+  dockLeft: 'إرساء إلى اليسار',
+  dockRight: 'إرساء إلى اليمين',
+  dockFloating: 'عائمة',
+  showAiChanges: 'إظهار تعديلات الذكاء الاصطناعي',
+  subagentCatalogCount: '{count} وكلاء فرعيون',
+  subagentCatalogRunning: '{count} وكلاء فرعيون · {running} قيد التشغيل',
+  subagentCatalogTitle: 'الوكلاء الفرعيون',
+  subagentStop: 'إيقاف',
+  subagentStopping: 'جارٍ الإيقاف',
+  subagentStopped: 'متوقف',
+  subagentViewTranscript: 'السجل',
+  subagentTranscriptTitle: 'سجل الوكيل الفرعي',
+  subagentNoMessages: 'لا توجد رسائل',
+  subagentLoading: 'جارٍ التحميل…',
+  subagentLoadFailed: 'تعذر التحميل',
+  toolErrorBadge: 'فشل',
+  toolStepsExecuted: 'تم تنفيذ {count} خطوات',
+  commandModeAsk: 'Ask every time',
+  commandModeAuto: 'Auto-approve',
+  commandModeFull: 'Allow everything',
+  commandModeTipAsk: 'Command mode: Ask every time (commands ask for confirmation and still run sandboxed; change in Settings)',
+  commandModeTipAuto: 'Command mode: Auto-approve (commands run automatically in the sandbox; change in Settings)',
+  commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
+} satisfies Record<keyof typeof zh, string>

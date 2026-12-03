@@ -1,0 +1,121 @@
+import { join } from 'node:path'
+import { WebContentsView, ipcMain, type BrowserWindow, type WebContents } from 'electron'
+import { HOME_CHANNELS, type SettingsSection } from '../shared/home-api'
+import { isSettledRect } from '../shared/tab-drag-geometry'
+
+interface SettingsOverlay {
+  view: WebContentsView
+  ready: boolean
+  section: SettingsSection
+  dismiss: () => void
+  onDismiss: Set<(loaded: boolean) => void>
+}
+
+const overlays = new Map<BrowserWindow, SettingsOverlay>()
+
+export function isSettingsOverlay(contents: WebContents): boolean {
+  return [...overlays.values()].some(({ view }) => view.webContents === contents)
+}
+
+export function focusSettingsOverlay(host: BrowserWindow): boolean {
+  const overlay = overlays.get(host)
+  if (!overlay?.ready || overlay.view.webContents.isDestroyed()) return false
+  overlay.view.webContents.focus()
+  return true
+}
+
+export function raiseSettingsOverlay(host: BrowserWindow): void {
+  const overlay = overlays.get(host)
+  if (!overlay || host.isDestroyed()) return
+  host.contentView.addChildView(overlay.view)
+  if (host.isFocused()) focusSettingsOverlay(host)
+}
+
+export function registerSettingsOverlayIpc(): void {
+  ipcMain.on(HOME_CHANNELS.closeSettingsOverlay, (event) => {
+    if (event.senderFrame !== event.sender.mainFrame) return
+    for (const overlay of overlays.values()) {
+      if (overlay.view.webContents !== event.sender) continue
+      overlay.dismiss()
+      break
+    }
+  })
+}
+
+export function showSettingsOverlay(
+  host: BrowserWindow,
+  section: SettingsSection,
+  restoreFocus: () => void,
+  onDismiss?: (loaded: boolean) => void,
+): void {
+  const existing = overlays.get(host)
+  if (existing) {
+    existing.section = section
+    if (onDismiss) existing.onDismiss.add(onDismiss)
+    if (existing.ready) {
+      existing.view.webContents.send(HOME_CHANNELS.openSettings, { section })
+      raiseSettingsOverlay(host)
+    }
+    return
+  }
+
+  const view = new WebContentsView({
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+  view.setBackgroundColor('#00000000')
+  view.setVisible(false)
+  host.contentView.addChildView(view)
+
+  const layout = () => {
+    if (host.isDestroyed()) return
+    const { width, height } = host.getContentBounds()
+    const bounds = { x: 0, y: 0, width, height }
+    if (isSettledRect(bounds)) view.setBounds(bounds)
+  }
+  const resize = () => {
+    layout()
+    setImmediate(() => {
+      if (overlays.get(host) === overlay) layout()
+    })
+  }
+  const focus = () => focusSettingsOverlay(host)
+  const dismiss = () => {
+    if (overlays.get(host) !== overlay) return
+    overlays.delete(host)
+    host.off('resize', resize).off('restore', resize).off('focus', focus).off('closed', dismiss)
+    if (!host.isDestroyed()) host.contentView.removeChildView(view)
+    if (!view.webContents.isDestroyed()) view.webContents.close()
+    if (!host.isDestroyed() && host.isFocused()) restoreFocus()
+    for (const callback of overlay.onDismiss) callback(overlay.ready)
+  }
+  const overlay: SettingsOverlay = {
+    view,
+    ready: false,
+    section,
+    dismiss,
+    onDismiss: new Set(onDismiss ? [onDismiss] : []),
+  }
+  overlays.set(host, overlay)
+  host.on('resize', resize).on('restore', resize).on('focus', focus).once('closed', dismiss)
+  view.webContents.once('render-process-gone', dismiss)
+  layout()
+
+  const devUrl = process.env.ELECTRON_RENDERER_URL
+  const loaded = devUrl
+    ? view.webContents.loadURL(`${devUrl}/?settingsOverlay=1`)
+    : view.webContents.loadFile(join(__dirname, '../renderer/index.html'), {
+        query: { settingsOverlay: '1' },
+      })
+  void loaded.then(() => {
+    if (overlays.get(host) !== overlay) return
+    overlay.ready = true
+    view.webContents.send(HOME_CHANNELS.openSettings, { section: overlay.section })
+    view.setVisible(true)
+    raiseSettingsOverlay(host)
+  }, dismiss)
+}

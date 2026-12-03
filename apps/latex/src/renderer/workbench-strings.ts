@@ -1,0 +1,80 @@
+import type { Lang } from '@neuprose/i18n'
+import { stringsFor, type StringKey } from './strings'
+
+const labels = {
+  autoCompileHint: ['停笔后自动编译：通常 0.9 秒，连续输入 1.4 秒，语法未完成时 3.5 秒；手动编译立即开始。', 'Compile after a pause: typically 0.9 seconds, 1.4 while typing continuously, or 3.5 for unfinished syntax. Manual compilation starts immediately.', '停筆後自動編譯：通常 0.9 秒，連續輸入 1.4 秒，語法未完成時 3.5 秒；手動編譯立即開始。'],
+  collapseSidebar: ['收起侧边栏', 'Collapse sidebar', '收合側邊欄'],
+  expandSidebar: ['展开侧边栏', 'Expand sidebar', '展開側邊欄'],
+  dragToReorder: ['拖动以移动位置', 'Drag to reorder pane', '拖曳以移動位置'],
+  swapPanes: ['互换源码与预览位置', 'Swap source and preview', '互換原始碼與預覽位置'],
+  resetSplit: ['拖动调整宽度，双击恢复均分', 'Drag to resize, double-click to reset', '拖曳調整寬度，雙擊恢復均分'],
+  formatRejected: ['未修改源码', 'Source unchanged', '未修改原始碼'],
+  tools: ['功能区', 'Ribbon', '功能區'],
+  home: ['开始', 'Home', '常用'],
+  insert: ['插入', 'Insert', '插入'],
+  edit: ['编辑', 'Editor', '編輯'],
+  template: ['从模板新建', 'New from template', '從範本新增'],
+  importZip: ['导入 ZIP', 'Import ZIP', '匯入 ZIP'],
+  exportZip: ['导出 ZIP', 'Export ZIP', '匯出 ZIP'],
+  zipExported: ['项目已导出', 'Project exported', '專案已匯出'],
+  operationError: ['操作未完成', 'Operation failed', '操作未完成'],
+  find: ['查找', 'Find', '尋找'],
+  replace: ['替换', 'Replace', '取代'],
+  replaceAll: ['全部替换', 'Replace all', '全部取代'],
+  matchCase: ['区分大小写', 'Match case', '區分大小寫'],
+  wholeWord: ['匹配整词', 'Whole word', '全字拼寫須相符'],
+  noResults: ['无匹配结果', 'No matches', '沒有符合項目'],
+  prevMatch: ['上一处', 'Previous match', '上一筆'],
+  nextMatch: ['下一处', 'Next match', '下一筆'],
+  closeFind: ['关闭查找 (Esc)', 'Close find (Esc)', '關閉尋找 (Esc)'],
+  comment: ['切换行注释', 'Toggle line comment', '切換行註解'],
+  symbols: ['数学符号', 'Symbols', '數學符號'],
+  table: ['表格', 'Table', '表格'],
+  figure: ['插图', 'Figure', '插圖'],
+  bibEntry: ['新建文献条目', 'New bibliography entry', '新增書目項目'],
+  bibliography: ['文献', 'Bibliography', '書目'],
+  bibSearch: ['搜索引用键', 'Search citation keys', '搜尋引用鍵'],
+  noBib: ['没有匹配的文献条目', 'No matching bibliography entries', '沒有符合的書目項目'],
+  cite: ['插入引用', 'Insert citation', '插入引用'],
+  labels: ['标签', 'Labels', '標籤'],
+  setRoot: ['设为主文件', 'Set as main file', '設為主檔案'],
+  newFile: ['新建文件', 'New file', '新增檔案'],
+  newDirectory: ['新建文件夹', 'New folder', '新增資料夾'],
+  renameFile: ['重命名文件', 'Rename file', '重新命名檔案'],
+  deleteFile: ['删除文件', 'Delete file', '刪除檔案'],
+  importAsset: ['导入资源', 'Import asset', '匯入資源'],
+  dirtyMutation: ['请先保存更改，再继续此操作。', 'Save your changes before continuing.', '請先儲存變更再繼續。'],
+  problems: ['问题', 'Problems', '問題'],
+  buildLog: ['编译日志', 'Build log', '編譯記錄'],
+  severity: ['严重级别', 'Severity', '嚴重性'],
+  allProblems: ['全部级别', 'All severities', '所有等級'],
+  errors: ['错误', 'Errors', '錯誤'],
+  warnings: ['警告', 'Warnings', '警告'],
+  info: ['信息', 'Info', '資訊'],
+  noProblems: ['没有符合条件的编译问题', 'No matching build problems', '沒有符合的編譯問題'],
+  noLog: ['没有可用的编译日志', 'No build log available', '沒有可用的編譯記錄'],
+  copyLog: ['复制日志', 'Copy log', '複製記錄'],
+  logCopied: ['已复制', 'Copied', '已複製'],
+  copyFailed: ['无法访问剪贴板', 'Could not access clipboard', '無法存取剪貼簿'],
+  logTruncated: ['日志超过上限，部分已省略', 'Log exceeded the size limit and was shortened', '記錄超過上限，已省略部分內容'],
+  staleDiagnostics: ['源码已变化，重新编译后可定位。', 'Source changed. Recompile to locate problems.', '原始碼已變更，請重新編譯後再定位。'],
+  askAgent: ['让 Agent 直接修复', 'Fix with Agent', '讓 Agent 直接修復'],
+  wrap: ['自动换行', 'Line wrapping', '自動換行'],
+  mathHover: ['悬停预览公式', 'Math on hover', '滑鼠停留預覽公式'],
+  fontSize: ['编辑器字号', 'Editor font size', '編輯器字級'],
+  resizeSidebar: ['调整项目侧栏宽度', 'Resize project panel', '調整專案側欄寬度'],
+  resizeDrawer: ['调整问题面板高度', 'Resize problems panel', '調整問題面板高度'],
+  resizeAgent: ['调整 Agent 面板宽度', 'Resize Agent panel', '調整 Agent 面板寬度'],
+  bibliographyTarget: ['选择要编辑的 .bib 文件，或在项目中创建一个。', 'Open a .bib file or create one in the project.', '請開啟 .bib 檔案，或在專案中新增一個。'],
+  bibAlreadyExists: ['项目已有相同的引用键。', 'This citation key is already in use.', '專案已有相同的引用鍵。'],
+} as const
+
+export type WorkbenchKey = keyof typeof labels
+export type LxStrings = Record<StringKey | WorkbenchKey, string>
+
+export function workbenchStrings(lang: Lang): LxStrings {
+  const i = lang === 'zh' ? 0 : lang === 'zh-TW' ? 2 : 1
+  const extras = {} as Record<WorkbenchKey, string>
+  for (const key of Object.keys(labels) as WorkbenchKey[]) extras[key] = labels[key][i]
+  return { ...stringsFor(lang), ...extras }
+}

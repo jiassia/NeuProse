@@ -1,0 +1,28 @@
+import type { zh } from './zh'
+
+export const de = {
+  panelOptions: 'Panel-Optionen',
+  dockLeft: 'Links andocken',
+  dockRight: 'Rechts andocken',
+  dockFloating: 'Schwebend',
+  showAiChanges: 'KI-Änderungen anzeigen',
+  subagentCatalogCount: '{count} Sub-Agenten',
+  subagentCatalogRunning: '{count} Sub-Agenten · {running} aktiv',
+  subagentCatalogTitle: 'Sub-Agenten',
+  subagentStop: 'Stoppen',
+  subagentStopping: 'Wird gestoppt',
+  subagentStopped: 'Gestoppt',
+  subagentViewTranscript: 'Verlauf',
+  subagentTranscriptTitle: 'Sub-Agenten-Verlauf',
+  subagentNoMessages: 'Keine Nachrichten',
+  subagentLoading: 'Verlauf wird geladen…',
+  subagentLoadFailed: 'Laden fehlgeschlagen',
+  toolErrorBadge: 'Fehler',
+  toolStepsExecuted: '{count} Schritte ausgeführt',
+  commandModeAsk: 'Ask every time',
+  commandModeAuto: 'Auto-approve',
+  commandModeFull: 'Allow everything',
+  commandModeTipAsk: 'Command mode: Ask every time (commands ask for confirmation and still run sandboxed; change in Settings)',
+  commandModeTipAuto: 'Command mode: Auto-approve (commands run automatically in the sandbox; change in Settings)',
+  commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
+} satisfies Record<keyof typeof zh, string>

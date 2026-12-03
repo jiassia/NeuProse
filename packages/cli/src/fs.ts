@@ -1,0 +1,163 @@
+import { randomBytes } from 'node:crypto'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import {
+  basename,
+  delimiter,
+  dirname,
+  extname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from 'node:path'
+import { assertNotOpenInGui } from './gui'
+import { assertPackageWithinLimits } from './limits'
+import { CliError, EXIT, type ErrorHints } from './result'
+
+const MISSING: ErrorHints = { reason: 'missing_argument' }
+
+export interface PathContext {
+  cwd: string
+  env: NodeJS.ProcessEnv
+}
+
+export function allowedRoots(env: NodeJS.ProcessEnv): string[] | null {
+  const raw = env.NEUPROSE_ALLOWED_ROOTS
+  if (raw === undefined || raw.trim() === '') return null
+  return raw
+    .split(delimiter)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => realizedPath(resolve(p)))
+}
+
+export function realizedPath(abs: string): string {
+  const tail: string[] = []
+  let dir = abs
+  while (!existsSync(dir)) {
+    tail.unshift(basename(dir))
+    const parent = dirname(dir)
+    if (parent === dir) break
+    dir = parent
+  }
+  const real = existsSync(dir) ? realpathSync(dir) : dir
+  return tail.length ? join(real, ...tail) : real
+}
+
+function isInside(root: string, path: string): boolean {
+  const rel = relative(root, path)
+
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
+}
+
+export function assertAllowed(
+  abs: string,
+  env: NodeJS.ProcessEnv,
+  purpose: 'read' | 'write',
+): string {
+  const roots = allowedRoots(env)
+  if (!roots) return abs
+  const real = realizedPath(abs)
+  if (!roots.some((root) => isInside(root, real))) {
+    throw new CliError(
+      EXIT.file,
+      `refusing to ${purpose} outside NEUPROSE_ALLOWED_ROOTS: ${abs}`,
+      { allowed_roots: roots },
+      {
+        reason: 'outside_allowed_roots',
+        suggestion: 'use a path under one of detail.allowed_roots',
+      },
+    )
+  }
+  return abs
+}
+
+export function resolveInput(path: string | undefined, ctx: PathContext): string {
+  if (!path) throw new CliError(EXIT.usage, 'missing <file> argument', undefined, MISSING)
+  const abs = isAbsolute(path) ? path : resolve(ctx.cwd, path)
+  assertAllowed(abs, ctx.env, 'read')
+  if (!existsSync(abs)) throw new CliError(EXIT.file, `file not found: ${abs}`)
+  if (!statSync(abs).isFile()) throw new CliError(EXIT.file, `not a file: ${abs}`)
+  assertPackageWithinLimits(abs, extension(abs))
+  return abs
+}
+
+const RETRYABLE_RENAME = new Set(['EPERM', 'EACCES', 'EBUSY'])
+const RENAME_RETRIES = 4
+
+export function writeOutput(abs: string, bytes: Uint8Array | string): void {
+  const tmp = join(dirname(abs), `${basename(abs)}.${randomBytes(6).toString('hex')}.tmp`)
+  const mode = existsSync(abs) ? statSync(abs).mode & 0o7777 : undefined
+  try {
+    writeFileSync(tmp, bytes, mode === undefined ? {} : { mode })
+    if (mode !== undefined) chmodSync(tmp, mode)
+    for (let attempt = 0; ; attempt++) {
+      try {
+        renameSync(tmp, abs)
+        return
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code ?? ''
+        if (!RETRYABLE_RENAME.has(code)) throw err
+        if (attempt >= RENAME_RETRIES) {
+          writeFileSync(abs, bytes)
+          rmSync(tmp, { force: true })
+          return
+        }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50 * 2 ** attempt)
+      }
+    }
+  } catch (err) {
+    rmSync(tmp, { force: true })
+    throw err
+  }
+}
+
+export interface OutputOptions {
+
+  fallback?: string
+
+  force?: boolean
+
+  fresh?: boolean
+}
+
+export function resolveOutput(
+  spec: string | undefined,
+  ctx: PathContext,
+  opts: OutputOptions = {},
+): string {
+
+  if (spec === '') throw new CliError(EXIT.usage, 'missing --out <path>', undefined, MISSING)
+  const abs = spec ? (isAbsolute(spec) ? spec : resolve(ctx.cwd, spec)) : opts.fallback
+  if (!abs) throw new CliError(EXIT.usage, 'missing --out <path>', undefined, MISSING)
+  assertAllowed(abs, ctx.env, 'write')
+  if (opts.fresh && !opts.force && existsSync(abs)) {
+    throw new CliError(EXIT.file, `output exists: ${abs} (use --force to overwrite)`, undefined, {
+      reason: 'output_exists',
+      suggestion: 'pass --force to overwrite, or choose another --out',
+    })
+  }
+  if (!opts.force) assertNotOpenInGui(abs, ctx.env)
+  mkdirSync(dirname(abs), { recursive: true })
+  return abs
+}
+
+export function readInput(abs: string): Uint8Array {
+  const buf = readFileSync(abs)
+  return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+}
+
+export function extension(path: string): string {
+  return extname(path).slice(1).toLowerCase()
+}

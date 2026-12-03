@@ -1,0 +1,86 @@
+.latex-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(520px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  overflow: auto;
+  padding: 0;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-card);
+  background: var(--as-surface);
+  color: var(--as-text);
+  box-shadow: var(--as-shadow-card);
+}
+
+.latex-dialog::backdrop { background: var(--as-scrim); }
+.latex-dialog--wide { width: min(720px, calc(100vw - 32px)); }
+.latex-dialog__header, .latex-dialog__footer {
+  display: flex;
+  align-items: center;
+  padding: 12px 16px;
+  gap: 8px;
+}
+.latex-dialog__header { justify-content: space-between; border-bottom: 1px solid var(--as-separator); }
+.latex-dialog__header h2 { margin: 0; font-size: var(--as-text-section); }
+.latex-dialog__body { display: grid; gap: 12px; padding: 16px; }
+.latex-dialog__body p { margin: 0; color: var(--as-secondary); }
+.latex-dialog__footer { justify-content: flex-end; border-top: 1px solid var(--as-separator); }
+.latex-dialog__row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.latex-dialog__path-row { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+.latex-dialog__field { display: grid; gap: 4px; min-width: 0; }
+.latex-dialog input, .latex-dialog select, .latex-symbol-popover input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  background: var(--as-surface);
+  color: var(--as-text);
+  font: inherit;
+}
+.latex-dialog button, .latex-symbol-popover button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  background: var(--as-surface);
+  color: var(--as-text);
+  font: inherit;
+}
+.latex-dialog button:enabled:hover, .latex-symbol-popover button:enabled:hover { background: var(--hover); }
+.latex-dialog button:enabled, .latex-symbol-popover button:enabled { cursor: pointer; }
+.latex-dialog button:disabled { opacity: .55; }
+.latex-dialog :focus-visible, .latex-symbol-popover :focus-visible { outline: 2px solid var(--as-focus); outline-offset: 2px; }
+.latex-dialog button.latex-dialog__close, .latex-symbol-popover button.latex-dialog__close { padding: 0; width: 32px; border-color: transparent; font-size: 18px; }
+.latex-dialog button.latex-dialog__primary:enabled { background: var(--as-action); border-color: var(--as-action); color: var(--as-on-action); }
+.latex-dialog button.latex-dialog__delete:enabled, .latex-dialog p.latex-dialog__error { color: var(--as-error); }
+.latex-template-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 8px; }
+.latex-dialog button.latex-template-card { display: flex; align-items: flex-start; flex-direction: column; gap: 5px; padding: 12px; text-align: start; }
+.latex-template-card span { color: var(--as-secondary); }
+.latex-symbol-popover {
+  position: absolute;
+  z-index: 20;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-start: 0;
+  width: min(360px, calc(100vw - 32px));
+  max-height: min(440px, 64vh);
+  overflow: auto;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-card);
+  background: var(--as-surface);
+  color: var(--as-text);
+  box-shadow: var(--as-shadow-card);
+}
+.latex-symbol-popover h3 { margin: 0 0 5px; color: var(--as-secondary); font-size: var(--as-text-caption); }
+.latex-symbol-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(35px, 1fr)); gap: 4px; }
+.latex-symbol-popover .latex-symbol-grid button { padding: 2px; font-size: 16px; }
+.latex-table-grid { max-height: 250px; overflow: auto; }
+.latex-table-grid table { width: 100%; border-spacing: 4px; }
+.latex-table-grid input { min-width: 80px; }
+@media (max-width: 390px) {
+  .latex-dialog__row { grid-template-columns: minmax(0, 1fr); }
+}

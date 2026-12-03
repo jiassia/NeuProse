@@ -1,0 +1,117 @@
+import type { NewInkImage } from './types'
+import { escapeXmlAttr } from './xml-utils'
+
+export const INK_NAME_PREFIX = 'aidocs-ink'
+
+export const INK_MEDIA_PREFIX = 'aidocsink'
+
+export const INK_REL_RE = new RegExp(
+  `<Relationship [^>]*Target="media/${INK_MEDIA_PREFIX}\\d+\\.png"[^>]*/>`,
+  'g',
+)
+
+export const INK_MEDIA_PATH_RE = new RegExp(`^word/media/${INK_MEDIA_PREFIX}\\d+\\.png$`)
+
+const EMU_PER_PX = 9525
+
+const A_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main'
+const PIC_NS = 'http://schemas.openxmlformats.org/drawingml/2006/picture'
+const WP_NS = 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing'
+const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+
+export function anchoredInkRunXml(
+  ink: Pick<NewInkImage, 'widthPx' | 'heightPx' | 'offsetXPx' | 'offsetYPx' | 'payload'>,
+  rId: string,
+  docPrId: number,
+): string {
+
+  const safePx = (v: number, fallback: number): number =>
+    Number.isFinite(v) ? Math.round(v * EMU_PER_PX) : fallback
+  const cx = Math.max(1, safePx(ink.widthPx, 1))
+  const cy = Math.max(1, safePx(ink.heightPx, 1))
+  const x = safePx(ink.offsetXPx, 0)
+  const y = safePx(ink.offsetYPx, 0)
+  const name = `${INK_NAME_PREFIX} ${docPrId}`
+  const descr = ink.payload ? ` descr="${escapeXmlAttr(ink.payload)}"` : ''
+  return (
+    '<w:r><w:drawing>' +
+    `<wp:anchor xmlns:wp="${WP_NS}" distT="0" distB="0" distL="0" distR="0" simplePos="0"` +
+    ` relativeHeight="${251658240 + docPrId}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">` +
+    '<wp:simplePos x="0" y="0"/>' +
+    `<wp:positionH relativeFrom="column"><wp:posOffset>${x}</wp:posOffset></wp:positionH>` +
+    `<wp:positionV relativeFrom="paragraph"><wp:posOffset>${y}</wp:posOffset></wp:positionV>` +
+    `<wp:extent cx="${cx}" cy="${cy}"/>` +
+    '<wp:effectExtent l="0" t="0" r="0" b="0"/>' +
+    '<wp:wrapNone/>' +
+    `<wp:docPr id="${docPrId}" name="${name}"${descr}/>` +
+    '<wp:cNvGraphicFramePr/>' +
+    `<a:graphic xmlns:a="${A_NS}">` +
+    `<a:graphicData uri="${PIC_NS}">` +
+    `<pic:pic xmlns:pic="${PIC_NS}">` +
+    `<pic:nvPicPr><pic:cNvPr id="${docPrId}" name="${name}"/><pic:cNvPicPr/></pic:nvPicPr>` +
+    `<pic:blipFill><a:blip xmlns:r="${R_NS}" r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
+    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>' +
+    '</pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>'
+  )
+}
+
+const ANCHOR_RUN_RE = /<w:r><w:drawing><wp:anchor[\s\S]*?<\/wp:anchor><\/w:drawing><\/w:r>/g
+
+const isInkRun = (run: string) => run.includes(`name="${INK_NAME_PREFIX}`)
+
+export function stripInkRuns(xml: string): string {
+  if (!xml.includes(INK_NAME_PREFIX)) return xml
+  return xml.replace(ANCHOR_RUN_RE, (run) => (isInkRun(run) ? '' : run))
+}
+
+export interface InkRunMatch {
+
+  xml: string
+  offsetXPx: number
+  offsetYPx: number
+  widthPx: number
+  heightPx: number
+  payload: string | null
+
+  embedRId: string | null
+}
+
+export function findInkRuns(paragraphXml: string): InkRunMatch[] {
+  if (!paragraphXml.includes(INK_NAME_PREFIX)) return []
+  const out: InkRunMatch[] = []
+  for (const run of paragraphXml.match(ANCHOR_RUN_RE) ?? []) {
+    if (!isInkRun(run)) continue
+    const emu = (value: string | undefined) => parseInt(value ?? '0', 10) || 0
+    const descr = /<wp:docPr [^>]*descr="([^"]*)"/.exec(run)?.[1]
+
+    const extent = /<wp:extent[^>]*\/?>/.exec(run)?.[0] ?? ''
+    out.push({
+      xml: run,
+      offsetXPx: emu(/<wp:positionH[^>]*><wp:posOffset>(-?\d+)/.exec(run)?.[1]) / EMU_PER_PX,
+      offsetYPx: emu(/<wp:positionV[^>]*><wp:posOffset>(-?\d+)/.exec(run)?.[1]) / EMU_PER_PX,
+      widthPx: emu(/\bcx="(\d+)"/.exec(extent)?.[1]) / EMU_PER_PX,
+      heightPx: emu(/\bcy="(\d+)"/.exec(extent)?.[1]) / EMU_PER_PX,
+      payload: descr ? decodeXmlEntities(descr) : null,
+      embedRId: /r:embed="([^"]+)"/.exec(run)?.[1] ?? null,
+    })
+  }
+  return out
+}
+
+export function injectInkRunsIntoParagraph(xml: string, runsXml: string): string | null {
+  if (!/^<w:p[\s/>]/.test(xml)) return null
+  if (xml.endsWith('/>')) return `${xml.slice(0, -2)}>${runsXml}</w:p>`
+  const close = xml.lastIndexOf('</w:p>')
+  if (close === -1) return null
+  return xml.slice(0, close) + runsXml + xml.slice(close)
+}
+
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+}

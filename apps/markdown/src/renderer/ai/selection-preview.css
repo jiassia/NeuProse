@@ -1,0 +1,28 @@
+.markdown-selection-preview, .markdown-source-selection-preview {
+  margin: 0;
+  padding: 0;
+  color: var(--as-text);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.markdown-selection-preview .markdown-quote-block { min-height: 1em; }
+.markdown-selection-preview .markdown-quote-heading { font-weight: 600; }
+.markdown-selection-preview .markdown-quote-heading[data-level='1'] { font-size: 1.15em; }
+.markdown-selection-preview .markdown-quote-heading[data-level='2'] { font-size: 1.1em; }
+.markdown-selection-preview .markdown-quote-heading[data-level='3'] { font-size: 1.05em; }
+.markdown-selection-preview .markdown-quote-code, .markdown-source-selection-preview { font-family: ui-monospace, Consolas, monospace; background: var(--as-surface-inset); border-radius: var(--as-radius-compact); }
+.markdown-selection-preview .markdown-quote-code { padding: 2px 5px; }
+.markdown-selection-preview .markdown-quote-blockquote { padding-left: 8px; border-left: 2px solid var(--as-separator); }
+.markdown-selection-preview .markdown-quote-list-item { position: relative; padding-left: 18px; }
+.markdown-selection-preview .markdown-quote-list-item::before { content: attr(data-marker); position: absolute; left: 2px; }
+.markdown-selection-preview .markdown-quote-withheld { color: var(--as-accent); }
+.markdown-selection-preview .markdown-quote-table { width: 100%; border-collapse: collapse; font: inherit; }
+.markdown-selection-preview .markdown-quote-table td { min-width: 28px; padding: 2px 5px; border: 1px solid var(--as-separator); vertical-align: top; }
+.markdown-selection-preview .markdown-quote-picture { margin: 5px 0 0; }
+.markdown-selection-preview .markdown-quote-picture img { display: block; max-width: 100%; max-height: 88px; object-fit: contain; border-radius: var(--as-radius-compact); }
+.markdown-selection-preview .markdown-quote-picture figcaption, .markdown-selection-preview .markdown-quote-picture-missing { color: var(--as-secondary); font: 11px/1.4 var(--as-font-ui); }

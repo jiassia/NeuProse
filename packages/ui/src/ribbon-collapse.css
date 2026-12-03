@@ -1,0 +1,66 @@
+.ribbon-collapsible {
+  position: relative;
+}
+
+.ribbon-collapsible [data-ribbon-body] {
+  transform-origin: top center;
+}
+
+.ribbon-collapsible.ribbon-collapsed [data-ribbon-body] {
+  display: none;
+}
+
+.ribbon-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-end;
+  margin-left: auto;
+}
+
+.ribbon-collapse-btn,
+.ribbon-expand-btn {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--as-chrome-stroke, var(--as-separator));
+  border-radius: var(--as-radius-capsule);
+  background: var(--as-surface);
+  color: var(--as-secondary);
+  cursor: pointer;
+  box-shadow: var(--as-shadow-island);
+  transition:
+    background var(--as-motion-fast) var(--as-ease-out),
+    color var(--as-motion-fast) var(--as-ease-out),
+    border-color var(--as-motion-fast) var(--as-ease-out),
+    transform var(--as-motion-fast) var(--as-spring-ease);
+}
+
+.ribbon-collapse-btn:hover,
+.ribbon-expand-btn:hover {
+  background: var(--as-surface-subtle);
+  color: var(--as-text);
+  border-color: var(--as-border);
+}
+
+.ribbon-collapse-btn:active,
+.ribbon-expand-btn:active {
+  transform: scale(0.96);
+}
+
+.ribbon-expand-btn {
+  margin-left: auto;
+  align-self: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ribbon-collapse-btn,
+  .ribbon-expand-btn {
+    transition-duration: var(--as-motion-fast) !important;
+  }
+  .ribbon-collapse-btn:active,
+  .ribbon-expand-btn:active {
+    transform: none;
+  }
+}

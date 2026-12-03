@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "paths": { "@neuprose/standalone-agent-runtime": ["./src/types/standalone-agent-runtime.d.ts"] }
+  },
+  "include": ["src", "electron.vite.config.ts", "vite.renderer.config.ts"]
+}

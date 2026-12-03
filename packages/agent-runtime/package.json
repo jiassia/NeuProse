@@ -1,0 +1,11 @@
+{
+  "name": "@neuprose/agent-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "DSH document runtime routing and host control ledger",
+  "exports": { ".": "./src/index.ts", "./ui-contracts": "./src/ui-contracts.ts" },
+  "scripts": { "typecheck": "tsc --noEmit", "test": "vitest run" },
+  "devDependencies": { "typescript": "^5.9.3", "vitest": "^4.1.12" }
+}

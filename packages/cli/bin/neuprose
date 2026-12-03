@@ -1,0 +1,31 @@
+#!/bin/sh
+self="$0"
+while [ -L "$self" ]; do
+  target=$(readlink "$self")
+  case "$target" in
+    /*) self="$target" ;;
+    *) self="$(dirname "$self")/$target" ;;
+  esac
+done
+here=$(cd "$(dirname "$self")" && pwd)
+
+if [ -n "$NEUPROSE_NODE" ]; then
+  exec "$NEUPROSE_NODE" "$here/neuprose.cjs" "$@"
+fi
+
+case "$here" in
+  */Contents/Resources/cli) app="$here/../../MacOS/Neuprose" ;;
+  */resources/cli)
+    if [ -x "$here/../../Neuprose.exe" ]; then app="$here/../../Neuprose.exe"; else app="$here/../../neuprose"; fi
+    ;;
+  *) app="" ;;
+esac
+
+if [ -n "$app" ] && [ -x "$app" ]; then
+  ELECTRON_RUN_AS_NODE=1 exec "$app" "$here/neuprose.cjs" "$@"
+fi
+
+if [ -f "$here/neuprose.cjs" ]; then
+  exec node "$here/neuprose.cjs" "$@"
+fi
+exec node "$here/../dist/neuprose.cjs" "$@"

@@ -1,0 +1,19 @@
+.ai-usage-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--as-text-caption);
+  line-height: 16px;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ai-message-usage {
+  display: flex;
+  justify-content: flex-start;
+  padding: 0 2px;
+  margin-top: -2px;
+}

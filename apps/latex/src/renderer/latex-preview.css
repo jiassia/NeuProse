@@ -1,0 +1,283 @@
+.latex-preview {
+  --latex-paper: #fff;
+  --latex-paper-text: #171717;
+  --latex-paper-muted: #555;
+  --latex-paper-shadow: rgb(0 0 0 / 20%);
+  --latex-paper-selection: rgb(40 115 235 / 35%);
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--as-separator);
+  border-radius: var(--as-radius-card);
+  background: var(--as-surface);
+  color: var(--as-text);
+  box-shadow: var(--as-shadow-card);
+}
+
+.latex-preview-toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-height: 44px;
+  padding: 5px 8px 5px 12px;
+  border-bottom: 1px solid var(--as-separator);
+  background: var(--as-surface);
+}
+
+.latex-preview-toolbar strong {
+  font-size: var(--as-text-section);
+  font-weight: 600;
+}
+
+.latex-preview-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+
+.latex-preview-sync-hint {
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+}
+
+.latex-preview-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+.latex-preview-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--as-radius-field);
+  background: transparent;
+  color: var(--as-secondary);
+}
+
+.latex-preview-tools button:not(:disabled):hover,
+.latex-preview-tools button[aria-pressed='true'] {
+  background: var(--hover);
+  color: var(--as-text);
+}
+
+.latex-preview-tools input {
+  width: 40px;
+  height: 26px;
+  padding: 2px 3px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  background: var(--as-surface);
+  color: var(--as-text);
+  text-align: center;
+  appearance: textfield;
+}
+
+.latex-preview-tools input::-webkit-inner-spin-button,
+.latex-preview-tools input::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
+.latex-preview-count,
+.latex-preview-zoom {
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+  white-space: nowrap;
+}
+
+.latex-preview-zoom {
+  min-width: 38px;
+  text-align: center;
+}
+
+.latex-preview-separator {
+  width: 1px;
+  height: 20px;
+  margin: 0 3px;
+  background: var(--as-separator);
+}
+
+.latex-preview-status {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--as-separator);
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+}
+
+.latex-preview-status.is-error {
+  background: var(--as-warning-soft);
+  color: var(--as-text);
+}
+
+.latex-preview-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--as-workspace);
+  overscroll-behavior: contain;
+}
+
+.latex-preview-pages {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 16px;
+  width: max-content;
+  min-width: 100%;
+  padding: 24px;
+}
+
+.latex-preview-page {
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  position: relative;
+  flex: 0 0 auto;
+  overflow: hidden;
+  background: var(--latex-paper);
+  color: var(--latex-paper-text);
+  box-shadow: 0 2px 10px var(--latex-paper-shadow);
+}
+
+.latex-preview-page-content {
+  position: absolute;
+  inset: 0;
+}
+
+.latex-preview-page-content canvas {
+  display: block;
+}
+
+/* 双向定位柔和高亮色带：缓慢亮起、短暂停留再缓缓淡出 */
+.latex-preview-sync-marker {
+  position: absolute;
+  z-index: 2;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--as-accent) 24%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--as-accent) 22%, transparent);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+  opacity: 0;
+  animation: latex-pdf-locate 2200ms cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+}
+
+.latex-preview-sync-marker.is-point {
+  width: 112px;
+  height: 22px;
+  transform: translate(-12%, -55%);
+}
+
+.latex-preview-page-error {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  color: var(--latex-paper-muted);
+  text-align: center;
+}
+
+.latex-preview-text-layer {
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: var(--latex-paper-text);
+}
+
+.latex-preview-text-layer[data-main-rotation='90'] { transform: rotate(90deg) translateY(-100%); }
+.latex-preview-text-layer[data-main-rotation='180'] { transform: rotate(180deg) translate(-100%, -100%); }
+.latex-preview-text-layer[data-main-rotation='270'] { transform: rotate(270deg) translateX(-100%); }
+
+.latex-preview-text-layer span,
+.latex-preview-text-layer br {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+}
+
+.latex-preview-text-layer > :not(.markedContent),
+.latex-preview-text-layer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.latex-preview-text-layer .markedContent { display: contents; }
+.latex-preview-text-layer span::selection { background: var(--latex-paper-selection); }
+
+.latex-preview-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 100%;
+  padding: 28px;
+  color: var(--as-secondary);
+  line-height: 1.5;
+  text-align: center;
+}
+
+.latex-preview-zoom-select,
+.latex-preview .latex-preview-tools .latex-preview-search-input {
+  border: 1px solid var(--as-border);
+  color: var(--as-text);
+  background: var(--as-surface);
+  border-radius: var(--as-radius-field);
+  font: inherit;
+  padding-inline: 6px;
+  min-height: 26px;
+}
+.latex-preview .latex-preview-tools .latex-preview-search-input { width: min(45vw, 280px); text-align: start; }
+.latex-preview-search { flex: 0 0 auto; padding: 4px 9px; border-bottom: 1px solid var(--as-separator); }
+.latex-preview-search-status { max-width: 28ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--as-secondary); }
+.latex-preview-text-layer span.latex-preview-search-hit { background: color-mix(in srgb, var(--as-warning) 25%, transparent); box-shadow: 0 0 0 1px var(--as-warning); }
+
+.latex-preview-sync-hint.is-ready::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 5px;
+  border-radius: 50%;
+  background: var(--as-success, var(--as-action));
+  vertical-align: 0.12em;
+}
+@keyframes latex-pdf-locate {
+  0% { opacity: 0; }
+  22% { opacity: 1; }
+  52% { opacity: 0.92; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .latex-preview-sync-marker {
+    animation: none;
+    opacity: 0.85;
+  }
+}
