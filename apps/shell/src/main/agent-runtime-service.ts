@@ -728,6 +728,11 @@ export class AgentRuntimeService {
     }
   }
 
+  async openVerifiedSource(path:string,version:string,anchor:string,directory:string):Promise<void> {
+    if(!this.host.openProjectSource)throw new Error('This source cannot be located in the editor.')
+    await this.host.openProjectSource(path,version,anchor,directory)
+  }
+
   private readonly pendingNavigationPrewarms = new WeakSet<WebContents>()
 
   notifyActiveView(wc: WebContents): void {

@@ -1,0 +1,27 @@
+import type { Lang } from '@neuprose/i18n'
+import zh from './zhihu-settings/zh'
+import zhTW from './zhihu-settings/zh-TW'
+import en from './zhihu-settings/en'
+import ja from './zhihu-settings/ja'
+import ko from './zhihu-settings/ko'
+import fr from './zhihu-settings/fr'
+import de from './zhihu-settings/de'
+import es from './zhihu-settings/es'
+import th from './zhihu-settings/th'
+import id from './zhihu-settings/id'
+import ru from './zhihu-settings/ru'
+import ar from './zhihu-settings/ar'
+import pt from './zhihu-settings/pt'
+import it from './zhihu-settings/it'
+import pl from './zhihu-settings/pl'
+import cs from './zhihu-settings/cs'
+import nl from './zhihu-settings/nl'
+import ms from './zhihu-settings/ms'
+import he from './zhihu-settings/he'
+import hi from './zhihu-settings/hi'
+import vi from './zhihu-settings/vi'
+import tr from './zhihu-settings/tr'
+
+export const zhihuSettingsLabels = {
+  zh, 'zh-TW': zhTW, en, ja, ko, fr, de, es, th, id, ru, ar, pt, it, pl, cs, nl, ms, he, hi, vi, tr
+} satisfies Record<Lang, typeof zh>

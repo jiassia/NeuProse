@@ -1,0 +1,121 @@
+.zhihu-writing-button {
+  cursor: pointer;
+  color: var(--accent);
+}
+.zhihu-writing-panel {
+  position: fixed;
+  z-index: 80;
+  inset-block: 3rem 1.75rem;
+  inset-inline-end: 0.5rem;
+  width: min(25rem, calc(100vw - 1rem));
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  padding: 0 1rem 1rem;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--as-shadow-popover);
+  font:
+    13px/1.5 system-ui,
+    sans-serif;
+}
+.zhihu-writing-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  z-index: 1;
+  min-height: 3rem;
+}
+.zhihu-writing-panel h2 {
+  font-size: 1rem;
+  margin: 0;
+}
+.zhihu-writing-panel h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.9rem;
+}
+.zhihu-writing-panel section {
+  border-top: 1px solid var(--border);
+  padding-block: 0.85rem;
+}
+.zhihu-writing-panel label,
+.zhihu-writing-panel small {
+  display: block;
+  margin-block: 0.35rem;
+  overflow-wrap: anywhere;
+}
+.zhihu-writing-panel .zhihu-check {
+  display: flex;
+  gap: 0.45rem;
+  align-items: baseline;
+}
+.zhihu-writing-panel input:not([type='checkbox']),
+.zhihu-writing-panel textarea,
+.zhihu-writing-panel select {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.38rem 0.48rem;
+  font: inherit;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+  background: var(--surface);
+}
+.zhihu-writing-panel textarea {
+  min-height: 3.6rem;
+  resize: vertical;
+}
+.zhihu-writing-panel button {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  padding: 0.25rem 0.5rem;
+  margin: 0.15rem 0.25rem 0.15rem 0;
+  cursor: pointer;
+}
+.zhihu-writing-panel button:enabled:hover {
+  background: var(--hover);
+}
+.zhihu-writing-panel button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.zhihu-writing-panel :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.zhihu-writing-panel article {
+  padding: 0.5rem;
+  border-inline-start: 2px solid var(--accent);
+  margin-block: 0.5rem;
+  background: var(--hover);
+}
+.zhihu-writing-panel p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin: 0.4rem 0;
+}
+.zhihu-writing-panel [role='alert'] {
+  padding: 0.5rem;
+  border-inline-start: 3px solid var(--accent);
+}
+.zhihu-writing-panel fieldset {
+  max-height: 14rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+}
+.zhihu-writing-panel summary {
+  cursor: pointer;
+}
+.zhihu-writing-target {
+  overflow-wrap: anywhere;
+  padding-bottom: 0.5rem;
+}

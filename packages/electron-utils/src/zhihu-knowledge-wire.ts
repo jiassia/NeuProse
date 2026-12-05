@@ -1,0 +1,18 @@
+export const ZHIHU_CHANNELS = {
+  status: 'zhihu-knowledge:status',
+  search: 'zhihu-knowledge:search',
+  answers: 'zhihu-knowledge:answers',
+  questions: 'zhihu-knowledge:questions',
+  webSearch: 'zhihu-knowledge:web-search',
+  hotList: 'zhihu-knowledge:hot-list',
+  ownWorks: 'zhihu-knowledge:own-works',
+  ownComments: 'zhihu-knowledge:own-comments',
+  revokeOwn: 'zhihu-knowledge:revoke-own',
+  cancel: 'zhihu-knowledge:cancel',
+  openSettings: 'zhihu-knowledge:open-settings',
+  openExternal: 'zhihu-knowledge:open-external',
+  test: 'zhihu-knowledge:settings-test',
+  save: 'zhihu-knowledge:settings-save',
+  setEnabled: 'zhihu-knowledge:settings-enable',
+  remove: 'zhihu-knowledge:settings-remove',
+} as const

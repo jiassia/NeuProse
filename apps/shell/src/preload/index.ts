@@ -9,6 +9,7 @@ import {
 import type { AiSettings, CodexModelCatalog } from '@neuprose/ai-provider/browser'
 import { installDropOpenBridge } from '@neuprose/electron-utils/drop-open'
 import { installAgentWorkspaceBridge } from '../../../../packages/electron-utils/src/agent-workspace-preload'
+import { installZhihuKnowledgeBridge } from '../../../../packages/electron-utils/src/zhihu-knowledge-preload'
 import { normalizeAiPanelPrefs } from '@neuprose/ui/ai-panel-prefs'
 import type {
   DefaultAppStatus,
@@ -683,3 +684,4 @@ contextBridge.exposeInMainWorld('aiOfficeTabs', tabsApi)
 
 installDropOpenBridge()
 installAgentWorkspaceBridge()
+installZhihuKnowledgeBridge(true)

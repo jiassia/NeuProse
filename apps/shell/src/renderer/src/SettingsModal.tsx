@@ -71,6 +71,8 @@ import { ProviderLogo } from './provider-logos'
 import { useAiSettingsAutosave } from './use-ai-settings-autosave'
 import { FoundSkills } from './FoundSkills'
 import { CompletionSettings } from './CompletionSettings'
+import { ZhihuKnowledgeSettings } from './ZhihuKnowledgeSettings'
+import { zhihuSettingsLabels } from './i18n/strings-zhihu-settings'
 import appIcon from './assets/app-icon.png'
 import './settings.css'
 
@@ -172,14 +174,17 @@ export type SectionId =
   | 'aiModel'
   | 'aiMedia'
   | 'aiSearch'
+  | 'zhihuKnowledge'
   | 'general'
   | 'skills'
   | 'about'
 
-const SECTIONS: readonly { id: SectionId; labelKey: StringKey }[] = [
+type SettingsNavEntry = { id: Exclude<SectionId, 'zhihuKnowledge'>; labelKey: StringKey } | { id: 'zhihuKnowledge' }
+const SECTIONS: readonly SettingsNavEntry[] = [
   { id: 'aiModel', labelKey: 'setSecAiModel' },
   { id: 'aiMedia', labelKey: 'setAiCapImage' },
   { id: 'aiSearch', labelKey: 'setAiCapSearch' },
+  { id: 'zhihuKnowledge' },
   { id: 'general', labelKey: 'setSecGeneral' },
   { id: 'skills', labelKey: 'setSecSkills' },
   { id: 'about', labelKey: 'setSecAbout' },
@@ -191,7 +196,7 @@ function SectionIcon({ id }: { id: SectionId }) {
       ? 'sparkles'
       : id === 'aiMedia'
         ? 'image'
-        : id === 'aiSearch'
+        : id === 'aiSearch' || id === 'zhihuKnowledge'
           ? 'search'
           : id === 'skills'
             ? 'skill'
@@ -2133,6 +2138,8 @@ export function SettingsModal({
   })()
 
   const activeSectionMeta = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0]!
+  const sectionLabel = (entry: SettingsNavEntry) =>
+    entry.id === 'zhihuKnowledge' ? zhihuSettingsLabels[lang].section : t(entry.labelKey)
 
   return (
     <ModalDialog
@@ -2168,13 +2175,13 @@ export function SettingsModal({
               onClick={() => setSection(s.id)}
             >
               <SectionIcon id={s.id} />
-              <span className="set-nav-label">{t(s.labelKey)}</span>
+              <span className="set-nav-label">{sectionLabel(s)}</span>
             </button>
           ))}
         </nav>
         <SettingsScrollPane key={section} section={section}>
           <header className="set-pane-header">
-            <h3 className="set-pane-title">{t(activeSectionMeta.labelKey)}</h3>
+            <h3 className="set-pane-title">{sectionLabel(activeSectionMeta)}</h3>
           </header>
 
           {aiSaveError && (
@@ -2191,6 +2198,8 @@ export function SettingsModal({
           {section === 'aiModel' && aiSettings && (
             <AiModelPane t={t} settings={aiSettings} setSettings={updateAiSettings} />
           )}
+
+          {section === 'zhihuKnowledge' && <ZhihuKnowledgeSettings />}
 
           {(section === 'aiMedia' || section === 'aiSearch') && aiSettings && (
             <AiServicesPane

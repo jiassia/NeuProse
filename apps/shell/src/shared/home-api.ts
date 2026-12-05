@@ -182,7 +182,7 @@ export interface UserSkillEntry {
   relevant: boolean
 }
 
-export type SettingsSection = 'aiModel' | 'general' | 'skills' | 'extensions'
+export type SettingsSection = 'aiModel' | 'general' | 'skills' | 'extensions' | 'zhihuKnowledge'
 
 export interface HomeApi {
 
