@@ -1,8 +1,9 @@
 import type { Editor } from '@tiptap/core'
+import { TextSelection } from '@tiptap/pm/state'
 import { navigateToBlock } from './ai/doc-nav'
 
 export type ControlRequest =
-  { cmd: 'goto'; target: { kind: string; block?: number } } | { cmd: 'selection' }
+  { cmd: 'goto'; target: { kind: string; block?: number; quote?: string } } | { cmd: 'selection' }
 
 export type ControlReply =
   | { status: 'ok'; result: Record<string, unknown> }
@@ -33,6 +34,30 @@ export function handleDocsControl(
         collapsed: empty,
       },
     }
+  }
+  if (req.target.kind === 'quote') {
+    const quote = req.target.quote
+    const matches: number[] = []
+    if (quote && quote.length <= 1000) doc.descendants((node, pos) => {
+      if (!node.isTextblock) return
+      // Inline atoms occupy one ProseMirror position. Count them when mapping
+      // across formatting runs, including bookmarks and inline objects.
+      const text = node.textBetween(0, node.content.size, '', '\uFFFC')
+      const index = text.indexOf(quote)
+      if (index >= 0) {
+        matches.push(pos + 1 + index)
+        const next = text.indexOf(quote, index + 1)
+        if (next >= 0) matches.push(pos + 1 + next)
+      }
+      return false
+    })
+    const from = matches[0]
+    if (!quote || matches.length !== 1 || from === undefined || doc.textBetween(from, from + quote.length, '', '\uFFFC') !== quote)
+      return { status: 'error', error: {
+      reason: 'out_of_range', message: 'The quoted passage no longer has a unique location in this document.' } }
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(doc, from, from + quote.length)).scrollIntoView())
+    editor.view.focus()
+    return { status: 'ok', result: { text: quote } }
   }
   const { block } = req.target
   if (block === undefined || !Number.isInteger(block) || block < 0 || block >= doc.childCount) {

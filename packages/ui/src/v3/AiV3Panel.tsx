@@ -8,10 +8,12 @@ import {
 import { PanelIcon } from './panel-icons'
 import type { AiV3PanelProps, SubagentTask } from './types'
 import { tV3Panel } from './i18n/strings-panel'
+import { FILE_NAV_SCHEME, fileNavHref } from '../file-nav'
 import { AiV3ConversationMenu } from './AiV3ConversationMenu'
 import { AiV3MessageList } from './AiV3MessageList'
 import { AiV3SubagentCatalog, AiV3SubagentTranscriptDrawer } from './AiV3SubagentCatalog'
 import { AiV3Composer } from './AiV3Composer'
+import { AgentAttachmentRail } from './AgentAttachmentRail'
 import { AiV3GlobalSkillsList } from './AiV3GlobalSkillsList'
 import { AiV3ExtensionsManager } from './AiV3ExtensionsManager'
 import { Boxes, Settings } from 'lucide-react'
@@ -213,8 +215,10 @@ export function AiV3Panel({
   references = [],
   onRemoveReference,
   onViewReference,
+  onLoadReferenceImage,
   messages,
   task,
+  runUsage,
   allSubagents = [],
   onStopTask,
   onStopSubtask,
@@ -249,6 +253,8 @@ export function AiV3Panel({
   utilityStrip,
   topBanner,
   conversationExtra,
+  projectFileTasks,
+  onOpenProjectSource,
   bottomBanner,
   open = true,
   onCollapse,
@@ -257,6 +263,8 @@ export function AiV3Panel({
   className = '',
 }: AiV3PanelProps): React.JSX.Element {
   const [skillsModalOpen, setSkillsModalOpen] = useState(false)
+  const files = references.filter(ref => ref.attachment && ref.status === 'active')
+  const otherReferences = references.filter(ref => !ref.attachment && ref.status === 'active')
   const [extensionsOpen, setExtensionsOpen] = useState(false)
   const extensionsRequest = useRef(false)
   const openExtensions = useCallback(async () => {
@@ -281,11 +289,21 @@ export function AiV3Panel({
   }, [onExtensionsChanged])
   const [selectedTranscriptChild, setSelectedTranscriptChild] = useState<SubagentTask | null>(null)
   const panelRef = useRef<HTMLElement>(null)
+  function suggestPrompt(text: string) {
+    const current = composerPrompt.trimEnd()
+    onComposerPromptChange(current ? current + '\n' + text : text)
+    panelRef.current?.querySelector<HTMLTextAreaElement>('.ai-v3-textarea')?.focus()
+  }
   const dock = useContext(AgentDockContext)
   const resolvedLang = resolvePanelLang(propLang)
+  const folder = workspaceNavigation?.view === 'workspace'
+    ? workspaceNavigation.workspaces.find(item => item.projectWorkspaceId === workspaceNavigation.projectWorkspaceId) : undefined
+  const fileNavigator = navs?.find(item => item.scheme === FILE_NAV_SCHEME)
+  const selectedSourcePaths = conversations.find(item => item.conversationId === activeConversationId)?.sourceSelection?.paths
+  const attachmentActions = { lang: resolvedLang, load: onLoadReferenceImage, open: onViewReference, remove: onRemoveReference }
   const settingsLabel = resolvedLang === 'zh' || resolvedLang === 'zh-TW' ? '设置' : 'Settings'
   const catalogSubagents = allSubagents.length > 0 ? allSubagents : (task?.subagents ?? [])
-  const kindLabel = docScope.documentId
+  const kindLabel = folder && docScope.kind === 'workspace' ? tV3Panel(resolvedLang, 'folderHeader') : docScope.documentId
     ? (MODULE_KIND_LABELS[docScope.kind] ?? docScope.kind)
     : '连接中'
 
@@ -341,20 +359,22 @@ export function AiV3Panel({
             )}
             <div className="asp-bar-title">
               <AiV3ConversationMenu
+                lang={resolvedLang}
                 activeConversationId={activeConversationId}
                 conversations={conversations}
                 onSelectConversation={onSelectConversation}
                 onCreateConversation={onCreateConversation}
                 workspaceNavigation={workspaceNavigation}
+                onWritingPrompt={suggestPrompt}
                 {...(onSearchConversations ? { onSearch: onSearchConversations } : {})}
                 {...(onRenameConversation ? { onRenameConversation } : {})}
                 {...(onArchiveConversation ? { onArchiveConversation } : {})}
                 {...(onExportConversation ? { onExportConversation } : {})}
                 {...(onDeleteConversation ? { onDeleteConversation } : {})}
               />
-              <div className="asp-bar-subtitle" title={docScope.title || kindLabel}>
+              <div className="asp-bar-subtitle" title={folder?.directory ?? (docScope.title || kindLabel)}>
                 <span className={`ai-v3-doc-kind-badge asp-kind kind-${docScope.kind || 'workspace'}`}>{kindLabel}</span>
-                {docScope.title && <span className="ai-v3-header-doc-name asp-doc-name">{docScope.title}</span>}
+                {(folder || docScope.title) && <span className="ai-v3-header-doc-name asp-doc-name">{folder ? [folder.title, folder.unavailable ? tV3Panel(resolvedLang, 'folderUnavailable') : '', docScope.kind === 'workspace' ? '' : docScope.title].filter(Boolean).join(' / ') : docScope.title}</span>}
               </div>
             </div>
             <div className="ai-v3-header-actions asp-bar-actions">
@@ -432,9 +452,9 @@ export function AiV3Panel({
         )}
 
 
-        {references.length > 0 && (
+        {otherReferences.length > 0 && (
           <div className="ai-v3-references-bar asp-refs" aria-label="已引用资料">
-            {references.map((ref) => (
+            {otherReferences.map((ref) => (
               <div key={ref.referenceId} className="ai-v3-ref-chip asp-chip" title={ref.title}>
                 <span>{ref.title}</span>
                 {onViewReference &&
@@ -477,7 +497,25 @@ export function AiV3Panel({
           documentKind={docScope.kind}
           conversationId={activeConversationId}
           messages={messages}
-          conversationExtra={conversationExtra}
+          runUsage={runUsage}
+          renderAttachments={runId => <AgentAttachmentRail history files={files.filter(ref => ref.attachment?.runId === runId)} {...attachmentActions} />}
+          conversationExtra={<>{conversationExtra}{projectFileTasks?.map(item => (
+            <details key={item.taskId} className="ai-v3-project-files">
+              <summary>{tV3Panel(resolvedLang, 'folderTaskFiles')} · {item.title}</summary>
+              <ul>{item.projectFiles?.map(file => (
+                <li key={JSON.stringify([file.path, file.version, file.anchor, file.saved])}>
+                  {tV3Panel(resolvedLang, file.saved ? 'folderSavedFile' : 'folderReadFile')}{' '}
+                  {onOpenProjectSource && !file.saved && ((/\.pdf$/i.test(file.name) && /^p\. [1-9]\d*$/.test(file.anchor)) ||
+                    (/\.docx$/i.test(file.name) && file.anchor.startsWith('quote: ')) ||
+                    (/\.xlsx$/i.test(file.name) && file.anchor.includes('!'))) ? <button type="button" className="ai-v3-utility-pill"
+                    onClick={() => onOpenProjectSource(file)}>{file.name}</button>
+                    : onOpenFile || fileNavigator ? <button type="button" className="ai-v3-utility-pill"
+                    onClick={() => onOpenFile ? onOpenFile(file.path) : fileNavigator?.onNavigate(fileNavHref(file.path))}>{file.name}</button> : file.name}
+                  <small title={file.version}>{[file.anchor, file.version.slice(0, 18)].filter(Boolean).join(' · ')}</small>
+                </li>
+              ))}</ul>
+            </details>
+          ))}</>}
           lang={resolvedLang}
           allSubagents={catalogSubagents}
           {...(task ? { task } : {})}
@@ -485,11 +523,7 @@ export function AiV3Panel({
           {...(onStopSubtask ? { onStopSubtask } : {})}
           onOpenTranscript={setSelectedTranscriptChild}
           {...(onOpenFile ? { onOpenFile } : {})}
-          onPromptSuggestion={(text) => {
-            const current = composerPrompt.trimEnd()
-            onComposerPromptChange(current ? `${current}\n${text}` : text)
-            panelRef.current?.querySelector<HTMLTextAreaElement>('.ai-v3-textarea')?.focus()
-          }}
+          onPromptSuggestion={suggestPrompt}
           {...(navs ? { navs } : {})}
           {...(onUndoLastAction ? { onUndo: onUndoLastAction } : {})}
           {...(onBranchFromMessage ? { onBranchFromMessage } : {})}
@@ -497,9 +531,17 @@ export function AiV3Panel({
 
 
         {bottomBanner}
+        {selectedSourcePaths && (
+          <details className="ai-v3-project-files" data-testid="selected-source-list">
+            <summary>{tV3Panel(resolvedLang, 'selectedSourceList')}</summary>
+            <ul>{selectedSourcePaths.map(path =>
+              <li key={path}>{path}</li>)}</ul>
+          </details>
+        )}
 
 
         <AiV3Composer
+          fileRail={<AgentAttachmentRail files={files.filter(ref => !ref.attachment?.runId)} {...attachmentActions} />}
           prompt={composerPrompt}
           onPromptChange={onComposerPromptChange}
           onSend={onSend}

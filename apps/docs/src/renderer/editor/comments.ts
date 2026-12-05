@@ -26,11 +26,10 @@ export function addCommentToSelection(editor: Editor, id: string): boolean {
   return addCommentToRange(editor, from, to, id)
 }
 
-export function addCommentToRange(editor: Editor, from: number, to: number, id: string): boolean {
+export function addCommentToRange(editor: Editor, from: number, to: number, id: string, tr = editor.state.tr): boolean {
   const { state } = editor
   if (from >= to) return false
   const markType = state.schema.marks.comment
-  const tr = state.tr
   tr.setMeta(TRACK_IGNORE, true)
   state.doc.nodesBetween(from, to, (node, pos) => {
     if (!node.isText) return

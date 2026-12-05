@@ -36,6 +36,7 @@ export interface AiProviderConfig {
   deepseekAuth?: 'account' | 'api-key'
   apiKey: string
   model: string
+  planningModel?: string
 
   baseUrl?: string | undefined
 
@@ -112,6 +113,7 @@ export interface AiCustomEndpoint extends AiCustomProfile {
   baseUrl: string
   apiKey: string
   model: string
+  planningModel?: string
 
   models?: string[] | undefined
 
@@ -247,9 +249,11 @@ export interface AiModelCatalogLimits {
 }
 
 /** A separate model choice for inline completion. An absent provider means unconfigured. */
+export type CompletionServiceId = 'sapling' | 'deepseek-fim' | 'codestral'
 export interface AiCompletionSettings {
   enabled: boolean
-  provider?: AiProviderId | undefined
+  provider?: AiProviderId | CompletionServiceId | undefined
+  apiKeys?: Partial<Record<CompletionServiceId, string>> | undefined
   customEndpointId?: string | undefined
   model: string
   thinking: 'auto' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { normalizeCustomProfile } from '@neuprose/ai-provider/browser'
+import { AI_PROVIDERS, COMPLETION_SERVICES, normalizeCustomProfile } from '@neuprose/ai-provider/browser'
 
 import {
   HEADER_FOOTER_PICTURE_POSITION,
@@ -2683,9 +2683,12 @@ const aiProviderConfigSchema = z
     model: z.string(),
     baseUrl: z.string().optional(),
     cliPath: z.string().optional(),
+    deepseekAuth: z.enum(['account', 'api-key']).optional(),
+    thinking: z.record(z.string(), z.string()).optional(),
     profile: aiCustomProfileSchema.transform(normalizeCustomProfile).optional(),
   })
   .strict()
+  .transform(({ deepseekAuth, ...config }) => deepseekAuth ? { ...config, deepseekAuth } : config)
 
 const aiMediaProviderConfigSchema = z
   .object({
@@ -2705,16 +2708,18 @@ const aiCustomEndpointSchema = z
     apiKey: z.string(),
     model: z.string(),
     models: z.array(z.string()).optional(),
+    thinking: z.record(z.string(), z.string()).optional(),
     ...aiCustomProfileSchema.shape,
   })
   .strict()
-  .transform(({ id, name, baseUrl, apiKey, model, models, ...profile }) => ({
+  .transform(({ id, name, baseUrl, apiKey, model, models, thinking, ...profile }) => ({
     id,
     name,
     baseUrl,
     apiKey,
     model,
     ...(models !== undefined ? { models } : {}),
+    ...(thinking !== undefined ? { thinking } : {}),
     ...normalizeCustomProfile(profile),
   }))
 
@@ -2722,6 +2727,15 @@ export const aiSettingsInputSchema = z
   .object({
     provider: z.string().min(1),
     providers: z.record(z.string(), aiProviderConfigSchema),
+    completion: z.object({
+      enabled: z.boolean(),
+      provider: z.string().refine(id => AI_PROVIDERS.some(item => item.id === id) || COMPLETION_SERVICES.some(item => item.id === id)).optional(),
+      apiKeys: z.object({ sapling: z.string().optional(), 'deepseek-fim': z.string().optional(), codestral: z.string().optional() }).strict().optional(),
+      customEndpointId: z.string().max(256).optional(),
+      model: z.string(),
+      thinking: z.enum(['auto', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
+    }).strict().optional(),
+    inlineCompletion: z.object({ acceptKey: z.enum(['Tab', 'Alt+Enter']) }).strict().optional(),
     customEndpoints: z.array(aiCustomEndpointSchema).optional(),
     customEndpoint: z.string().optional(),
     media: z

@@ -45,7 +45,7 @@ function nodeKey(node: PmNode): string {
   return JSON.stringify(node.toJSON())
 }
 
-function lex(editor: Editor, source: string): MarkedToken[] | null {
+export function lexMarkdownSource(editor: Editor, source: string): MarkedToken[] | null {
   const manager = editor.markdown
   if (!manager) return null
   const marked = manager.instance as unknown as {
@@ -134,7 +134,7 @@ function collectReferenceTags(token: MarkedToken, tags: Set<string>): void {
 export function buildSourceMap(editor: Editor, doc: PmNode, source: string): SourceMap | null {
   const manager = editor.markdown
   if (!manager) return null
-  const rawTokens = lex(editor, source)
+  const rawTokens = lexMarkdownSource(editor, source)
   if (!rawTokens) return null
   let offset = 0
   for (const token of rawTokens) {

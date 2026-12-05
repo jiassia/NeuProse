@@ -1,5 +1,6 @@
 export {
   parseFileToText,
+  parseFileBytes,
   type ParsedFile,
   type ParsedFileKind,
   type ParseFileOptions,
@@ -9,4 +10,4 @@ export { docxToText } from './docx'
 export { pptToText } from './ppt'
 export { pptxToText } from './pptx'
 export { xlsxToText } from './xlsx'
-export { pdfToText } from './pdf'
+export { pdfToText, pdfToTextPages } from './pdf'

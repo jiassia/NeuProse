@@ -18,6 +18,7 @@ export type AgentDocumentKind = 'docs' | 'slides' | 'sheets' | 'markdown' | 'pdf
 export type AgentCompileState = 'idle' | 'pending-debounce' | 'compiling' | 'ready' | 'failed'
 export interface AgentVisualPageInfo {
   pageNumber: number
+  separatedHeading?: string
   widthPt?: number
   heightPt?: number
   label?: string
@@ -26,6 +27,7 @@ export interface AgentVisualRenderStatus {
   documentKind: AgentDocumentKind
   revision: string
   pageCount: number
+  renderer?: 'microsoft-word'
   dirty?: boolean
   stalePreview?: boolean
   compileState?: AgentCompileState
@@ -50,6 +52,7 @@ export interface AgentVisualCaptureResult {
   documentKind: AgentDocumentKind
   revision: string
   pageCount: number
+  renderer?: 'microsoft-word'
   stalePreview?: boolean
   compileState?: AgentCompileState
   note?: string

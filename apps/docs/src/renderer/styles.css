@@ -13638,3 +13638,11 @@ tr > .page-gap-cut {
   .autosave-knob,
   .autosave-knob::after { transition: none; }
 }
+
+.nav-chapter-card { display: grid; gap: 12px; padding: 12px; color: var(--text); }
+.nav-chapter-card label { display: block; }
+.nav-chapter-card select, .nav-chapter-card textarea {
+  display: block; box-sizing: border-box; width: 100%; color: var(--text); background: var(--surface);
+  font: inherit; border: 1px solid var(--border); border-radius: 4px; padding: 6px;
+}
+.nav-chapter-card textarea { margin-top: 5px; resize: vertical; }

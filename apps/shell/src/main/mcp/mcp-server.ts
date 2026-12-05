@@ -395,6 +395,8 @@ export class McpServerService {
           return
         }
         settled = true
+          const address = server.address()
+          if (address && typeof address !== 'string') this.port = address.port
         this.httpServer = server
         resolve()
       })

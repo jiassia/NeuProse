@@ -40,7 +40,7 @@ function status(settings: AiSettings): { enabled: boolean; configKey: string; ac
   const ready = !!target &&
     !(target.provider === 'deepseek' && target.config.deepseekAuth === 'account') &&
     !(target.provider === 'custom' && !target.config.baseUrl?.trim()) &&
-    (target.provider === 'codex' || target.provider === 'custom' || !!credential?.apiKey?.trim()) &&
+    (target.provider === 'custom' || !!credential?.apiKey?.trim()) &&
     completionCapability(target, selection).valid
   return { enabled: selection.enabled && ready, configKey, acceptKey }
 }

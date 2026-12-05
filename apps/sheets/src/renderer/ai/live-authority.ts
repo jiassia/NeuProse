@@ -14,6 +14,8 @@ import type {
 import type { AgentWorkspaceRequest } from '@neuprose/electron-utils/agent-workspace-wire'
 import type { createSheetsLiveFocus } from './live-focus'
 import type { AgentNativeSaveAdapter } from '@neuprose/electron-utils/agent-workspace-save-wire'
+import { analysisColumnSchema, analysisError, analysisFieldSchema, assertEmptyAnalysisCells, inspectAnalysisQuality,
+  planGroupedTotals, type AnalysisCell } from './data-analysis'
 
 declare global {
   interface Window {
@@ -66,9 +68,11 @@ const cell = z.discriminatedUnion('mode', [
     .strict(),
 ])
 export const sheetsLivePatchSchema = z
-  .object({ range, cells: z.array(cell).min(1).max(2000) })
+  .object({ range, cells: z.array(cell).min(1).max(2000), expectedRevision: z.string().min(1).optional(), requireEmpty: z.literal(true).optional() })
   .strict()
   .superRefine((x, ctx) => {
+    if (x.requireEmpty && x.expectedRevision === undefined)
+      ctx.addIssue({ code: 'custom', message: 'An empty-target patch requires the planned workbook revision' })
     const keys = new Set<string>()
     for (const c of x.cells) {
       const key = `${c.row}:${c.column}`
@@ -86,6 +90,10 @@ export const sheetsLivePatchSchema = z
       keys.add(key)
     }
   })
+const dataQualitySchema = z.object({ range, hasHeader: z.boolean().optional(), fields: z.array(analysisFieldSchema).min(1).max(16) }).strict()
+const groupedTotalsSchema = z.object({ range, destination: range, hasHeader: z.boolean().optional(),
+  idColumn: analysisColumnSchema, amountColumn: analysisColumnSchema, dateColumn: analysisColumnSchema.optional(),
+  unit: z.object({ column: analysisColumnSchema, expected: z.string().trim().min(1).max(80) }).strict().optional() }).strict()
 const styleColorSchema = z.union([
   z.string().min(1).max(64),
   z
@@ -393,6 +401,14 @@ export function createSheetsLiveAuthority(deps: SheetsLiveDependencies) {
         `Worksheet structure changed; current structureRevision=${deps.structureRevision()}. Read the workbook context again.`, 'none',
       )
   }
+  const checkRevision = (expected: string | undefined) => {
+    if (expected !== undefined && expected !== deps.currentRevision())
+      throw new AgentWorkspaceAuthorityError('REVISION_CONFLICT', 'Workbook changed. Read the range and review the plan again.')
+  }
+  const analysisCells = async (area: SheetsLiveRange) => {
+    const result = await deps.readRange(area) as { cells: AnalysisCell[] }
+    return result.cells
+  }
   const assertWholeWorkbookScope = (request: AgentWorkspaceRequest, opLabel: string) => {
     if (deps.focus?.resolve(request).limitToFocus)
       throw new AgentWorkspaceAuthorityError(
@@ -439,6 +455,71 @@ export function createSheetsLiveAuthority(deps: SheetsLiveDependencies) {
           return deps.readRange(parsed)
         },
       },
+      {
+        definition: {
+          name: 'sheets_check_data_quality',
+          description: 'Inspect explicit columns in the current worksheet range for exact text IDs, repeats or ID variants, numeric types, dates and units. Columns are absolute zero-based indexes. Returns workbook revision, affected addresses and examples, plus an optional version-bound number conversion patch for user review. Give the user before and after values and ask which edits to apply with patch_cells.',
+          effect: 'read', capturesLiveState: true,
+          inputSchema: z.toJSONSchema(dataQualitySchema) as Record<string, unknown>,
+        },
+        async read(input, request) {
+          const parsed = validate(dataQualitySchema, input)
+          checkStructure(parsed.range)
+          deps.focus?.assertWrite(parsed.range, request)
+          const revision = deps.currentRevision()
+          const result = inspectAnalysisQuality(parsed.range, await analysisCells(parsed.range), parsed.fields, parsed.hasHeader !== false)
+          checkRevision(revision)
+          return { ...result, revision, range: parsed.range, ...(result.corrections.length ? { patch: {
+            range: parsed.range, expectedRevision: revision,
+            cells: result.corrections.map(({ row, column, after }) => ({ mode: 'literal', row, column, value: after })),
+          } } : {}) }
+        },
+      },
+      {
+        definition: {
+          name: 'sheets_plan_grouped_totals',
+          description: 'Preview exact text-ID grouping and numeric SUM formulas in a separate empty two-column destination on the same sheet. The range includes hidden or filtered rows. Pass the confirmed dateColumn and unit field when applicable. Use absolute zero-based column indexes. Returns formulas, preview totals, source addresses and a revision-bound patch. A changed ID needs a new plan. Review the result before applying the returned patch with patch_cells.',
+          effect: 'read', capturesLiveState: true,
+          inputSchema: z.toJSONSchema(groupedTotalsSchema) as Record<string, unknown>,
+        },
+        async read(input, request) {
+          const parsed = validate(groupedTotalsSchema, input)
+          const { range: source, destination: target } = parsed
+          checkStructure(source)
+          checkStructure(target)
+          deps.focus?.assertWrite(source, request)
+          deps.focus?.assertWrite(target, request)
+          if (source.sheetId !== target.sheetId || target.columnEnd - target.columnStart !== 2)
+            analysisError('Choose a two-column destination on the same worksheet.')
+          const disjoint = source.rowEnd <= target.rowStart || target.rowEnd <= source.rowStart ||
+            source.columnEnd <= target.columnStart || target.columnEnd <= source.columnStart
+          if (!disjoint) analysisError('Choose an output range separate from the source data.')
+          const revision = deps.currentRevision()
+          const checks = [
+            ...(parsed.dateColumn === undefined ? [] : [{ kind: 'date' as const, column: parsed.dateColumn }]),
+            ...(parsed.unit ? [{ kind: 'unit' as const, ...parsed.unit }] : []),
+          ]
+          const plan = planGroupedTotals(source, await analysisCells(source), parsed.idColumn, parsed.amountColumn, parsed.hasHeader !== false, checks)
+          checkRevision(revision)
+          if (plan.status !== 'planned') return { ...plan, revision, range: source }
+          const destination = { ...target, rowEnd: target.rowStart + 1 + plan.groups.length }
+          if (destination.rowEnd > target.rowEnd) analysisError('The output needs one header row plus one row per group.')
+          assertEmptyAnalysisCells(await analysisCells(destination))
+          checkRevision(revision)
+          const cells: SheetsLivePatch['cells'] = [
+            { mode: 'literal', row: destination.rowStart, column: destination.columnStart, value: plan.headers[0]! },
+            { mode: 'literal', row: destination.rowStart, column: destination.columnStart + 1, value: plan.headers[1]! },
+          ]
+          for (const [index, group] of plan.groups.entries()) {
+            const row = destination.rowStart + index + 1
+            cells.push({ mode: 'literal', row, column: destination.columnStart, value: group.id },
+              { mode: 'formula', row, column: destination.columnStart + 1, formula: group.formula })
+          }
+          return { ...plan, revision, range: source, destination,
+            policy: 'Group exact text IDs in first-seen order. Output the ID and sum only. Source rows and other fields stay in the source range.',
+            patch: { range: destination, cells, requireEmpty: true, expectedRevision: revision } }
+        },
+      },
     ],
     writeTools: [
       ...(deps.writeTools ?? []),
@@ -446,7 +527,7 @@ export function createSheetsLiveAuthority(deps: SheetsLiveDependencies) {
         definition: {
           name: 'patch_cells',
           description:
-            'Apply literal values, formulas or content clearing through native workbook commands in one undo batch. Literal strings starting with = remain text. Read the affected range first. Protected, merged, spill and withheld cells are refused.',
+            'Apply literal values, formulas or content clearing through native workbook commands in one undo batch. Literal strings starting with = remain text. Read the affected range first. Protected, merged, spill and withheld cells are refused. For reviewed analysis patches pass the returned expectedRevision and, for a new output range, requireEmpty: true.',
           effect: 'write',
           inputSchema: z.toJSONSchema(sheetsLivePatchSchema) as Record<string, unknown>,
         },
@@ -456,11 +537,18 @@ export function createSheetsLiveAuthority(deps: SheetsLiveDependencies) {
         prepare: async (input, request) => {
           const parsed = validate(sheetsLivePatchSchema, input)
           checkStructure(parsed.range)
+          checkRevision(parsed.expectedRevision)
           deps.focus?.assertWrite(parsed.range, request)
+          if (parsed.requireEmpty) assertEmptyAnalysisCells(await analysisCells(parsed.range))
           await deps.preparePatch(parsed)
+          checkRevision(parsed.expectedRevision)
           return parsed
         },
-        commit: (prepared) => ({ ...deps.commitPatch(prepared as SheetsLivePatch) as object, structureRevision: deps.structureRevision() }),
+        commit: (prepared) => {
+          const patch = prepared as SheetsLivePatch
+          checkRevision(patch.expectedRevision)
+          return { ...deps.commitPatch(patch) as object, structureRevision: deps.structureRevision() }
+        },
       },
       ...(deps.prepareFormat && deps.commitFormat
         ? [

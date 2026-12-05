@@ -1,3 +1,4 @@
+import { publishedSourceReference, readSlideSourceExcerpts, setSlideSourceExcerpts, slideSourceExcerpts } from './slide-evidence'
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
 import {
@@ -1038,10 +1039,11 @@ export async function compileSceneNative(
         (zOrder.get(elementDurableId(a) ?? a.id) ?? 0) -
         (zOrder.get(elementDurableId(b) ?? b.id) ?? 0),
     )
+    pageNative.bodySuffix = setSlideSourceExcerpts(pageNative.bodySuffix, slideSourceExcerpts(trustedLedger, page))
     pageNative.structureDirty = true
     const sources = page.notes.sourceIds
       .map((id) => scene.sources.find((s) => s.id === id)!)
-      .map((s) => `${s.label}: ${s.locator}`)
+      .map(publishedSourceReference)
       .join('\n')
     need(
       setSlideNotes(opened, index, page.notes.text + (sources ? '\n\n' + sources : '')),
@@ -1086,8 +1088,11 @@ export async function compileSceneNative(
     const slide = reopened.deck.slides[index]!
     const sources = page.notes.sourceIds
       .map((id) => scene.sources.find((s) => s.id === id)!)
-      .map((s) => `${s.label}: ${s.locator}`)
+      .map(publishedSourceReference)
       .join('\n')
+    const excerpts = readSlideSourceExcerpts(slide.originalXml)
+    if (JSON.stringify(excerpts) !== JSON.stringify(slideSourceExcerpts(trustedLedger, page)))
+      throw new SceneCompileError('SOURCE_READBACK_FAILED', page.id)
     const expectedNotes = (page.notes.text + (sources ? '\n\n' + sources : '')).replace(/\n+$/, '')
     if (getSlideNotes(reopened.archive, slide.path) !== expectedNotes)
       throw new SceneCompileError('NOTES_READBACK_FAILED', page.id)

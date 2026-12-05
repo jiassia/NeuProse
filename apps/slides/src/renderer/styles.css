@@ -4395,6 +4395,49 @@ body.vib .slide-list {
   background: transparent;
 }
 
+.notes-tools {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+}
+.notes-source-dialog {
+  max-width: min(36rem, 90vw);
+  max-height: 80vh;
+  overflow: auto;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.notes-source-dialog textarea {
+  width: 100%;
+  min-height: 4em;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.notes-source-dialog blockquote {
+  margin-inline: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notes-estimate {
+  color: var(--text-tertiary);
+  align-self: flex-end;
+}
+.presenter .pv-speaking-plan {
+  font-size: 12px;
+  margin-block: 4px;
+}
+.presenter .pv-speaking-plan input {
+  width: 5em;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
 .notes-pane textarea::placeholder {
   color: var(--text-tertiary);
 }

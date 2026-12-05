@@ -2837,3 +2837,16 @@ div.tiptap-mathematics-render {
     transition: opacity var(--as-motion-fast) var(--as-ease-exit);
   }
 }
+
+.md-resource-audit {
+  display: grid;
+  gap: 6px;
+  max-height: 60vh;
+  overflow: auto;
+}
+.md-resource-audit button {
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+  text-align: start;
+  white-space: normal;
+}

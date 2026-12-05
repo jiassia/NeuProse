@@ -1,0 +1,57 @@
+.docs-format-task {
+  margin: 0 12px 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--surface);
+}
+
+.docs-format-task summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.docs-format-task fieldset {
+  border: 0;
+  margin: 8px 0 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.docs-format-task label {
+  display: block;
+  margin-block: 5px;
+}
+
+.docs-format-task :is(select, textarea, button) {
+  font: inherit;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 3px 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.docs-format-task :is(select, textarea) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.docs-format-task button {
+  margin-inline-end: 6px;
+}
+
+.docs-format-task button:disabled {
+  opacity: 0.55;
+}
+
+.docs-format-task p {
+  margin: 6px 0;
+  font-size: 0.92em;
+}
+
+.docs-format-task p:empty {
+  display: none;
+}

@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url'
 import { classifyRunnerFailure, matchesSignature } from '@deepseek-ai/dsh-sandbox'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
 import { randomUUID } from 'node:crypto'
-import { PROVIDER_NONCE_HEADER } from './provider-compat.mjs'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { PROVIDER_NONCE_HEADER, PROVIDER_USAGE_HEADER } from './provider-compat.mjs'
 
 export const name = 'neuprose-carrier'
 export const inject = ['agents', 'sessions', 'sessionQuery', 'workingDirectory', 'tools', 'agentTeams', 'subagents', 'llm', 'attachments']
@@ -152,12 +153,17 @@ export function apply(ctx, config) {
   }
   const providerHeaders=process.env.NEUPROSE_PROVIDER_HEADERS?JSON.parse(process.env.NEUPROSE_PROVIDER_HEADERS):{}
   const providerNonce=process.env.NEUPROSE_PROVIDER_NONCE
+  const usageScope = new AsyncLocalStorage()
 
   delete process.env.NEUPROSE_PROVIDER_HEADERS
   delete process.env.NEUPROSE_PROVIDER_NONCE
   ctx.on('llm-pi-ai/request-headers',(_request,headers,next)=>{
     for(const[key,value]of Object.entries(providerHeaders))headers.set(key,value)
-    if(providerNonce)headers.set(PROVIDER_NONCE_HEADER,providerNonce)
+    if(providerNonce){
+      headers.set(PROVIDER_NONCE_HEADER,providerNonce)
+      const requestId = usageScope.getStore()
+      if (requestId) headers.set(PROVIDER_USAGE_HEADER, requestId)
+    }
     return next()
   })
 
@@ -285,7 +291,13 @@ export function apply(ctx, config) {
       await transport.request('app/budget.reserve',{...identity,attemptId:requestId},options.signal)
       reserved=true
       if(blocked(options.sessionId))throw new Error('CANCELLED: the child model admission is closed')
-      for await(const chunk of next()){
+      const source = usageScope.run(requestId, () => next()[Symbol.asyncIterator]())
+      const stream = {
+        [Symbol.asyncIterator]() { return this },
+        next: () => usageScope.run(requestId, () => source.next()),
+        return: value => usageScope.run(requestId, () => source.return?.(value) ?? { done: true, value }),
+      }
+      for await(const chunk of stream){
         if(chunk.type==='usage'){usage=chunk.usage;transport.notify('app/usage',{...identity,revision:++revision,complete:false,usage})}
         if(chunk.type==='finish')outcome=chunk.reason?.kind??'unknown'
         yield chunk
@@ -353,6 +365,24 @@ export function apply(ctx, config) {
     return{key:`${toolName}:${sig}`,label:`${toolName} · ${sig}`}
   }
   ctx.on('tools/result',exec=>{if(exec?.callId)pendingCommandApprovals.delete(exec.callId)})
+  const selectedSourcesOnly = config.tools?.length === 1 && config.tools[0].name === 'folder_read_selected'
+  if (selectedSourcesOnly) {
+    ctx.on('tools/pre-execute', (exec, next) => {
+      if (exec.name !== 'folder_read_selected' || !exec.agent?.id || rootFor(exec.agent.id) !== exec.agent.id)
+        return {kind:'deny',reason:'This conversation reads only the selected project sources.'}
+      return next()
+    })
+  }
+  if (config.tools?.some(tool => tool.name === 'docs_format_view_page')) {
+    const formattingTools = new Set(config.tools.map(tool => tool.name))
+    ctx.on('tools/pre-execute', (exec, next) => {
+      const root = rootFor(exec.agent?.id)
+      if (!root || root !== exec.agent?.id || !formattingTools.has(exec.name)) {
+        return {kind:'deny',reason:'This Word formatting task only authorizes its native formatting and visual inspection tools'}
+      }
+      return next()
+    })
+  }
   if(config.commandMode==='ask')ctx.on('tools/pre-execute',async(exec,next)=>{
     if (['run_python','exec_command'].includes(exec.name) || scriptTools.has(exec.name)) {
       try {
@@ -389,6 +419,7 @@ export function apply(ctx, config) {
     }
   })
   ctx.on('agent/created',({agent})=>{
+    if (selectedSourcesOnly) agent.ctx.tools.restrict({allow: ['folder_read_selected']})
     const child=children.get(agent.id)
     if(child){
       const parent=ctx.agents.get(child.parentSessionId),root=rootFor(child.parentSessionId)
@@ -478,7 +509,7 @@ export function apply(ctx, config) {
     ctx.tools.register({
       name: tool.name, description: tool.description, parameters: tool.inputSchema,
       output: { schema: {}, render: (_args, value) => tool.imageOutput === 'page-image'
-        ? [{ type: 'text', text: 'Authorized page image.' }, { type: 'image', attachment: value.attachment }]
+        ? [{ type: 'text', text: value.label ?? 'Authorized page image.' }, { type: 'image', attachment: value.attachment }]
         : [{ type: 'text', text: JSON.stringify(value) }] },
       execute: async (input, exec) => {
         const root = rootFor(exec.agent?.id)
@@ -492,7 +523,7 @@ export function apply(ctx, config) {
         if (tool.imageOutput !== 'page-image') return result
         const stillAdmitted = () => !exec.signal?.aborted && rootFor(exec.agent.id) === root && bindings.get(root) === binding && !blocked(exec.agent.id)
         if (!stillAdmitted()) throw new Error('CANCELLED: the page image request stopped')
-        if (tool.name !== 'image2ppt_read_page_image' || result?.kind !== 'page-image-transfer' || typeof result.id !== 'string' || !Number.isSafeInteger(result.bytes) || result.bytes < 12 || result.bytes > 32 * 1024 * 1024 || !['image/png','image/jpeg','image/webp','image/gif'].includes(result.mediaType)) throw new Error('CAPABILITY_DENIED: invalid page image transfer')
+        if (!['image2ppt_read_page_image', 'docs_format_view_page'].includes(tool.name) || result?.kind !== 'page-image-transfer' || typeof result.id !== 'string' || !Number.isSafeInteger(result.bytes) || result.bytes < 12 || result.bytes > 32 * 1024 * 1024 || !['image/png','image/jpeg','image/webp','image/gif'].includes(result.mediaType)) throw new Error('CAPABILITY_DENIED: invalid page image transfer')
         const chunks = []
         let data
         try {
@@ -512,7 +543,7 @@ export function apply(ctx, config) {
           if (!stillAdmitted()) throw new Error('CANCELLED: the page image request stopped')
           const receipt = await transport.request('app/tool.execute', { ...identity, imageDelivered: { id: result.id } }, exec.signal)
           if (!stillAdmitted() || receipt?.delivered !== true) throw new Error('CANCELLED: the page image delivery was not confirmed')
-          return { attachment }
+          return { attachment, label: typeof result.label === 'string' ? result.label.slice(0, 500) : undefined }
         } finally {
           for (const chunk of chunks) chunk.fill(0)
           data?.fill(0)

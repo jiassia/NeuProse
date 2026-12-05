@@ -1,0 +1,72 @@
+import React, { useState } from 'react'
+import type { Lang } from '@neuprose/i18n'
+import { workspaceFactSourceKey, type AgentWorkspaceFact, type AgentWorkspaceProjection } from '../../../agent-runtime/src/ui-contracts'
+import type { WorkspaceNavigation } from './types'
+import { tV3Panel } from './i18n/strings-panel'
+
+export function WorkspaceFacts({ folder, navigation, lang }: {
+  folder: AgentWorkspaceProjection
+  navigation: WorkspaceNavigation
+  lang: Lang
+}) {
+  const [editing, setEditing] = useState('')
+  const [storyKind, setStoryKind] = useState<AgentWorkspaceFact['storyKind']>()
+  const fact = folder.facts?.find(item => item.label === editing)
+  const orderedFacts = [...folder.facts ?? []].sort((a, b) => (a.storyOrder ?? Infinity) - (b.storyOrder ?? Infinity))
+  const sources = new Map((navigation.factSources ?? []).map(file => [workspaceFactSourceKey(file), file]))
+  const projectWorkspaceId = folder.projectWorkspaceId
+  return (
+    <details className="ai-v3-workspace-facts">
+      <summary>{tV3Panel(lang, 'folderFacts')} ({folder.facts?.length ?? 0})</summary>
+      <label>{tV3Panel(lang, 'folderFacts')}
+        <select aria-label={tV3Panel(lang, 'folderFacts')} value={fact?.label ?? ''} onChange={e => {
+          setEditing(e.target.value); setStoryKind(folder.facts?.find(item => item.label === e.target.value)?.storyKind)
+        }}>
+          <option value="">{tV3Panel(lang, 'newFact')}</option>
+          {orderedFacts.map(item => <option key={item.label} value={item.label}>{item.storyOrder ? `${item.storyOrder} · ` : ''}{item.label}</option>)}
+        </select>
+      </label>
+      {fact?.passages?.some(passage => passage.revision !== fact.revision) && <div role="status">
+        <strong>{tV3Panel(lang, 'reviewPending')}</strong>
+        <ul>{fact.passages.filter(passage => passage.revision !== fact.revision).map(passage =>
+          <li key={JSON.stringify([passage.path, passage.offset])}>{passage.path} · ¶ {passage.paragraphs.join(', ')}</li>)}</ul>
+      </div>}
+      <form key={fact?.revision ?? String(folder.facts?.length ?? 0)} onSubmit={event => {
+        event.preventDefault()
+        const data = new FormData(event.currentTarget)
+        const label = fact?.label ?? String(data.get('label') ?? '').trim()
+        const value = String(data.get('value') ?? '').trim()
+        if (!label || !value) return
+        const appliesTo = String(data.get('appliesTo') ?? '').trim()
+        const exceptions = String(data.get('exceptions') ?? '').trim()
+        const sourceKey = String(data.get('source') ?? '')
+        const order = String(data.get('storyOrder') ?? '')
+        navigation.onFact?.({ type: 'workspace.fact', projectWorkspaceId, label, value,
+          ...(storyKind ? { storyKind } : {}), ...(storyKind === 'event' && order ? { storyOrder: Number(order) } : {}),
+          previous: fact?.revision ?? '', ...(exceptions ? { exceptions } : {}), ...(appliesTo ? { appliesTo } : {}), ...(sourceKey ? { sourceKey } : {}) })
+      }}>
+        <label>{tV3Panel(lang, 'storyKind')}<select value={storyKind ?? ''} onChange={e => setStoryKind((e.target.value || undefined) as AgentWorkspaceFact['storyKind'])}>
+          <option value="">{tV3Panel(lang, 'folderFacts')}</option>
+          {(['character', 'relationship', 'place', 'event'] as const).map(kind => <option key={kind} value={kind}>{tV3Panel(lang, kind)}</option>)}
+        </select></label>
+        {storyKind === 'event' && <label>{tV3Panel(lang, 'storyOrder')}<input name="storyOrder" type="number" min={1} max={1000000} step={1} defaultValue={fact?.storyOrder ?? ''} /></label>}
+        <label>{tV3Panel(lang, 'factLabel')}<input name="label" readOnly={!!fact} defaultValue={fact?.label ?? ''} required maxLength={120} /></label>
+        <label>{tV3Panel(lang, 'factValue')}<textarea name="value" defaultValue={fact?.value ?? ''} rows={2} required maxLength={600} /></label>
+        <label>{tV3Panel(lang, 'factAppliesTo')}<input name="appliesTo" defaultValue={fact?.appliesTo ?? ''} maxLength={240} /></label>
+        <label>{tV3Panel(lang, 'factExceptions')}<textarea name="exceptions" defaultValue={fact?.exceptions ?? ''} rows={2} maxLength={6000} /></label>
+        <label>{tV3Panel(lang, 'factSource')}
+          <select name="source" defaultValue="">
+            <option value="">{fact?.source ? [fact.source.path, fact.source.anchor, fact.source.version.slice(0, 18)].filter(Boolean).join(' · ') : tV3Panel(lang, 'manualFact')}</option>
+            {[...sources].map(([key, file]) => (
+              <option key={key} value={key}>{[file.name, file.anchor, file.version.slice(0, 18)].filter(Boolean).join(' · ')}</option>
+            ))}
+          </select>
+        </label>
+        <button type="submit" disabled={navigation.pending}>{tV3Panel(lang, 'confirmFact')}</button>
+        {fact && <button type="button" disabled={navigation.pending} onClick={() => navigation.onFact?.({
+          type: 'workspace.fact', projectWorkspaceId, label: fact.label, previous: fact.revision,
+        })}>{tV3Panel(lang, 'removeFact')}</button>}
+      </form>
+    </details>
+  )
+}

@@ -1,5 +1,7 @@
 import { RuntimeError } from './types'
-import type { AgentTokenUsage, AgentUsageProjection } from './ui-contracts'
+import type { AgentTokenUsage, AgentUsageModel, AgentUsageProjection } from './ui-contracts'
+
+type RequestModel = Omit<AgentUsageModel, 'requests'>
 
 export interface RuntimeUsageStore {
   getControl<T>(collection: string, key: string): T | undefined
@@ -13,8 +15,9 @@ export interface RuntimeUsageIdentity {
   requestId: string
   purpose?: string
   assistantAttemptId?: string
+  model?: RequestModel
 }
-export interface RuntimeUsageReport extends Omit<RuntimeUsageIdentity, 'purpose'> {
+export interface RuntimeUsageReport extends Omit<RuntimeUsageIdentity, 'purpose' | 'model'> {
   revision: number
   complete: boolean
   outcome?: string
@@ -35,6 +38,15 @@ const COLLECTION = 'model-request-usage'
 const FIELDS = ['inputTokens', 'outputTokens', 'totalTokens', 'cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens'] as const
 const IDENTITIES = ['groupId', 'runId', 'rootSessionId', 'sessionId', 'requestId'] as const
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+export function normalizeUsageModel(value: unknown): RequestModel | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const { id, connection, vision } = value as Partial<RequestModel>
+  if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9._:/-]{0,255}$/i.test(id) || id.includes('://') ||
+      /^(?:sk-|pk-|hf_|github_pat_|ghp_|AIza|eyJ|www\.|[a-z]:\/|(?:\d{1,3}\.){3}\d{1,3}(?:[:/]|$)|(?:https?|ftp|file|data|ssh|wss?):)/i.test(id) ||
+      /^[a-z0-9.-]+\.(?:com|org|net|io|ai|dev|cloud|local|example)(?:[:/]|$)/i.test(id)) return undefined
+  return { id, ...(typeof connection === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(connection) ? { connection } : {}),
+    ...(typeof vision === 'boolean' ? { vision } : {}) }
+}
 function identity(input: RuntimeUsageIdentity): void {
   for (const field of IDENTITIES)
     if (typeof input?.[field] !== 'string' || !input[field].length || input[field].length > 2048)
@@ -84,6 +96,7 @@ export class RuntimeUsageLedger {
         throw new RuntimeError('PROTOCOL_MISMATCH', 'Stored runtime usage contains an invalid request identity')
       ids.add(entry.requestId)
       const usage = normalizedUsage(entry.usage)
+      const model = normalizeUsageModel(entry.model)
       requests.push({
         groupId: entry.groupId, runId: entry.runId, rootSessionId: entry.rootSessionId,
         sessionId: entry.sessionId, requestId: entry.requestId,
@@ -92,6 +105,7 @@ export class RuntimeUsageLedger {
         ...(entry.assistantAttemptId !== undefined ? { assistantAttemptId: entry.assistantAttemptId } : {}),
         ...(entry.outcome !== undefined ? { outcome: entry.outcome } : {}),
         ...(usage ? { usage } : {}),
+        ...(model ? { model } : {}),
       })
     }
     return { schemaVersion: 1, requests }
@@ -103,6 +117,7 @@ export class RuntimeUsageLedger {
 
   register(input: RuntimeUsageIdentity): void {
     identity(input); optionalText(input.purpose); optionalText(input.assistantAttemptId)
+    const model = normalizeUsageModel(input.model)
     const group = this.read(input.groupId)
     const existing = group.requests.find(request => request.requestId === input.requestId)
     if (existing) {
@@ -115,6 +130,7 @@ export class RuntimeUsageLedger {
       sessionId: input.sessionId, requestId: input.requestId,
       ...(input.purpose !== undefined ? { purpose: input.purpose } : {}),
       ...(input.assistantAttemptId !== undefined ? { assistantAttemptId: input.assistantAttemptId } : {}),
+      ...(model ? { model } : {}),
       revision: -1, complete: false,
     })
     this.write(input.groupId, group)
@@ -163,8 +179,15 @@ export class RuntimeUsageLedger {
     const modelRequests = budget ?? group.requests.length
     const reported: AgentTokenUsage = {}
     const fieldReportedRequests: AgentUsageProjection['fieldReportedRequests'] = {}
+    const models = new Map<string, AgentUsageModel>()
     let reportedRequests = 0
     for (const request of group.requests) {
+      if (request.model) {
+        const key = JSON.stringify(request.model)
+        const entry = models.get(key) ?? { ...request.model, requests: 0 }
+        entry.requests++
+        models.set(key, entry)
+      }
       if (request.usage === undefined) continue
       reportedRequests++
       for (const field of FIELDS) {
@@ -184,6 +207,7 @@ export class RuntimeUsageLedger {
       reportedRequests,
       unknownRequests: Math.max(modelRequests, group.requests.length) - reportedRequests,
       pendingRequests: group.requests.filter(request => !request.complete).length,
+      ...(models.size ? { models: [...models.values()] } : {}),
       reported,
       fieldReportedRequests,
     }

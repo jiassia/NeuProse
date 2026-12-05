@@ -92,7 +92,10 @@ transport.onRequest(async (method, params) => {
     const account = !readOnly && provider.protocol === 'deepseek-account'
     if (account && (provider.baseURL !== 'https://api.deepseek.com/anthropic' || provider.apiKey || !provider.accountSession || headerEntries.length))
       throw new Error('MODEL_UNAVAILABLE: invalid DeepSeek account configuration')
-    if(!account&&(!provider.apiKey||Object.keys(provider.bodyExtras??{}).length||endpoint.search))compatibilityBridge=await createProviderCompatibilityBridge(provider)
+    if (!readOnly && !account) {
+      const needsCompatibility = !provider.apiKey || Object.keys(provider.bodyExtras ?? {}).length > 0 || Boolean(endpoint.search)
+      compatibilityBridge = await createProviderCompatibilityBridge(provider, { observationOnly: !needsCompatibility })
+    }
     const contextWindow = provider.contextWindow ?? 128000
     const maxTokens = provider.maxTokens ?? 8192
     if (contextWindow < maxTokens + 4096) throw new Error('MODEL_UNAVAILABLE: insufficient context/output budget')
@@ -163,7 +166,17 @@ transport.onRequest(async (method, params) => {
     })}
     subscription = current
     ;(async()=>{
-      try{for await(const notification of current.stream){if(subscription===current&&!current.closed)transport.notify('host.event',{...notification,runId:current.runId})}}
+      try {
+        for await (const notification of current.stream) {
+          if (subscription !== current || current.closed) continue
+          // The SDK fills missing usage with zeros. Only the configured endpoint can attest its counters.
+          if (compatibilityBridge && notification.method === 'app/usage') {
+            const { usage: _sdkUsage, ...params } = notification.params
+            const usage = compatibilityBridge.usageFor(params.requestId, params.complete)
+            transport.notify('host.event', { ...notification, params: { ...params, ...(usage ? { usage } : {}) }, runId: current.runId })
+          } else transport.notify('host.event', { ...notification, runId: current.runId })
+        }
+      }
       catch(error){if(subscription===current&&!current.closed)transport.notify('host.error',{runId:current.runId,message:error.message})}
     })()
     await client.request('app/session.bind',{sessionId:params.sessionId,runId:params.runId})

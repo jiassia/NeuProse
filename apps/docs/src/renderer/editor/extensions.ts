@@ -3450,6 +3450,8 @@ export const DocProtected = Node.create({
       redact: { default: null as string | null, rendered: false },
 
       styleId: { default: null as string | null },
+      formatInlinePicture: { default: false, rendered: false },
+      keepNext: { default: null as boolean | null, rendered: false },
 
       pageBreakBefore: { default: false },
       label: { default: '' },

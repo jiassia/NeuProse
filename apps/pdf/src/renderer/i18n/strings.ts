@@ -1,3 +1,4 @@
+import { readingStrings } from './strings-reading'
 import { protectStringsFor } from './protect-strings'
 
 const fillFormStrings = {
@@ -251,6 +252,7 @@ export const strings = {
   zh: {
     ...fillFormStringsFor('zh'),
     ...protectStringsFor('zh'),
+    ...readingStrings['zh'],
     ribbonTabFile: '文件',
     ribbonTabHome: '开始',
     ribbonTabAnnotate: '注释',
@@ -678,6 +680,7 @@ export const strings = {
   en: {
     ...fillFormStringsFor('en'),
     ...protectStringsFor('en'),
+    ...readingStrings['en'],
     ribbonTabFile: 'File',
     ribbonTabHome: 'Home',
     ribbonTabAnnotate: 'Annotate',
@@ -1116,6 +1119,7 @@ export const strings = {
   vi: {
     ...fillFormStringsFor('vi'),
     ...protectStringsFor('vi'),
+    ...readingStrings['vi'],
     ribbonTabFile: 'Tệp',
     ribbonTabHome: 'Trang chủ',
     ribbonTabAnnotate: 'Chú thích',
@@ -1557,6 +1561,7 @@ export const strings = {
   tr: {
     ...fillFormStringsFor('tr'),
     ...protectStringsFor('tr'),
+    ...readingStrings['tr'],
     ribbonTabFile: 'Dosya',
     ribbonTabHome: 'Giriş',
     ribbonTabAnnotate: 'Açıklama Ekle',
@@ -1996,6 +2001,7 @@ export const strings = {
   ja: {
     ...fillFormStringsFor('ja'),
     ...protectStringsFor('ja'),
+    ...readingStrings['ja'],
     ribbonTabFile: 'ファイル',
     ribbonTabHome: 'ホーム',
     ribbonTabAnnotate: '注釈',
@@ -2433,6 +2439,7 @@ export const strings = {
   ko: {
     ...fillFormStringsFor('ko'),
     ...protectStringsFor('ko'),
+    ...readingStrings['ko'],
     ribbonTabFile: '파일',
     ribbonTabHome: '홈',
     ribbonTabAnnotate: '주석',
@@ -2868,6 +2875,7 @@ export const strings = {
   fr: {
     ...fillFormStringsFor('fr'),
     ...protectStringsFor('fr'),
+    ...readingStrings['fr'],
     ribbonTabFile: 'Fichier',
     ribbonTabHome: 'Accueil',
     ribbonTabAnnotate: 'Annoter',
@@ -3316,6 +3324,7 @@ export const strings = {
   de: {
     ...fillFormStringsFor('de'),
     ...protectStringsFor('de'),
+    ...readingStrings['de'],
     ribbonTabFile: 'Datei',
     ribbonTabHome: 'Start',
     ribbonTabAnnotate: 'Anmerken',
@@ -3762,6 +3771,7 @@ export const strings = {
   es: {
     ...fillFormStringsFor('es'),
     ...protectStringsFor('es'),
+    ...readingStrings['es'],
     ribbonTabFile: 'Archivo',
     ribbonTabHome: 'Inicio',
     ribbonTabAnnotate: 'Anotar',
@@ -4207,6 +4217,7 @@ export const strings = {
   th: {
     ...fillFormStringsFor('th'),
     ...protectStringsFor('th'),
+    ...readingStrings['th'],
     ribbonTabFile: 'ไฟล์',
     ribbonTabHome: 'หน้าแรก',
     ribbonTabAnnotate: 'คำอธิบายประกอบ',
@@ -4641,6 +4652,7 @@ export const strings = {
   id: {
     ...fillFormStringsFor('id'),
     ...protectStringsFor('id'),
+    ...readingStrings['id'],
     ribbonTabFile: 'File',
     ribbonTabHome: 'Beranda',
     ribbonTabAnnotate: 'Anotasi',
@@ -5082,6 +5094,7 @@ export const strings = {
   ru: {
     ...fillFormStringsFor('ru'),
     ...protectStringsFor('ru'),
+    ...readingStrings['ru'],
     ribbonTabFile: 'Файл',
     ribbonTabHome: 'Главная',
     ribbonTabAnnotate: 'Аннотирование',
@@ -5524,6 +5537,7 @@ export const strings = {
   ar: {
     ...fillFormStringsFor('ar'),
     ...protectStringsFor('ar'),
+    ...readingStrings['ar'],
     ribbonTabFile: 'ملف',
     ribbonTabHome: 'الشريط الرئيسي',
     ribbonTabAnnotate: 'تعليق توضيحي',
@@ -5957,6 +5971,7 @@ export const strings = {
   pt: {
     ...fillFormStringsFor('pt'),
     ...protectStringsFor('pt'),
+    ...readingStrings['pt'],
     ribbonTabFile: 'Arquivo',
     ribbonTabHome: 'Página Inicial',
     ribbonTabAnnotate: 'Anotar',
@@ -6400,6 +6415,7 @@ export const strings = {
   it: {
     ...fillFormStringsFor('it'),
     ...protectStringsFor('it'),
+    ...readingStrings['it'],
     ribbonTabFile: 'File',
     ribbonTabHome: 'Home',
     ribbonTabAnnotate: 'Annota',
@@ -6847,6 +6863,7 @@ export const strings = {
   pl: {
     ...fillFormStringsFor('pl'),
     ...protectStringsFor('pl'),
+    ...readingStrings['pl'],
     ribbonTabFile: 'Plik',
     ribbonTabHome: 'Narzędzia główne',
     ribbonTabAnnotate: 'Adnotacje',
@@ -7289,6 +7306,7 @@ export const strings = {
   cs: {
     ...fillFormStringsFor('cs'),
     ...protectStringsFor('cs'),
+    ...readingStrings['cs'],
     ribbonTabFile: 'Soubor',
     ribbonTabHome: 'Domů',
     ribbonTabAnnotate: 'Anotace',
@@ -7728,6 +7746,7 @@ export const strings = {
   nl: {
     ...fillFormStringsFor('nl'),
     ...protectStringsFor('nl'),
+    ...readingStrings['nl'],
     ribbonTabFile: 'Bestand',
     ribbonTabHome: 'Start',
     ribbonTabAnnotate: 'Annoteren',
@@ -8171,6 +8190,7 @@ export const strings = {
   ms: {
     ...fillFormStringsFor('ms'),
     ...protectStringsFor('ms'),
+    ...readingStrings['ms'],
     ribbonTabFile: 'Fail',
     ribbonTabHome: 'Laman Utama',
     ribbonTabAnnotate: 'Anotasi',
@@ -8612,6 +8632,7 @@ export const strings = {
   he: {
     ...fillFormStringsFor('he'),
     ...protectStringsFor('he'),
+    ...readingStrings['he'],
     ribbonTabFile: 'קובץ',
     ribbonTabHome: 'בית',
     ribbonTabAnnotate: 'הערות',
@@ -9041,6 +9062,7 @@ export const strings = {
   hi: {
     ...fillFormStringsFor('hi'),
     ...protectStringsFor('hi'),
+    ...readingStrings['hi'],
     ribbonTabFile: 'फ़ाइल',
     ribbonTabHome: 'होम',
     ribbonTabAnnotate: 'एनोटेट',
@@ -9479,6 +9501,7 @@ export const strings = {
   'zh-TW': {
     ...fillFormStringsFor('zh-TW'),
     ...protectStringsFor('zh-TW'),
+    ...readingStrings['zh-TW'],
     ribbonTabFile: '檔案',
     ribbonTabHome: '常用',
     ribbonTabAnnotate: '註解',

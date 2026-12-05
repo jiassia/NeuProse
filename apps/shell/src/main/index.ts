@@ -30,7 +30,11 @@ import {
   webContents,
 } from 'electron'
 import type { MenuItemConstructorOptions, NativeImage, WebContents } from 'electron'
-import { atomicCopyFile, atomicWriteFile } from './atomic-write'
+import { homeDelivery } from './home-delivery'
+import { homeFormatCopy } from './home-format-copy'
+import { installHomeContinuity } from './home-continuity'
+import { createHomeMarkdownOrganizer } from './home-markdown-organizer'
+import { atomicCopyFile, atomicWriteFile, createNewFile } from './atomic-write'
 import { registerAiNamingIpc } from './ai-naming-service'
 import { tabStripOverlay } from './title-bar-overlay'
 import {
@@ -3433,6 +3437,15 @@ function folderRootPaths(): string[] {
   return [defaultSaveDir(), ...extraFolderRoots()]
 }
 
+function addFolderRoot(path: string): FolderRoot | null {
+  const extras = withExtraRoot(extraFolderRoots(), defaultSaveDir(), path)
+  if (!extras) return null
+  writeAppSetting(APP_SETTINGS_PATH(), FOLDER_ROOTS_KEY, extras)
+  ensureFolderWatchers()
+  fileIndexer?.refresh()
+  return describeExtraRoot(path)
+}
+
 function insideAnyRoot(path: string): boolean {
   return folderRootPaths().some((root) => isInsideRoot(root, path))
 }
@@ -3617,7 +3630,10 @@ function ensureFileIndexer(): FileIndexer | null {
     console.warn('[file-index] unavailable:', e instanceof Error ? e.message : e)
     return null
   }
-  fileIndexer = new FileIndexer(fileIndexStore, extractWorkerPath, {
+  const workerPath = app.isPackaged
+    ? join(process.resourcesPath, 'app.asar.unpacked', 'out', 'main', basename(extractWorkerPath))
+    : extractWorkerPath
+  fileIndexer = new FileIndexer(fileIndexStore, workerPath, {
     roots: () => folderRootPaths().filter((root) => existsSync(root)),
     extraPaths: () => [...readRecentFiles(), ...readStarredFiles()],
   })
@@ -4833,21 +4849,41 @@ function registerHomeIpc(): void {
     typeof path === 'string' && insideAnyRoot(path)
   const isRoot = (path: string) => isAnyRoot(path)
 
+  ipcMain.handle(HOME_CHANNELS.formatCopy, async (event, input) => {
+    if (event.sender !== shellWindow?.webContents) throw new Error('Choose a manuscript in the Home folder view.')
+    const abort = new AbortController()
+    const stop = () => abort.abort()
+    event.sender.once('destroyed', stop)
+    try { return await homeFormatCopy(input, isRoot, path => !!(tabManager?.findTabByPath(path) ?? findDetachedTabByPath(path)), abort.signal) }
+    finally { event.sender.removeListener('destroyed', stop) }
+  })
+
+  ipcMain.handle(HOME_CHANNELS.prepareDelivery, async (event, input) => {
+    if (event.sender !== shellWindow?.webContents) throw new Error('Select deliverables in the Home folder view.')
+    const abort = new AbortController()
+    const stop = () => abort.abort()
+    event.sender.once('destroyed', stop)
+    try { return await homeDelivery(input, isRoot, abort.signal) }
+    finally { event.sender.removeListener('destroyed', stop) }
+  })
+
+  installHomeContinuity({
+    window: () => shellWindow,
+    runtime: () => documentAgentRuntime,
+    openFolder: addFolderRoot,
+  })
+  const organizeMarkdown = createHomeMarkdownOrganizer(isRoot)
+  ipcMain.handle(HOME_CHANNELS.organizeMarkdown, (event, command) => {
+    if (event.sender !== shellWindow?.webContents) throw new Error('Select the Markdown files in the Home folder view.')
+    return organizeMarkdown(command, () => event.sender.isDestroyed())
+  })
+
   ipcMain.handle(HOME_CHANNELS.folderRoots, (): FolderRoot[] => {
 
     const roots = [describeRoot(defaultSaveDir()), ...extraFolderRoots().map(describeExtraRoot)]
     ensureFolderWatchers()
     return roots
   })
-
-  const addFolderRoot = (path: string): FolderRoot | null => {
-    const extras = withExtraRoot(extraFolderRoots(), defaultSaveDir(), path)
-    if (!extras) return null
-    writeAppSetting(APP_SETTINGS_PATH(), FOLDER_ROOTS_KEY, extras)
-    ensureFolderWatchers()
-    fileIndexer?.refresh()
-    return describeExtraRoot(path)
-  }
 
   ipcMain.handle(HOME_CHANNELS.addFolderRoot, async (): Promise<FolderRoot | null> => {
     const result = await showOpenDialogWithMemory(dialog, shellWindow, {
@@ -6352,6 +6388,11 @@ app.whenReady().then(async () => {
     builtinSkillsDirectory,
     defaultSaveDirectory: defaultSaveDir,
     writableRoots: folderRootPaths,
+    openedFolder(path) { addFolderRoot(path) },
+    sharesWindow(first, second) {
+      const owner = (wc: WebContents) => detachedWindowForWebContents(wc.id) ?? shellWindow
+      return owner(first) === owner(second)
+    },
     maxActiveSubagents: currentSubagentLimit,
     commandMode: currentCommandMode,
     setCommandMode(mode) {
@@ -6458,8 +6499,9 @@ app.whenReady().then(async () => {
       tabManager?.setTabTitleFor(wc.id, title)
       detachedSetTitleFor(wc.id, title)
     },
-    pickFiles: async (_wc, selection) =>
+    pickFiles: async (_wc, selection, defaultPath) =>
       dialog.showOpenDialog({
+        ...(defaultPath ? { defaultPath } : {}),
         title: selection === 'directory' ? '选择资料目录' : '附加任务材料',
         properties: selection === 'directory' ? ['openDirectory'] : ['openFile', 'multiSelections'],
       }),
@@ -6579,14 +6621,22 @@ app.whenReady().then(async () => {
                   const safeName = rawName.toLowerCase().endsWith('.pdf')
                     ? rawName
                     : `${rawName}.pdf`
-                  const outPath = uniquePathIn(defaultSaveDir(), safeName)
                   const output = await PDFDocument.create()
                   const copied = await output.copyPages(source, selected.map(({ index }) => index))
                   for (const page of copied) output.addPage(page)
-                  await atomicWriteFile(outPath, await output.save({ useObjectStreams: false }))
+                  const bytes = await output.save({ useObjectStreams: false })
+                  const destination = () => context.scope.projectWorkspaceId
+                    ? documentAgentRuntime!.index.taskDirectory(context.scope.accountScope, context.scope.projectWorkspaceId, context.scope.projectLocationVersion)
+                    : defaultSaveDir()
+                  const outPath = uniquePathIn(destination(), safeName)
+                  await createNewFile(outPath, bytes, () => {
+                    if (context.signal.aborted || resolve(destination()) !== dirname(outPath))
+                      throw new RuntimeError('CONFLICT', 'PDF extraction destination changed.')
+                  })
                   return {
                     ok: true,
                     savedPath: outPath,
+                    sha256: createHash('sha256').update(bytes).digest('hex'),
                     pageCount: copied.length,
                     pages: selected.map(({ page }) => page),
                     ...(warning ? { missingPages, warning } : {}),
@@ -6634,12 +6684,41 @@ app.whenReady().then(async () => {
   })
   const readLiveSource = async (
     scope: import('../../../../packages/agent-runtime/src/types').ConversationScope,
+    runId?: string,
   ) => {
-    const source = await readAgentSourceSnapshot(scope, (requested) => ({
-      webContents: documentAgentRuntime!.service.webContentsFor(requested),
-      title: documentAgentRuntime!.index.getDocument(requested.accountScope, requested.documentId)
-        .title,
-    }))
+    const wc = documentAgentRuntime!.service.webContentsFor(scope)
+    const source = await (async () => {
+      if (!scope.projectWorkspaceId || describeAgentDocument(wc)?.kind !== 'workspace')
+        return readAgentSourceSnapshot(scope, () => ({ webContents: wc, title: documentAgentRuntime!.index.getDocument(scope.accountScope, scope.documentId).title }))
+      const root = documentAgentRuntime!.index.taskDirectory(scope.accountScope, scope.projectWorkspaceId, scope.projectLocationVersion)
+      const binding = agentWorkspaceBinding(wc)
+      if (!binding || binding.documentId !== scope.documentId || binding.workspaceId !== scope.workspaceId)
+        throw new RuntimeError('CAPABILITY_DENIED', 'Project source binding changed.')
+      const excerpts: string[] = []
+      let cursor: string | undefined, size = 0
+      while (runId) {
+        const page = documentAgentRuntime!.router.replay(scope, cursor, 500)
+        if (page.reset) throw new RuntimeError('CONFLICT', 'The source history changed during capture.')
+        for (const event of page.events) {
+          if (event.runId !== runId || event.kind !== 'tool') continue
+          const tool = event.payload as { stage?: string; toolName?: string; result?: Record<string, unknown> }
+          const result = tool.result
+          if (tool.stage !== 'completed' || !result || !['folder_read', 'folder_table_summary'].includes(tool.toolName ?? '')) continue
+          const excerpt = JSON.stringify({ path: result.path, version: result.version, offset: result.offset, page: result.page,
+            ...(tool.toolName === 'folder_read' ? { text: result.text } : { calculation: result }) })
+          size += excerpt.length
+          if (size > 8_000_000) throw new RuntimeError('PAYLOAD_LIMIT', 'Read fewer source excerpts for this workflow.')
+          excerpts.push(excerpt)
+        }
+        if (page.events.length < 500) break
+        cursor = page.events.at(-1)!.cursor
+      }
+      const text = excerpts.join('\n\n')
+      const snapshot: Awaited<ReturnType<typeof readAgentSourceSnapshot>> = {
+        binding, title: basename(root), text, revision: createHash('sha256').update(text).digest('hex'), complete: true,
+      }
+      return snapshot
+    })()
     const documentKind = source.binding.kind
     if (documentKind === 'latex')
       throw new RuntimeError('CAPABILITY_UNSUPPORTED', 'LaTeX does not expose a presentation source snapshot')
@@ -6705,12 +6784,17 @@ app.whenReady().then(async () => {
         tabId = tabManager.openSheetsTab(undefined, { newBlank: true })
       else if (input.kind === 'markdown') tabId = tabManager.openMarkdownTab()
       else if (input.kind === 'pdf') {
+        const directory = () => input.sourceScope.projectWorkspaceId
+          ? documentAgentRuntime!.index.taskDirectory(input.sourceScope.accountScope, input.sourceScope.projectWorkspaceId, input.sourceScope.projectLocationVersion)
+          : defaultSaveDir()
         const path = uniquePathIn(
-          defaultSaveDir(),
+          directory(),
           // eslint-disable-next-line no-control-regex -- Windows file names exclude ASCII control characters.
           `${input.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 100) || 'Neuprose'}.pdf`,
         )
-        await atomicWriteFile(path, await blankPdfBuffer())
+        await createNewFile(path, await blankPdfBuffer(), () => {
+          if (resolve(directory()) !== dirname(path)) throw new RuntimeError('CONFLICT', 'PDF workflow destination changed.')
+        })
         tabId = tabManager.openPdfTab(path)
       } else throw new Error(`UNSUPPORTED_KIND: cannot create ${input.kind} workflow target`)
       const wc = tabManager.webContentsForTab(tabId)
@@ -6763,6 +6847,9 @@ app.whenReady().then(async () => {
       : join(APPS_ROOT, '..', 'tools', 'image2ppt-runtime', 'index.cjs') } : {}),
     userData: app.getPath('userData'),
     defaultSaveDirectory: defaultSaveDir,
+    projectDirectory: scope => scope.projectWorkspaceId
+      ? documentAgentRuntime!.index.taskDirectory(scope.accountScope, scope.projectWorkspaceId, scope.projectLocationVersion)
+      : undefined,
     authorizeRun: (runId) => documentAgentRuntime?.authorizeRun(runId) === true,
     authorizeVerification: (runId) => documentAgentRuntime?.authorizeVerification(runId) === true,
     saveCurrentNative: context => documentAgentRuntime!.saveCurrentNative(context),
@@ -6798,9 +6885,9 @@ app.whenReady().then(async () => {
       )
       return session ? readSlidesAgentAttention(session, runId) : undefined
     },
-    async resolveSource(scope) {
+    async resolveSource(scope, runId) {
       const reference = agentWorkflowService!.readReference(scope)
-      if (!reference) return readLiveSource(scope)
+      if (!reference) return readLiveSource(scope, runId)
       const targetBinding = agentWorkspaceBinding(
         documentAgentRuntime!.service.webContentsFor(scope),
       )

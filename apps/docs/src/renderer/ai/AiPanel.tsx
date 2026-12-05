@@ -1,6 +1,7 @@
-import { AiModelPicker, type AiModelPickerBridge, AiV3RuntimePanel, type AgentToolArgumentProjection } from '@neuprose/ui'
+import { AiModelPicker, type AiModelPickerBridge, AiV3RuntimePanel, type AiV3RuntimePanelProps, type AgentToolArgumentProjection } from '@neuprose/ui'
 import { useMemo, useState } from 'react'
 import { useDocsStreamPreview } from './stream-preview'
+import type { BackgroundWorkflowControls } from '@neuprose/ui'
 import { setAiReviewRunActive } from '@neuprose/ui/ai-review'
 
 import { aiRevisionAuthor } from './revision-author'
@@ -33,6 +34,12 @@ import { createFileNav } from '@neuprose/ui'
 export { aiRevisionAuthor }
 
 interface AiPanelProps {
+  onBackgroundWorkflow?: (controls: BackgroundWorkflowControls) => void
+  backgroundWorkflowActive?: boolean
+  renderDocumentWorkflow?: () => React.ReactNode
+  prepareChatPrompt?: AiV3RuntimePanelProps['prepareChatPrompt']
+  undoDocumentRun?: AiV3RuntimePanelProps['undoDocumentRun']
+  renderWordTemplateResult?: AiV3RuntimePanelProps['renderWordTemplateResult']
   selection: { text: string; focusToken: string; preview: React.ReactNode } | null
   onDismissSelection: () => void
   editor: Editor

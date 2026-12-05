@@ -36,6 +36,7 @@ import {
 } from '@neuprose/electron-utils'
 import { createI18n, getUiLang } from '@neuprose/i18n'
 import { generateImageTool, documentMediaRoots } from '@neuprose/ai-search'
+import { checkMarkdownResourcePaths } from './resource-check'
 import { ImageExportSessions } from './image-export'
 import { printMarkdownPdf } from './print-pdf'
 import { atomicWriteFile } from './atomic-write'
@@ -1104,6 +1105,12 @@ function registerMarkdownIpc(): void {
       })
     },
   )
+
+  ipcMain.handle(MARKDOWN_CHANNELS.checkResourcePaths, (e, paths: unknown) => {
+    if (!Array.isArray(paths) || paths.length > 128 || paths.some(path => typeof path !== 'string' || path.length > 4096))
+      throw new Error('Invalid Markdown resource list')
+    return checkMarkdownResourcePaths(savePathByWc.get(e.sender.id), paths)
+  })
 
   ipcMain.handle(MARKDOWN_CHANNELS.saveImageAs, async (e, src: unknown) => {
     if (typeof src !== 'string') return { ok: false }

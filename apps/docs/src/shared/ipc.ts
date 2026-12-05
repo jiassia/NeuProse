@@ -541,6 +541,7 @@ export interface DesktopApi {
     html: string,
     paper?: { widthTwips: number; heightTwips: number },
   ): Promise<{ ok: boolean; base64?: string; error?: string }>
+  renderNativeWordPreview(bytes: ArrayBuffer): Promise<{ ok: boolean; base64?: string; error?: string }>
 
   saveMergedPdf(
     defaultName: string,

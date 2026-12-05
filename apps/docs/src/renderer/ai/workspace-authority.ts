@@ -1,13 +1,13 @@
 import type { Node as PmNode } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
-import { BLANK_BULLET_NUM_ID, BLANK_ORDERED_NUM_ID } from '@neuprose/docx-engine'
+import { BLANK_BULLET_NUM_ID, BLANK_ORDERED_NUM_ID, resolveCtxOf } from '@neuprose/docx-engine'
 import { prepareAgentSelectionQuote } from '@neuprose/agent-runtime/ui-contracts'
 import { createLiveAuthorityHandler } from '../../../../../packages/electron-utils/src/agent-workspace-live'
 import {
   AgentWorkspaceAuthorityError,
   type AgentWorkspaceRequest,
 } from '../../../../../packages/electron-utils/src/agent-workspace-wire'
-import type { FileActionContext } from '../file-actions'
+import { buildDocBytes, type FileActionContext } from '../file-actions'
 import {
   isBlankDocument,
   getSelectionScope,
@@ -33,9 +33,11 @@ import {
   base64ToUint8Array,
   createDocsVisualHandler,
   type DocsVisualPdfRenderer,
+  renderWordSnapshot,
 } from './visual'
 import { opSignatures } from './ops'
 import type { AiPageSetupAccess } from './page-setup'
+import { sectionIndexAtBlock } from './pending-sections'
 import type { AiNotesAccess } from './note-ops'
 import { docsSourceHeaderFooter, readDocsSourceAssets } from './source-assets'
 import { docsSourceBody, sanitizeSourceValue } from './source-projection'
@@ -43,6 +45,8 @@ import { createDocsNativeCheckpoint, DOCS_AUTHOR_KEYS } from './native-checkpoin
 import { createDocsNativeSave } from './native-save'
 import { withDocsSelectionFence } from './selection-fence'
 import { projectedSelectionText } from './selection-quote'
+import { chatFormatNeedsWordPreview, createFormatNativeTools, formatInspectDefinition, formatApplyDefinition, trackFormatUndo, effectiveFormatParagraph, endFormatTask, clearFormatTask, type FormatSectionAccess } from './format-task'
+import { lineNumberingXmlOf } from '@neuprose/docx-engine'
 
 export interface DocsAuthorityDependencies {
   getContext(): FileActionContext
@@ -53,6 +57,7 @@ export interface DocsAuthorityDependencies {
   comments(): AiCommentsAccess
   headerFooter(): AiHeaderFooterAccess
   pageSetup(): AiPageSetupAccess
+  formatSections?: FormatSectionAccess
   extras(): AiDocExtras
   notes(): AiNotesAccess
   track(): AiTrack | undefined
@@ -147,14 +152,15 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
   >()
   const focusTokens = new Map<
     string,
-    { doc: PmNode; scope: SelectionScope; revision: string; generation: number; expires: number }
+    { doc: PmNode; scope: SelectionScope; revision: string; generation: number; expires: number; selectionOnly?: boolean }
   >()
   const referenceTokens = new Map<
     string,
-    { doc: PmNode; scope: SelectionScope; revision: string; generation: number; expires: number }
+    { doc: PmNode; scope: SelectionScope; revision: string; generation: number; expires: number; selectionOnly?: boolean }
   >()
   const runFocusTokens = new Map<string, string>()
   const runLimits = new Map<string, boolean>()
+  const numberLocks = new Set<string>()
   const current = () => {
     const context = deps.getContext()
     if (
@@ -182,6 +188,7 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
     return `docs:${identity}:${initialGeneration}:${sequence}`
   }
   const onTransaction = ({ transaction }: { transaction: Transaction }) => {
+    trackFormatUndo(editor, transaction)
     if (!transaction.docChanged) return
     sequence++
     for (const [scopeRunId, frozen] of scopes) {
@@ -224,7 +231,7 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
     }
   }
   editor.on('transaction', onTransaction)
-  const captureFocus = () => {
+  const captureFocus = (selectionOnly = false) => {
     current()
     const token = globalThis.crypto?.randomUUID?.() ?? `${identity}:${Date.now()}:${Math.random()}`
     for (const [id, focus] of focusTokens) if (focus.expires < Date.now()) focusTokens.delete(id)
@@ -234,6 +241,7 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
     const focus = {
       doc: editor.state.doc,
       scope: getSelectionScope(editor),
+      selectionOnly,
       revision: revision(),
       generation: initialGeneration,
       expires: Date.now() + 15 * 60_000,
@@ -278,7 +286,10 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
         fail('INVALID_ARGUMENT', 'limitToFocus requires a trusted boolean')
       if (limit === true && !scopes.get(request.guard.runId)?.scope.isRange)
         fail('FOCUS_REQUIRED', 'Limiting this Word run requires an exact selected range at Send')
-      runLimits.set(request.guard.runId, limit === true)
+      if ((request.params.input as { preserveNumbers?: boolean } | undefined)?.preserveNumbers === true)
+        numberLocks.add(request.guard.runId)
+      const token = runFocusTokens.get(request.guard.runId)
+      runLimits.set(request.guard.runId, limit === true || (!!token && focusTokens.get(token)?.selectionOnly === true))
     }
   }
   const frozenScope = (request?: AgentWorkspaceRequest): SelectionScope => {
@@ -381,6 +392,21 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
     return result
   }
   const allowed = AGENT_TOOLS.filter((definition) => !ASYNC_OR_UI_TOOLS.has(definition.name))
+  const resolveFormatContext = () => {
+    const parsed = current().doc!.parsed
+    return resolveCtxOf({ ...parsed, styles: editor.storage.listNumbering?.styles ?? parsed.styles })
+  }
+  const format = createFormatNativeTools({
+    editor, revision, resolveContext: resolveFormatContext,
+    canWrite: () => deps.canWrite('apply_ops'),
+    tracked: () => Boolean(deps.track()),
+    sectionCount: () => deps.pageSetup().list().length,
+    sectionAt: index => sectionIndexAtBlock(editor.state.doc, current().sections, index),
+    lineNumbers: () => current().sections.map(s =>
+      s.lineNumberingOverride === undefined ? lineNumberingXmlOf(s.sectPrXml) : s.lineNumberingOverride),
+    sections: deps.formatSections,
+    commitSync: deps.commitSync,
+  })
   const nativeSave = createDocsNativeSave({
     getContext: deps.getContext,
     assertCurrent: current,
@@ -456,6 +482,10 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
       }
     },
     readTools: [
+      {
+        definition: formatInspectDefinition,
+        read: (input, request) => format.inspect(input, request.guard?.runId),
+      },
       ...allowed
         .filter((tool) => READ_TOOLS.has(tool.name))
         .map((tool) => ({
@@ -478,7 +508,11 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
         read: () => ({ operations: opSignatures() }),
       },
     ],
-    writeTools: allowed
+    writeTools: [{
+      definition: formatApplyDefinition,
+      prepare: (input, request) => format.prepare(input, request.guard?.runId),
+      commit: (input, request) => format.apply(input, request.guard?.runId),
+    }, ...allowed
       .filter((tool) => !READ_TOOLS.has(tool.name))
       .map((tool) => ({
         definition: { ...tool, effect: 'write' as const },
@@ -498,7 +532,8 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
           const rev = revision()
           const scope =
             request.guard && runLimits.get(request.guard.runId) ? frozenScope(request) : null
-          if (scope?.isRange) {
+          const preserveNumbers = !!request.guard && numberLocks.has(request.guard.runId)
+          if (scope?.isRange || preserveNumbers) {
             if (!SELECTION_BODY_TOOLS.has(tool.name))
               fail(
                 'CAPABILITY_DENIED',
@@ -507,7 +542,7 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
             const pre = execute(tool.name, input, request, true)
             if (pre.isError) throwToolFailure(pre.output, rev)
             const fenced = withDocsSelectionFence(editor, scope, false, () =>
-              execute(tool.name, input, request, false),
+              execute(tool.name, input, request, false), preserveNumbers,
             )
             if (fenced.isError) throwToolFailure(fenced.output, rev)
             return input
@@ -542,6 +577,7 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
                 request.guard && runLimits.get(request.guard.runId) ? frozenScope(request) : null,
                 true,
                 () => execute(tool.name, input, request, false),
+                !!request.guard && numberLocks.has(request.guard.runId),
               )
             } finally {
               editor.view.dispatch = dispatch
@@ -553,13 +589,38 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
           }
           return after === before ? result : { ...result, mutated: true }
         },
-      })),
+      }))],
     visual: createDocsVisualHandler({
       getEditor: () => deps.getContext().editor,
       current,
       revision,
       title: () => deps.getContext().doc?.fileName ?? 'Document',
+      useNativePdf: () => chatFormatNeedsWordPreview(editor) && /^win/i.test(navigator.platform),
+      paginationHeadings: format.paginationHeadings,
+      renderNativePdf: async () => {
+        current()
+        const bytes = await buildDocBytes(deps.getContext())
+        if (!bytes) fail('HOST_UNAVAILABLE', '无法生成用于 Microsoft Word 复核的 DOCX 快照')
+        return renderWordSnapshot(bytes)
+      },
       firstSection: () => deps.pageSetup().list()[0],
+      paragraphBreaks: () => {
+        const ctx = resolveFormatContext()
+        const rules = new Map<Element, string[]>()
+        editor.state.doc.forEach((node, pos) => {
+          if (!['docParagraph', 'docHeading'].includes(node.type.name) &&
+              !(node.type.name === 'docProtected' && node.attrs.formatInlinePicture)) return
+          const element = editor.view.nodeDOM(pos)
+          if (!(element instanceof Element)) return
+          const format = effectiveFormatParagraph(node, ctx)
+          const declarations = []
+          if (format.keepNext) declarations.push('break-after:avoid-page')
+          if (format.keepLines) declarations.push('break-inside:avoid-page')
+          if (format.pageBreakBefore) declarations.push('break-before:page')
+          if (declarations.length) rules.set(element, declarations)
+        })
+        return rules
+      },
       renderPdfBytes:
         deps.visual?.renderPdfBytes ??
         (async (html, paper) => {
@@ -601,8 +662,10 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
     if (request.method === 'fence' && request.guard?.runId) {
       const runId = request.guard.runId,
         token = runFocusTokens.get(runId)
+      endFormatTask(editor, runId)
       scopes.delete(runId)
       runLimits.delete(runId)
+      numberLocks.delete(runId)
       runFocusTokens.delete(runId)
       if (token && ![...runFocusTokens.values()].includes(token)) focusTokens.delete(token)
     }
@@ -614,6 +677,7 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
     revision,
     dispose() {
       disposed = true
+      clearFormatTask(editor)
       handler.dispose()
       nativeSave.dispose()
       editor.off('transaction', onTransaction)
@@ -622,6 +686,7 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
       referenceTokens.clear()
       runFocusTokens.clear()
       runLimits.clear()
+      numberLocks.clear()
     },
   }
 }

@@ -36,6 +36,7 @@ export interface FileBrokerOptions {
   snapshotRoot: string
   policyFor(scope: ConversationScope): AccessPolicy
   workspaceFor(scope: ConversationScope): string
+  projectDirectory?(scope: ConversationScope): string | undefined
 
   openDocumentPaths?(): Promise<readonly string[]> | readonly string[]
   isAborted(context: RuntimeToolContext): boolean
@@ -80,6 +81,34 @@ function fsyncPath(path: string): void {
   } finally {
     closeSync(fd)
   }
+}
+
+/** Install a staged candidate only if the on-disk base still matches, retaining the previous bytes. */
+export function replaceFileWithSnapshot(snapshotRoot: string, scope: ConversationScope, destination: string,
+  temp: string, expected: string, sha256: string, beforeReplace?: (snapshotId: string) => void): string {
+  assertPlainFile(destination, 'Replace target')
+  const current = sha256File(destination)
+  if (current !== expected)
+    throw new RuntimeError('CONFLICT', 'The destination changed after it was imported; import it again and reapply your changes.')
+  const snapshotId = randomUUID()
+  const snapshotDir = join(snapshotRoot, createHash('sha256').update(scopeKey(scope)).digest('hex'), snapshotId)
+  mkdirSync(snapshotDir, { recursive: true })
+  copyFileSync(destination, join(snapshotDir, 'previous'), constants.COPYFILE_EXCL)
+  const meta: SnapshotMeta = {
+    snapshotId,
+    conversation: scopeKey(scope),
+    originalPath: destination,
+    previousSha256: current,
+    committedSha256: sha256,
+    createdAt: new Date().toISOString(),
+  }
+  writeFileSync(join(snapshotDir, 'meta.json'), JSON.stringify(meta), { flag: 'wx' })
+
+  beforeReplace?.(snapshotId)
+  assertPlainFile(destination, 'Replace target')
+  if (sha256File(destination) !== current) throw new RuntimeError('CONFLICT', 'The destination changed during the commit.')
+  renameSync(temp, destination)
+  return snapshotId
 }
 
 export function createFileBroker(options: FileBrokerOptions) {
@@ -202,10 +231,10 @@ export function createFileBroker(options: FileBrokerOptions) {
         inputSchema: {
           type: 'object',
           additionalProperties: false,
-          required: ['source', 'destination', 'mode'],
+          required: ['source', 'mode'],
           properties: {
             source: { type: 'string', minLength: 1, maxLength: 4096, description: 'File in the workspace (absolute or relative to it).' },
-            destination: { type: 'string', minLength: 1, maxLength: 4096, description: 'Absolute destination path.' },
+            destination: { type: 'string', minLength: 1, maxLength: 4096, description: 'In a folder conversation, use a path relative to its root. Omit it to create a file named after the source in the root. Otherwise supply an absolute path.' },
             mode: { type: 'string', enum: ['create', 'replace'] },
             expectedSha256: { type: 'string', pattern: '^[0-9a-fA-F]{64}$', description: 'For replace when the file was not imported: SHA-256 of the version you expect to overwrite.' },
           },
@@ -223,10 +252,17 @@ export function createFileBroker(options: FileBrokerOptions) {
           assertPlainFile(source, 'Commit source')
           const mode = input.mode
           if (mode !== 'create' && mode !== 'replace') throw new RuntimeError('INVALID_ARGUMENT', 'mode must be "create" or "replace".')
-          const destination = policy.check(stringArg(input.destination, 'destination'), mode).path
+          const project = options.projectDirectory?.(context.scope)
+          const name = project && mode === 'create' && input.destination === undefined ? basename(source) : stringArg(input.destination, 'destination')
+          const location = project ? resolve(project, name) : name
+          const decision = policy.check(location, mode)
+          if (project && decision.grant.kind !== 'authorized-folder') throw new RuntimeError('CAPABILITY_DENIED', 'Final documents must be saved inside the selected folder.')
+          const destination = decision.path
           if ((options.openDocumentPaths ? await options.openDocumentPaths() : []).some((p) => { try { return same(canonicalPath(p), destination) } catch { return false } }))
             throw new RuntimeError('CAPABILITY_DENIED', 'This document is open in an editor; save it with office_save.')
           if (!existsSync(dirname(destination))) throw new RuntimeError('RESOURCE_UNAVAILABLE', `Destination folder does not exist: ${dirname(destination)}`)
+          assertActive(context, 'commit files')
+          if (policy.check(location, mode).path !== destination) throw new RuntimeError('CONFLICT', 'Destination moved during commit.')
           const temp = join(dirname(destination), `.neuprose-commit-${randomUUID()}.tmp`)
           try {
             copyFileSync(source, temp, constants.COPYFILE_EXCL)
@@ -241,7 +277,7 @@ export function createFileBroker(options: FileBrokerOptions) {
                 if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new RuntimeError('ALREADY_EXISTS', `Destination already exists: ${destination}`)
                 copyFileSync(temp, destination, constants.COPYFILE_EXCL)
               }
-              return { operationId: `commit:${randomUUID()}`, mode, destination, sha256, bytes: statSync(destination).size }
+              return { operationId: `commit:${randomUUID()}`, mode, destination, savedPath: destination, sha256, bytes: statSync(destination).size }
             }
             if (!existsSync(destination)) throw new RuntimeError('RESOURCE_UNAVAILABLE', `Nothing to replace at ${destination}. Use mode "create".`)
             assertPlainFile(destination, 'Replace target')
@@ -249,28 +285,9 @@ export function createFileBroker(options: FileBrokerOptions) {
               typeof input.expectedSha256 === 'string' ? input.expectedSha256.toLowerCase() : importsOf(context.scope).get(pathKey(destination))
             if (!expected)
               throw new RuntimeError('PRECONDITION_REQUIRED', 'Import the file with files_import first, or pass expectedSha256 of the version you intend to replace.')
-            const current = sha256File(destination)
-            if (current !== expected)
-              throw new RuntimeError('CONFLICT', 'The destination changed after it was imported; import it again and reapply your changes.')
-            const snapshotId = randomUUID()
-            const snapshotDir = join(options.snapshotRoot, createHash('sha256').update(scopeKey(context.scope)).digest('hex'), snapshotId)
-            mkdirSync(snapshotDir, { recursive: true })
-            copyFileSync(destination, join(snapshotDir, 'previous'), constants.COPYFILE_EXCL)
-            const meta: SnapshotMeta = {
-              snapshotId,
-              conversation: scopeKey(context.scope),
-              originalPath: destination,
-              previousSha256: current,
-              committedSha256: sha256,
-              createdAt: new Date().toISOString(),
-            }
-            writeFileSync(join(snapshotDir, 'meta.json'), JSON.stringify(meta), { flag: 'wx' })
-
-            assertPlainFile(destination, 'Replace target')
-            if (sha256File(destination) !== current) throw new RuntimeError('CONFLICT', 'The destination changed during the commit.')
-            renameSync(temp, destination)
+            const snapshotId = replaceFileWithSnapshot(options.snapshotRoot, context.scope, destination, temp, expected, sha256)
             importsOf(context.scope).set(pathKey(destination), sha256)
-            return { operationId: `commit:${randomUUID()}`, mode, destination, sha256, bytes: statSync(destination).size, snapshotId }
+            return { operationId: `commit:${randomUUID()}`, mode, destination, savedPath: destination, sha256, bytes: statSync(destination).size, snapshotId }
           } finally {
             if (existsSync(temp)) {
               try {
@@ -303,6 +320,11 @@ export function createFileBroker(options: FileBrokerOptions) {
           const meta = JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8')) as SnapshotMeta
           if (meta.conversation !== scopeKey(context.scope)) throw new RuntimeError('CAPABILITY_DENIED', 'Snapshot belongs to another conversation.')
           const destination = options.policyFor(context.scope).check(meta.originalPath, 'replace').path
+          if ((await options.openDocumentPaths?.())?.some(path => same(canonicalPath(path), destination)))
+            throw new RuntimeError('CAPABILITY_DENIED', 'This document is open in an editor; restore through the editor.')
+          assertActive(context, 'restore files')
+          if (options.policyFor(context.scope).check(meta.originalPath, 'replace').path !== destination)
+            throw new RuntimeError('CONFLICT', 'Restore destination moved.')
           assertPlainFile(destination, 'Restore target')
           if (sha256File(destination) !== meta.committedSha256)
             throw new RuntimeError('CONFLICT', 'The file changed after the commit; restore refused to avoid losing those changes.')

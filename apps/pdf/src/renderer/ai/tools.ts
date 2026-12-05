@@ -1,9 +1,12 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
+import { includeReviewedRegions } from '../../shared/reviewed-reading'
+import type { PdfReviewedRegion } from '../../shared/ipc'
 import type { AgentToolCall, AgentToolDef, ToolExecution } from '@neuprose/agent-core'
 import type { OutlineNode } from '../OutlinePanel'
 import type { PageEntry, SearchIndex } from '../search'
 import { searchInIndex } from '../search'
 import { foldCase } from '@neuprose/ui'
+import { pdfReadingText } from '../../../../../packages/file-parse/src/pdf-reading-order'
 import { geomDispSize, pdfRectToCss, pdfToView, quadToRect, viewToPdf } from '../annotations'
 import type { PageGeom } from '../annotations'
 import { EDIT_FONTS } from '../../shared/ipc'
@@ -56,6 +59,8 @@ export interface PdfAiDeps {
   currentPage(): number
   readOnly(): boolean
 
+  confirmedReading?(origIdx: number): string | undefined
+  reviewedRegions?(origIdx: number): PdfReviewedRegion[]
   ocrText(origIdx: number): string | null
 
   selection(): { page: number; lastPage: number; text: string } | null
@@ -1270,20 +1275,17 @@ async function readPages(deps: PdfAiDeps, input: Record<string, unknown>): Promi
   for (let n = start; n <= Math.min(end, doc.numPages); n++) {
     const page = await doc.getPage(n)
     const content = await page.getTextContent()
-    let text = ''
-    for (const item of content.items) {
-      if ('str' in item) {
-        text += item.str
-        if (item.hasEOL) text += '\n'
-      }
-    }
+    let text = pdfReadingText(content.items.filter(item => 'str' in item))
     page.cleanup()
-    if (isScannedText(text)) {
+    const confirmed = deps.confirmedReading?.(n - 1)
+    if (confirmed !== undefined) text = confirmed
+    else if (isScannedText(text)) {
       const ocr = deps.ocrText(n - 1)
       if (ocr && ocr.trim()) {
         text = `(recovered by OCR; may contain recognition errors)\n${ocr}`
       }
     }
+    text = includeReviewedRegions(text, deps.reviewedRegions?.(n - 1) ?? [])
     out += `[Page ${n}]\n${text.trim()}\n\n`
     if (out.length > READ_CHUNK_CHARS) {
       out = `${out.slice(0, READ_CHUNK_CHARS)}\n… (truncated; read the rest in further calls)`

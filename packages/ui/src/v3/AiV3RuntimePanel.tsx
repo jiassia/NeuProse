@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import { History } from 'lucide-react'
 import { AiV3Panel } from './AiV3Panel'
-import { useAgentRuntime, type UseAgentRuntimeOptions } from './useAgentRuntime'
-import type { AgentInteractionProjection } from '../../../../packages/agent-runtime/src/ui-contracts'
+import { useAgentRuntime, type BackgroundDocumentWorkflow, type UseAgentRuntimeOptions } from './useAgentRuntime'
+import type { AgentInteractionProjection, AgentTaskProjection } from '../../../../packages/agent-runtime/src/ui-contracts'
 import { AiV3LegacyHistory } from './AiV3LegacyHistory'
 import { AiV3ResourcePreview } from './AiV3ResourcePreview'
 import { AiV3Checkpoints } from './AiV3Checkpoints'
@@ -10,10 +10,29 @@ import { AiV3ClarifyCard } from './AiV3ClarifyCard'
 import { AgentDockContext, useAiPanelDock } from './useAiPanelDock'
 const EMPTY_INTERACTIONS: readonly AgentInteractionProjection[] = []
 
+export interface BackgroundWorkflowControls {
+  documentId?: string | undefined
+  ready: boolean
+  wordTemplateDraft?: string | undefined
+  start(prompt: string, requestId: string, title: string): Promise<BackgroundDocumentWorkflow>
+  read(run: BackgroundDocumentWorkflow): Promise<AgentTaskProjection | undefined>
+  stop(run: BackgroundDocumentWorkflow): Promise<void>
+}
+
 export interface AiV3RuntimePanelProps extends UseAgentRuntimeOptions {
+  readonly onBackgroundWorkflow?: (controls: BackgroundWorkflowControls) => void
+  readonly backgroundWorkflowActive?: boolean
   readonly conversationExtra?: React.ReactNode | undefined
   readonly headerExtra?: React.ReactNode | undefined
   readonly topBanner?: React.ReactNode | undefined
+  readonly renderDocumentWorkflow?: (controls: {
+    start(prompt: string, requestId: string): Promise<string>
+    steer(runId: string, message: string): Promise<void>
+    stop(): void
+    ready: boolean
+    busy: boolean
+    tasks: readonly AgentTaskProjection[]
+  }) => React.ReactNode
 
   readonly [key: string]: unknown
 }
@@ -22,6 +41,14 @@ export function AiV3RuntimePanel(props: AiV3RuntimePanelProps): React.JSX.Elemen
   const runtime = useAgentRuntime(props)
   const dock = useAiPanelDock(props.open !== false)
   const { snapshot, panelProps, answerInteraction } = runtime
+  const { beginBackgroundWorkflow, readBackgroundWorkflow, stopBackgroundWorkflow } = runtime
+  const ready = Boolean(panelProps.canSend && !panelProps.busy)
+  const documentId = snapshot?.document.documentId
+  const onWorkflow = props.onBackgroundWorkflow
+  const wordTemplateDraft = snapshot?.tasks.findLast(task => task.wordChatTemplateDraft)?.wordChatTemplateDraft
+  useEffect(() => {
+    onWorkflow?.({ documentId, ready, wordTemplateDraft, start: beginBackgroundWorkflow, read: readBackgroundWorkflow, stop: stopBackgroundWorkflow })
+  }, [documentId, ready, wordTemplateDraft, onWorkflow, beginBackgroundWorkflow, readBackgroundWorkflow, stopBackgroundWorkflow])
   const interactions = snapshot?.interactions ?? EMPTY_INTERACTIONS
   const [checkpointScope, setCheckpointScope] = useState<string>()
   const currentScope = snapshot?.selectedConversationId
@@ -139,10 +166,20 @@ export function AiV3RuntimePanel(props: AiV3RuntimePanelProps): React.JSX.Elemen
       <AgentDockContext.Provider value={dock.controls}>
         <AiV3Panel
           {...panelProps}
+          canSend={panelProps.canSend && !props.backgroundWorkflowActive}
           headerExtra={headerExtra}
           utilityStrip={utilityStrip}
-          topBanner={props.topBanner ?? panelProps.topBanner}
+          topBanner={props.renderDocumentWorkflow ? <>
+            {props.topBanner ?? panelProps.topBanner}
+            {props.renderDocumentWorkflow({
+              start: runtime.startDocumentWorkflow, ready: Boolean(panelProps.canSend),
+              steer: runtime.steerDocumentWorkflow,
+              stop: () => { void panelProps.onStopTask?.() },
+              busy: Boolean(panelProps.busy), tasks: snapshot?.tasks ?? [],
+            })}
+          </> : props.topBanner ?? panelProps.topBanner}
           conversationExtra={props.conversationExtra}
+          projectFileTasks={snapshot?.tasks.filter(task => task.projectFiles?.length)}
           bottomBanner={interactionDeck}
         />
       </AgentDockContext.Provider>

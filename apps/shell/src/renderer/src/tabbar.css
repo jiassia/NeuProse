@@ -42,6 +42,14 @@
   transition: background-color var(--as-motion-exit) var(--as-ease-out);
 }
 
+.tab-offline-status {
+  flex: none;
+  margin-inline: 6px;
+  color: var(--tab-ink-dim);
+  font-size: var(--as-text-tab);
+  -webkit-app-region: no-drag;
+}
+
 .tab-bar button,
 .tab-bar input {
   -webkit-app-region: no-drag;

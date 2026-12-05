@@ -13,8 +13,13 @@ export function AiV3ResourcePreview({
   useEffect(() => {
     const node = dialog.current
     if (!node) return
+    const opener = document.activeElement
     if (typeof node.showModal === 'function') node.showModal()
     else node.setAttribute('open', '')
+    return () => {
+      if (node.open) node.close()
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
+    }
   }, [])
   const supported = /^data:image\/(?:png|jpeg|gif|webp);base64,/.test(dataUrl)
   return (
@@ -22,6 +27,12 @@ export function AiV3ResourcePreview({
       ref={dialog}
       className="ai-v3-legacy-dialog"
       aria-label="引用图片预览"
+      onClick={event => {
+        if (event.target !== event.currentTarget) return
+        const bounds = event.currentTarget.getBoundingClientRect()
+        if (event.clientX < bounds.left || event.clientX > bounds.right ||
+            event.clientY < bounds.top || event.clientY > bounds.bottom) onClose()
+      }}
       onCancel={(event) => {
         event.preventDefault()
         onClose()

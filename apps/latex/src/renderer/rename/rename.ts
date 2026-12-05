@@ -1,7 +1,8 @@
 import { indexLatexProject, type LatexProjectIndex, type LatexSourceFile, type LatexSymbol } from '../language/project-index'
-import { LATEX_CITE_COMMANDS, LATEX_REF_COMMANDS } from '../language/vocabulary'
+import { LATEX_CITE_COMMANDS, LATEX_COMMANDS, LATEX_REF_COMMANDS } from '../language/vocabulary'
+import { scanMacroUses } from './macro-uses'
 
-export type RenameKind = 'label' | 'citation'
+export type RenameKind = 'label' | 'citation' | 'macro'
 export interface RenameFile extends LatexSourceFile {
   diskRevision: string
   dirty: boolean
@@ -155,16 +156,54 @@ function argumentRanges(text: string, from: number, to: number, command: string,
   return results
 }
 
+const lineStarts = new WeakMap<RenameFile, number[]>()
 function details(file: RenameFile, from: number, to: number, command: string, definition: boolean, newName: string): RenameOccurrence {
-  const start = file.text.lastIndexOf('\n', from - 1) + 1
-  let end = file.text.indexOf('\n', to)
-  if (end < 0) end = file.text.length
-  const before = file.text.slice(start, end).replace(/\r$/, '')
-  return { fileId: file.fileId, path: file.relativePath, from, to, line: file.text.slice(0, start).split('\n').length,
-    column: from - start + 1, before, after: before.slice(0, from - start) + newName + before.slice(to - start), expected: file.text.slice(from, to), insert: newName, command, definition }
+  let starts = lineStarts.get(file)
+  if (!starts) {
+    starts = [0]
+    for (let pos = file.text.indexOf('\n'); pos >= 0; pos = file.text.indexOf('\n', pos + 1)) starts.push(pos + 1)
+    lineStarts.set(file, starts)
+  }
+  let left = 0, right = starts.length
+  while (left + 1 < right) {
+    const mid = Math.floor((left + right) / 2)
+    if (starts[mid] <= from) left = mid
+    else right = mid
+  }
+  const start = starts[left], end = left + 1 < starts.length ? starts[left + 1] - 1 : file.text.length
+  const prefixStart = Math.max(start, from - 240), suffixEnd = Math.min(end, to + 240)
+  const prefix = (prefixStart > start ? '…' : '') + file.text.slice(prefixStart, from)
+  const suffix = file.text.slice(to, suffixEnd).replace(/\r$/, '') + (suffixEnd < end ? '…' : '')
+  const expected = file.text.slice(from, to)
+  return { fileId: file.fileId, path: file.relativePath, from, to, line: left + 1,
+    column: from - start + 1, before: prefix + expected + suffix, after: prefix + newName + suffix, expected, insert: newName, command, definition }
 }
 
+const macroCache = new WeakMap<RenameFile, ReturnType<typeof scanMacroUses>>()
+function macroTokens(file: RenameFile) {
+  let tokens = macroCache.get(file)
+  if (!tokens) { tokens = scanMacroUses(file.text); macroCache.set(file, tokens) }
+  return tokens
+}
 function occurrences(snapshot: RenameSnapshot, target: RenameTarget, newName: string): { hits: RenameOccurrence[]; missing: boolean } {
+  if (target.kind === 'macro') {
+    const sources = snapshot.files.filter(file => snapshot.scope.has(file.fileId) && /\.tex$/i.test(file.relativePath))
+    const hits = []
+    let missing = sources.length !== 1
+    for (const file of sources) {
+      const { uses, complete, documentStart } = macroTokens(file)
+      const defs = snapshot.index.macros.filter(macro => macro.fileId === file.fileId && macro.name === '\\' + target.name)
+      if (!complete || defs.some(def => !['newcommand', 'DeclareMathOperator'].includes(def.command) || def.from >= documentStart ||
+        !uses.some(use => use.start === def.from + 1 && use.depth === 0))) missing = true
+      for (const use of uses) if (use.name === target.name) {
+        if (hits.length >= 1000) { missing = true; break }
+        if (defs.length === 1 && use.start < defs[0].from) missing = true
+        const definition = defs.some(def => def.from < use.start && use.start + use.name.length <= def.to)
+        hits.push(details(file, use.start, use.start + use.name.length, use.name, definition, newName))
+      }
+    }
+    return { hits, missing }
+  }
   const files = new Map(snapshot.files.map(file => [file.fileId, file]))
   const symbols: LatexSymbol[] = target.kind === 'label'
     ? [...snapshot.index.labels, ...snapshot.index.references.filter(item => item.kind === 'reference')]
@@ -210,6 +249,12 @@ export function targetAt(snapshot: RenameSnapshot, fileId: string, offset: numbe
   }
   for (const entry of snapshot.index.bibliography) {
     if (entry.fileId === fileId && offset >= entry.from && offset <= entry.to) return { kind: 'citation', name: entry.key }
+  }
+  const file = snapshot.files.find(f => f.fileId === fileId && /\.tex$/i.test(f.relativePath))
+  if (file) {
+    const use = macroTokens(file).uses.find(item => offset >= item.start - 1 && offset <= item.start + item.name.length)
+    if (use && snapshot.index.macros.some(m => snapshot.scope.has(m.fileId) && m.name === '\\' + use.name))
+      return { kind: 'macro', name: use.name }
   }
   const unique = targets.filter((target, i) => targets.findIndex(item => item.kind === target.kind && item.name === target.name) === i)
   return unique.length === 1 ? unique[0] : null
@@ -281,7 +326,8 @@ export function createRenamePlan(snapshot: RenameSnapshot, target: RenameTarget,
   const problems = [...snapshot.problems]
   if (!newName || /[\s,{}\\%#$"'()=]/u.test(newName)) problems.push('invalid-name')
   if (newName === target.name) problems.push('same-name')
-  if (missing) problems.push('unrepresentable')
+  if (target.kind === 'macro' && (!/^[A-Za-z]+$/.test(newName) || LATEX_COMMANDS.includes(newName))) problems.push('invalid-name')
+  if (missing) problems.push(target.kind === 'macro' ? 'macro-scope' : 'unrepresentable')
   const definitions = hits.filter(hit => hit.definition)
   if (definitions.length !== 1) problems.push(definitions.length ? 'duplicate-definition' : 'missing-definition')
   if (newName && newName !== target.name && occurrences(snapshot, { ...target, name: newName }, newName).hits.length) problems.push('name-conflict')
@@ -289,7 +335,7 @@ export function createRenamePlan(snapshot: RenameSnapshot, target: RenameTarget,
     const file = snapshot.files.find(item => item.fileId === hit.fileId)
     if (file?.readOnly) problems.push(`read-only:${file.relativePath}`)
   }
-  const warnings = customWarnings(snapshot, target)
+  const warnings = target.kind === 'macro' ? [] : customWarnings(snapshot, target)
   for (const issue of snapshot.index.unresolved) {
     if (!snapshot.scope.has(issue.fileId) || !knownCommands.has(issue.command)) continue
     const file = snapshot.files.find(item => item.fileId === issue.fileId)

@@ -1,6 +1,19 @@
 import { AI_PROVIDERS } from './providers'
 import { thinkingShapeFor } from './thinking-effort'
-import type { AiCompletionSettings, AiInlineCompletionSettings, AiProviderConfig, AiProviderId, AiSettings } from './types'
+import type { AiCompletionSettings, AiInlineCompletionSettings, AiProviderConfig, AiProviderId, AiSettings, CompletionServiceId } from './types'
+
+export const COMPLETION_SERVICES = [
+  { id: 'sapling', label: 'Sapling Autocomplete', model: '',
+    endpoint: 'https://api.sapling.ai/api/v1/complete' },
+  { id: 'deepseek-fim', label: 'DeepSeek FIM (Beta)', model: 'deepseek-flash',
+    endpoint: 'https://api.deepseek.com/beta/completions' },
+  { id: 'codestral', label: 'Mistral Codestral', model: 'codestral-latest',
+    endpoint: 'https://api.mistral.ai/v1/fim/completions' },
+] as const
+
+export function completionService(id: unknown) {
+  return COMPLETION_SERVICES.find(service => service.id === id)
+}
 
 const LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 
@@ -10,17 +23,26 @@ export function normalizeInlineCompletionSettings(value: unknown): AiInlineCompl
   return { acceptKey: raw.acceptKey === 'Alt+Enter' ? 'Alt+Enter' : 'Tab' }
 }
 
-export function normalizeCompletionSettings(value: unknown): AiCompletionSettings {
+export function normalizeCompletionSettings(value: unknown, providers?: AiSettings['providers']): AiCompletionSettings {
   const raw = value && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown> : {}
-  const provider = typeof raw.provider === 'string' && AI_PROVIDERS.some(p => p.id === raw.provider)
-    ? raw.provider as AiProviderId : undefined
-  const model = typeof raw.model === 'string' ? raw.model.slice(0, 256) : ''
-  const thinking = typeof raw.thinking === 'string' && (LEVELS as readonly string[]).includes(raw.thinking)
+  const service = completionService(raw.provider)
+  const unsupported = raw.provider === 'codex' || (raw.provider === 'deepseek' && providers?.deepseek?.deepseekAuth === 'account')
+  const provider = unsupported ? undefined : service?.id ?? AI_PROVIDERS.find(p => p.id === raw.provider)?.id
+  const keys: Partial<Record<CompletionServiceId, string>> = {}
+  if (raw.apiKeys && typeof raw.apiKeys === 'object') {
+    for (const { id } of COMPLETION_SERVICES) {
+      const key = (raw.apiKeys as Record<string, unknown>)[id]
+      if (typeof key === 'string' && key.trim()) keys[id] = key.trim().slice(0, 8192)
+    }
+  }
+  const model = !unsupported && service?.id !== 'sapling' && typeof raw.model === 'string' ? raw.model.slice(0, 256) : ''
+  const thinking = provider && !service && typeof raw.thinking === 'string' && (LEVELS as readonly string[]).includes(raw.thinking)
     ? raw.thinking as AiCompletionSettings['thinking'] : 'auto'
   return {
     enabled: raw.enabled !== false,
     ...(provider ? { provider } : {}),
+    ...(Object.keys(keys).length ? { apiKeys: keys } : {}),
     ...(typeof raw.customEndpointId === 'string' && raw.customEndpointId
       ? { customEndpointId: raw.customEndpointId.slice(0, 64) } : {}),
     model,
@@ -28,30 +50,31 @@ export function normalizeCompletionSettings(value: unknown): AiCompletionSetting
   }
 }
 
-export interface CompletionTarget {
-  provider: AiProviderId
-  config: AiProviderConfig
-}
+export type CompletionTarget = { config: AiProviderConfig } & (
+  { provider: AiProviderId; service?: undefined } |
+  { provider: CompletionServiceId; service: (typeof COMPLETION_SERVICES)[number] }
+)
 
 /** Resolve the explicitly selected connection without touching the active chat selection. */
 export function resolveCompletionTarget(settings: AiSettings): CompletionTarget | null {
-  const selection = normalizeCompletionSettings(settings.completion)
-  if (!selection.provider || !selection.model.trim()) return null
-  let config: AiProviderConfig | undefined
+  const selection = normalizeCompletionSettings(settings.completion, settings.providers)
+  const service = completionService(selection.provider)
+  if (!selection.provider || (!selection.model.trim() && service?.id !== 'sapling')) return null
+  if (service) return {
+    provider: service.id, service, config: { apiKey: selection.apiKeys?.[service.id] ?? '', model: selection.model.trim() },
+  }
   if (selection.provider === 'custom') {
     const endpoint = settings.customEndpoints?.find(item => item.id === selection.customEndpointId)
     if (!endpoint) return null
     const { id: _id, name: _name, models: _models, model: _model, thinking: _thinking,
       apiKey, baseUrl, ...profile } = endpoint
-    config = { apiKey, baseUrl, model: selection.model.trim(), profile }
-  } else {
-    const saved = settings.providers[selection.provider]
-    if (!saved) return null
-    config = { ...saved, model: selection.model.trim() }
+    return { provider: 'custom', config: { apiKey, baseUrl, model: selection.model.trim(), profile } }
   }
-  // Chat thinking must never leak into completion settings.
+  const provider = AI_PROVIDERS.find(p => p.id !== 'codex' && p.id === selection.provider)?.id
+  if (!provider || !settings.providers[provider]) return null
+  const config = { ...settings.providers[provider], model: selection.model.trim() }
   delete config.thinking
-  return { provider: selection.provider, config }
+  return { provider, config }
 }
 
 export interface CompletionCapability {
@@ -59,7 +82,7 @@ export interface CompletionCapability {
   levels: readonly AiCompletionSettings['thinking'][]
   effective?: AiCompletionSettings['thinking']
   valid: boolean
-  protocol: 'openai-compatible' | 'openai-responses' | 'codex-app-server' | 'gemini' |
+  protocol: 'openai-compatible' | 'openai-responses' | 'gemini' |
     'toggle-structured' | 'toggle-qwen' | 'provider-default'
 }
 
@@ -82,6 +105,7 @@ export function completionCapability(
   const model = target.config.model.toLowerCase()
   let levels: readonly AiCompletionSettings['thinking'][] = []
   let protocol: CompletionCapability['protocol'] = 'provider-default'
+  if (target.service) return { kind: 'unavailable', levels, valid: selection.thinking === 'auto', protocol }
   if (target.provider === 'deepseek' && target.config.deepseekAuth !== 'account' &&
       official(target.config.baseUrl, 'api.deepseek.com') &&
       ['deepseek-flash', 'deepseek-v4-pro', 'deep-seek-v4.1-flash'].includes(model)) {
@@ -91,9 +115,6 @@ export function completionCapability(
       model === 'gpt-5.3-codex') {
     levels = ['low', 'medium', 'high', 'xhigh']
     protocol = 'openai-responses'
-  } else if (target.provider === 'codex' && model === 'gpt-5.3-codex') {
-    levels = ['low', 'medium', 'high', 'xhigh']
-    protocol = 'codex-app-server'
   } else if (target.provider === 'gemini' &&
       official(target.config.baseUrl, 'generativelanguage.googleapis.com', ['/v1beta'])) {
     // Google documents these levels per model; in particular some Flash models
@@ -145,6 +166,6 @@ export function completionCapability(
       return { kind: 'unavailable', levels: [], valid: selection.thinking === 'auto', protocol }
   }
   if (!levels.length) return { kind: 'unknown', levels, valid: selection.thinking === 'auto', protocol }
-  const effective = selection.thinking === 'auto' ? levels[0] : selection.thinking
+  const effective = selection.thinking === 'auto' ? levels[0]! : selection.thinking
   return { kind: 'level', levels, effective, valid: !!effective && levels.includes(effective), protocol }
 }

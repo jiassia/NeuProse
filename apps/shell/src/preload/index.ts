@@ -188,6 +188,13 @@ const homeApi: HomeApi = {
     ipcRenderer.on('ai:stream-chunk', listener)
     return () => ipcRenderer.removeListener('ai:stream-chunk', listener)
   },
+  prepareDelivery: input => ipcRenderer.invoke(HOME_CHANNELS.prepareDelivery, input),
+  formatCopy: input => ipcRenderer.invoke(HOME_CHANNELS.formatCopy, input),
+  continuityCatalog: root => ipcRenderer.invoke(HOME_CHANNELS.continuityCatalog, root),
+  continuityExport: input => ipcRenderer.invoke(HOME_CHANNELS.continuityExport, input),
+  continuityImport: input => ipcRenderer.invoke(HOME_CHANNELS.continuityImport, input),
+  continuityOpen: (projectWorkspaceId, conversationId) => ipcRenderer.invoke(HOME_CHANNELS.continuityOpen, projectWorkspaceId, conversationId),
+  organizeMarkdown: input => ipcRenderer.invoke(HOME_CHANNELS.organizeMarkdown, input),
   async openPath(path) {
     if (typeof path !== 'string' || !path) throw new Error('Invalid path.')
     await ipcRenderer.invoke(HOME_CHANNELS.openPath, path)

@@ -11,7 +11,7 @@ import { buildStandaloneHtml } from '../html-export'
 import type { AiSectionState } from './page-setup'
 
 export interface DocsVisualPdfRenderer {
-  inspectPages(pdfBytes: Uint8Array): Promise<AgentVisualPageInfo[]>
+  inspectPages(pdfBytes: Uint8Array, headings?: PaginationHeading[]): Promise<AgentVisualPageInfo[]>
   renderPages(
     pdfBytes: Uint8Array,
     pages: readonly number[],
@@ -25,6 +25,10 @@ export interface DocsVisualDeps {
   revision(): string
   title(): string
   firstSection(): AiSectionState | undefined
+  paragraphBreaks?(): ReadonlyMap<Element, readonly string[]>
+  renderNativePdf?(): Promise<Uint8Array | undefined>
+  useNativePdf?(): boolean
+  paginationHeadings?(): PaginationHeading[]
   renderPdfBytes(
     html: string,
     paper?: { widthTwips: number; heightTwips: number },
@@ -37,9 +41,45 @@ interface CachedVisualPdf {
   bytes: Uint8Array
   pageCount: number
   pages: AgentVisualPageInfo[]
+  native: boolean
 }
 
 const TWIPS_PER_INCH = 1440
+
+type PaginationHeading = { anchor: string; following: string }
+type PageEdge = { top: string[]; bottom: string[] }
+const compactLine = (s: string) => s.normalize('NFKC').replace(/\s/gu, '')
+
+// Use the same native PDF as the screenshot. Row grouping keeps Word's margin
+// numbers separate from the manuscript text even when the PDF interleaves them.
+function pageEdge(items: readonly ({ str: string; transform: number[] } | { type: string })[]): PageEdge {
+  const rows = new Map<number, { x: number; text: string }[]>()
+  for (const item of items) {
+    if (!('str' in item) || !item.str.trim()) continue
+    const y = Math.round(item.transform[5]), x = item.transform[4]
+    const row = rows.get(y) ?? []
+    row.push({ x, text: item.str })
+    rows.set(y, row)
+  }
+  const lines = [...rows].sort(([a], [b]) => b - a).map(([, parts]) =>
+    compactLine(parts.sort((a, b) => a.x - b.x).map(part => part.text).join('')))
+  return { top: lines.slice(0, 8), bottom: lines.slice(-8) }
+}
+
+export function headingAcrossBoundary(bottom: string[], top: string[], headings: PaginationHeading[]) {
+  const withMargin = (line: string, text: string, exact: boolean) => {
+    const index = line.indexOf(text)
+    return index >= 0 && /^\d{0,4}$/u.test(line.slice(0, index)) && (!exact || index + text.length === line.length)
+  }
+  for (const { anchor, following } of headings) {
+    const title = compactLine(anchor), start = compactLine(following).slice(0, 18)
+    if (start.length < 4) continue
+    const at = bottom.findLastIndex(line => withMargin(line, title, true))
+    if (at >= 0 && !bottom.slice(at + 1).some(line => withMargin(line, start, false)) &&
+        top.some(line => withMargin(line, start, false))) return anchor
+  }
+  return undefined
+}
 
 // 解码主进程返回的 Base64 PDF 数据为字节数组
 export function base64ToUint8Array(base64: string): Uint8Array {
@@ -52,13 +92,23 @@ export function base64ToUint8Array(base64: string): Uint8Array {
   return out
 }
 
+export async function renderWordSnapshot(bytes: Uint8Array): Promise<Uint8Array> {
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
+  const result = await window.desktop?.renderNativeWordPreview?.(buffer)
+  if (!result?.ok || !result.base64)
+    throw new AgentWorkspaceAuthorityError('HOST_UNAVAILABLE',
+      result?.error ?? 'Microsoft Word 原生复核不可用', 'none')
+  return base64ToUint8Array(result.base64)
+}
+
 // 为当前内存活跃文档构造适配无头 printToPDF 的独立 HTML（注入物理纸张与页边距）
 export function buildDocsVisualPrintHtml(
   editor: Editor,
   title: string,
   section?: AiSectionState,
+  paragraphBreaks?: ReadonlyMap<Element, readonly string[]>,
 ): { html: string; paper?: { widthTwips: number; heightTwips: number } } {
-  const baseHtml = buildStandaloneHtml(editor.view.dom as HTMLElement, { title })
+  const baseHtml = buildStandaloneHtml(editor.view.dom as HTMLElement, { title, paragraphBreaks })
   const wIn = section ? (section.width / TWIPS_PER_INCH).toFixed(4) : '8.5000'
   const hIn = section ? (section.height / TWIPS_PER_INCH).toFixed(4) : '11.0000'
   const mtIn = section ? (section.margins.top / TWIPS_PER_INCH).toFixed(4) : '1.0000'
@@ -91,16 +141,25 @@ export function createPdfjsVisualRenderer(): DocsVisualPdfRenderer {
   }
 
   return {
-    async inspectPages(pdfBytes: Uint8Array): Promise<AgentVisualPageInfo[]> {
+    async inspectPages(pdfBytes: Uint8Array, headings = []): Promise<AgentVisualPageInfo[]> {
       const pdfjs = await loadPdfjs()
       // 传入拷贝防止 Worker transfer 分离外层缓存字节
       const task = pdfjs.getDocument({ data: pdfBytes.slice(), useWasm: false })
       const pdfDoc = await task.promise
       try {
         const infos: AgentVisualPageInfo[] = []
+        let previous: PageEdge | undefined
         for (let pageNumber = 1; pageNumber <= pdfDoc.numPages; pageNumber++) {
           const page = await pdfDoc.getPage(pageNumber)
           const viewport = page.getViewport({ scale: 1 })
+          if (headings.length && pdfDoc.numPages > 1) {
+            const edge = pageEdge((await page.getTextContent()).items)
+            if (previous) {
+              const anchor = headingAcrossBoundary(previous.bottom, edge.top, headings)
+              if (anchor) infos[infos.length - 1].separatedHeading = anchor
+            }
+            previous = edge
+          }
           infos.push({
             pageNumber,
             widthPt: Math.round(viewport.width * 100) / 100,
@@ -173,7 +232,7 @@ export function createPdfjsVisualRenderer(): DocsVisualPdfRenderer {
 export function createDocsVisualHandler(deps: DocsVisualDeps) {
   const renderer = deps.pdfRenderer ?? createPdfjsVisualRenderer()
   let cached: CachedVisualPdf | null = null
-  let inflight: { revision: string; promise: Promise<CachedVisualPdf> } | null = null
+  let inflight: { revision: string; native: boolean; promise: Promise<CachedVisualPdf> } | null = null
 
   const ensurePdfForRevision = async (): Promise<CachedVisualPdf> => {
     deps.current()
@@ -182,18 +241,26 @@ export function createDocsVisualHandler(deps: DocsVisualDeps) {
       throw new AgentWorkspaceAuthorityError('HOST_UNAVAILABLE', 'Word editor is not available', 'none')
     }
     const rev = deps.revision()
-    if (cached && cached.revision === rev) return cached
-    if (inflight && inflight.revision === rev) return inflight.promise
+    const native = deps.useNativePdf?.() === true
+    if (cached?.revision === rev && cached.native === native) return cached
+    if (inflight?.revision === rev && inflight.native === native) return inflight.promise
 
     const promise = (async (): Promise<CachedVisualPdf> => {
       if (typeof document !== 'undefined' && document.fonts?.ready) {
         await document.fonts.ready.catch(() => {})
       }
-      const { html, paper } = buildDocsVisualPrintHtml(editor, deps.title(), deps.firstSection())
-      const bytes = await deps.renderPdfBytes(html, paper)
-      const pages = await renderer.inspectPages(bytes)
+      let bytes = native ? await deps.renderNativePdf?.() : undefined
+      if (native && !bytes?.length) {
+        throw new AgentWorkspaceAuthorityError('HOST_UNAVAILABLE', 'Microsoft Word did not return a native PDF', 'none')
+      }
+      if (!bytes) {
+        const { html, paper } = buildDocsVisualPrintHtml(editor, deps.title(), deps.firstSection(), deps.paragraphBreaks?.())
+        bytes = await deps.renderPdfBytes(html, paper)
+      }
+      const pages = await renderer.inspectPages(bytes, native ? deps.paginationHeadings?.() : undefined)
       const entry: CachedVisualPdf = {
         revision: rev,
+        native,
         bytes,
         pageCount: pages.length,
         pages,
@@ -203,7 +270,7 @@ export function createDocsVisualHandler(deps: DocsVisualDeps) {
       return entry
     })()
 
-    inflight = { revision: rev, promise }
+    inflight = { revision: rev, native, promise }
     try {
       return await promise
     } finally {
@@ -218,6 +285,7 @@ export function createDocsVisualHandler(deps: DocsVisualDeps) {
         documentKind: 'docs',
         revision: entry.revision,
         pageCount: entry.pageCount,
+        ...(entry.native ? { renderer: 'microsoft-word' as const } : {}),
         pages: entry.pages,
       }
     },
@@ -240,6 +308,7 @@ export function createDocsVisualHandler(deps: DocsVisualDeps) {
         documentKind: 'docs',
         revision: entry.revision,
         pageCount: rendered.pageCount,
+        ...(entry.native ? { renderer: 'microsoft-word' as const } : {}),
         pages: rendered.pages,
       }
     },

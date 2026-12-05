@@ -12,6 +12,7 @@ import {
   ModalDialog,
   SwitchToggle,
   V2Icon,
+  agentModelLabels,
   aiPanelFontPx,
   clampAiCustomFontSize,
 } from '@neuprose/ui'
@@ -875,7 +876,7 @@ function AiModelPane({
   return (
     <div className="set-pane-sections">
       <CompletionSettings settings={settings} setSettings={setSettings} />
-      <InsetSection footer={isCodex ? t('setAiCodexHint') : deepSeekAccountMode ? undefined : t('setAiByokNote')}>
+      <InsetSection title={t('askThreadsTitle')} footer={isCodex ? t('setAiCodexHint') : deepSeekAccountMode ? undefined : t('setAiByokNote')}>
         <InsetRow
           className="set-field"
           label={t('setAiProvider')}
@@ -1002,7 +1003,7 @@ function AiModelPane({
               {modelOptions.length > 0 ? (
                 <Dropdown
                   className="set-dd"
-                  value={config.model || meta?.defaultModel || modelOptions[0]?.value}
+                  value={config.model || meta?.defaultModel || ''}
                   ariaLabel={t('setAiModelId')}
                   options={modelOptions}
                   onPick={(model) => updateConfig({ model })}
@@ -1078,6 +1079,19 @@ function AiModelPane({
             limits.turnMaxOutputSource,
           )}
         </section>
+        <InsetRow
+          className="set-field"
+          label={<label className="set-label-reset" htmlFor="set-ai-planning-model">{agentModelLabels(modelPaneLang).planning}</label>}
+          control={<>
+            <input id="set-ai-planning-model" className="as-v2-input as-v2-input--compact set-input" type="text"
+              value={config.planningModel ?? ''} placeholder={config.model || meta?.defaultModel || 'model-id'}
+              list="set-ai-planning-model-options" maxLength={256} spellCheck={false} autoComplete="off"
+              onChange={event => updateConfig({ planningModel: event.currentTarget.value })} />
+            <datalist id="set-ai-planning-model-options">
+              {modelOptions.map(option => <option value={option.value} key={option.value} />)}
+            </datalist>
+          </>}
+        />
       </InsetGroup>
 
       <InsetGroup>

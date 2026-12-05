@@ -1,5 +1,7 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { foldCase, isWordChar } from '@neuprose/ui'
+import { orderPdfTextItems } from '../../../../packages/file-parse/src/pdf-reading-order'
+import type { PdfReviewedRegion } from '../shared/ipc'
 
 export interface SearchMatch {
   pageIndex: number
@@ -17,9 +19,12 @@ interface IndexedItem {
   rot?: boolean
 
   font?: string
+  region?: boolean
 }
 
 export interface PageEntry {
+  /** Human transcription has a page anchor, not per-glyph positions. */
+  pageOnly?: boolean
 
   text: string
   lower: string
@@ -47,15 +52,6 @@ function wordBoundaryOk(text: string, start: number, len: number): boolean {
   return left && right
 }
 
-interface RawTextItem {
-  str?: string
-  transform?: number[]
-  width?: number
-  height?: number
-  hasEOL?: boolean
-  fontName?: string
-}
-
 export async function buildSearchIndex(doc: PDFDocumentProxy): Promise<SearchIndex> {
   const entries: PageEntry[] = []
   for (let n = 1; n <= doc.numPages; n++) {
@@ -63,8 +59,7 @@ export async function buildSearchIndex(doc: PDFDocumentProxy): Promise<SearchInd
     const content = await page.getTextContent()
     let text = ''
     const items: IndexedItem[] = []
-    for (const it of content.items as RawTextItem[]) {
-      if (typeof it.str !== 'string') continue
+    for (const it of orderPdfTextItems(content.items.filter(item => 'str' in item))) {
       if (it.str.length > 0) {
 
         if (it.transform) {
@@ -138,6 +133,10 @@ export function searchInIndex(
       const rects: [number, number, number, number][] = []
       for (const it of items) {
         if (it.end <= s || it.start >= e) continue
+        if (it.region) {
+          rects.push([it.x, it.y, it.x + it.w, it.y + it.h])
+          continue
+        }
         const len = it.end - it.start
         const lo = (Math.max(s, it.start) - it.start) / len
         const hi = (Math.min(e, it.end) - it.start) / len
@@ -146,9 +145,35 @@ export function searchInIndex(
         if (x2 - x1 < 0.01) continue
         rects.push([x1, it.y, x2, it.y + it.h])
       }
-      if (rects.length > 0) matches.push({ pageIndex, rects })
+      if (rects.length > 0 || index[pageIndex]?.pageOnly) matches.push({ pageIndex, rects })
     }
     if (matches.length >= MAX_MATCHES) break
   }
   return matches
+}
+
+export function reviewedPageEntry(text: string): PageEntry {
+  return { text, lower: foldCase(text), items: [], pageOnly: true }
+}
+
+export function withReviewedRegions(entry: PageEntry, regions: readonly PdfReviewedRegion[], replaceOcr = false): PageEntry {
+  if (!regions.length) return entry
+  const items: typeof entry.items = []
+  let previous = 0, text = ''
+  for (const item of entry.items) {
+    const x = item.x + item.w / 2, y = item.y + item.h / 2
+    if (replaceOcr && regions.some(({ rect: [l, b, r, t] }) => x >= l && x <= r && y >= b && y <= t)) {
+      text += entry.text.slice(previous, item.start) + ' '.repeat(item.end - item.start)
+      previous = item.end
+    } else items.push(item)
+  }
+  text += entry.text.slice(previous)
+  for (const region of regions) {
+    text += '\n\n'
+    const start = text.length
+    text += region.text
+    const [x, y, r, t] = region.rect
+    items.push({ start, end: text.length, x, y, w: r - x, h: t - y, region: true })
+  }
+  return { ...entry, text, lower: foldCase(text), items }
 }

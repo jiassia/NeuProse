@@ -100,8 +100,13 @@ import type { PdfViewState, ZoomAnchor } from './view-state'
 import { LinkLayer } from './LinkLayer'
 import { OutlinePanel } from './OutlinePanel'
 import { CommentsPanel, type CommentEntry } from './CommentsPanel'
+import { PdfReadingReview } from './PdfReadingReview'
+import { ExtractionMark, ExtractionSelection, PdfExtraction } from './PdfExtraction'
+import type { Region } from './extraction'
+import { reviewedPageEntry, withReviewedRegions } from './search'
+import type { PdfOcrReview, PdfReviewedRegion } from '../shared/ipc'
 import { ComparePanel } from './ComparePanel'
-import { compareDocuments, type CompareResult, type PageText } from './compare-text'
+import { compareDocuments, type CompareResult, type PageDiff, type PageText } from './compare-text'
 import { AttachmentsPanel, type AttachmentRow } from './AttachmentsPanel'
 import type { OutlineNode } from './OutlinePanel'
 import {
@@ -425,10 +430,18 @@ export default function App() {
   const [currentPage, setCurrentPage] = useState(1)
   const [pageInput, setPageInput] = useState('1')
   const [sidebar, setSidebar] = useState<
-    'thumbs' | 'outline' | 'comments' | 'compare' | 'attachments' | null
+    'thumbs' | 'outline' | 'comments' | 'compare' | 'reading' | 'extraction' | 'attachments' | null
   >('thumbs')
+  const [extractionPicker, setExtractionPicker] = useState<{ doc: PDFDocumentProxy; pick: (region: Region) => void } | null>(null)
+  const [extractionMark, setExtractionMark] = useState<{ doc: PDFDocumentProxy; region: Region } | null>(null)
   const [compareResult, setCompareResult] = useState<CompareResult | null>(null)
   const [compareName, setCompareName] = useState<string | null>(null)
+  const [reviewBinding, setReviewBinding] = useState<{ path: string; sha: string; data: PdfOcrReview } | null>(null)
+  const [originalReading, setOriginalReading] = useState('')
+  const [originalReadingReady, setOriginalReadingReady] = useState(false)
+  const [reviewReload, setReviewReload] = useState(0)
+  const compareGeneration = useRef(0)
+  const [reviewedPages, setReviewedPages] = useState<Set<string>>(() => new Set())
   const [compareBusy, setCompareBusy] = useState(false)
   const [compareSwapped, setCompareSwapped] = useState(false)
   const compareSidesRef = useRef<{ mine: PageText[]; theirs: PageText[] } | null>(null)
@@ -1958,6 +1971,13 @@ export default function App() {
     pendingAttachmentAdds.length > 0 ||
     pendingAttachmentRemoves.length > 0
   const dirty = redactions.length > 0 || ordinaryDirty
+  useEffect(() => {
+    compareGeneration.current++
+    compareSidesRef.current = null
+    setCompareResult(null)
+    setCompareName(null)
+    setReviewedPages(new Set())
+  }, [doc, dirty])
 
   useEffect(() => {
     window.pdfApi.setDirty(dirty)
@@ -2174,12 +2194,82 @@ export default function App() {
     coalesceKeyRef.current = null
   }
 
+  const reviewSha = nativeSourceShaRef.current
+  const extractionEnabled = status === 'ready' && !!filePath && !!reviewSha && !dirty && !documentEncrypted
+  const extractionArmed = extractionEnabled && sidebar === 'extraction' && extractionPicker?.doc === doc
+  useEffect(() => {
+    if (sidebar !== 'extraction' || !extractionEnabled) setExtractionPicker(null)
+  }, [sidebar, extractionEnabled, doc])
+
+  const locateExtraction = (region: Region | null) => {
+    if (!region) { setExtractionMark(null); return }
+    if (!doc || !extractionEnabled) return
+    const el = scrollRef.current, visIdx = visList.indexOf(region.pageIndex)
+    if (!el || visIdx < 0) return
+    const box = pdfRectToCss(pageGeom(region.pageIndex), region.rect, scale)
+    setExtractionMark({ doc, region })
+    el.scrollTop = Math.max(0, pageTop(visIdx) + box.top + box.height / 2 - el.clientHeight / 2)
+    requestAnimationFrame(() => {
+      const page = el.querySelector(`.pdf-page[data-page="${region.pageIndex}"]`)
+      if (!page) return
+      const viewport = el.getBoundingClientRect()
+      const left = page.getBoundingClientRect().left + box.left
+      if (left < viewport.left || left + box.width > viewport.right)
+        el.scrollLeft += left + box.width / 2 - (viewport.left + el.clientWidth / 2)
+    })
+  }
+  const readingPage = visList[currentPage - 1] ?? -1
+  const activeReview = !dirty && reviewBinding?.path === filePath && reviewBinding.sha === reviewSha ? reviewBinding : null
+  useEffect(() => {
+    let active = true
+    setReviewBinding(null)
+    if (doc && filePath && reviewSha) {
+      void window.pdfApi.ocrReview(filePath, reviewSha).then(data => {
+        if (active) setReviewBinding({ path: filePath, sha: reviewSha, data })
+      }).catch(() => {})
+    }
+    return () => { active = false }
+  }, [doc, filePath, reviewSha, reviewReload])
+  useEffect(() => {
+    if (sidebar !== 'reading') return
+    let active = true
+    const recognized = ocrPages.get(readingPage)
+    setOriginalReading(recognized?.entry.text ?? '')
+    setOriginalReadingReady(Boolean(recognized))
+    if (!recognized && doc && readingPage >= 0 && readingPage < doc.numPages)
+      void searchIndexCache.get(doc).then(index => {
+        if (active) {
+          setOriginalReading(index[readingPage]?.text ?? '')
+          setOriginalReadingReady(true)
+        }
+      }).catch(() => { if (active) setOriginalReadingReady(true) })
+    return () => { active = false }
+  }, [doc, readingPage, sidebar, ocrPages, searchIndexCache])
+
+  const saveReadingReview = async (change: { page: number; text: string | null } | { id: string; region: PdfReviewedRegion | null }) => {
+    if (!activeReview || !reviewSha || !doc) return false
+    try {
+      const data = await window.pdfApi.ocrReview(filePath, reviewSha, { ...change, expectedRevision: activeReview.data.revision })
+      setReviewBinding(previous => previous === activeReview ? { ...activeReview, data } : previous)
+      return true
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : String(error))
+      setReviewReload(previous => previous + 1)
+      return false
+    }
+  }
+
   const getSearchIndex = useCallback((): Promise<SearchIndex> | null => {
     if (!doc) return null
     const base = searchIndexCache.get(doc)
-    if (ocrPages.size === 0) return base
-    return base.then((idx) => idx.map((entry, i) => ocrPages.get(i)?.entry ?? entry))
-  }, [doc, ocrPages, searchIndexCache])
+    if (!activeReview && ocrPages.size === 0) return base
+    return base.then(idx => idx.map((entry, i) => {
+      const confirmed = activeReview?.data.pages[i + 1]
+      const ocr = ocrPages.get(i)?.entry
+      const selected = confirmed !== undefined ? reviewedPageEntry(confirmed) : ocr ?? entry
+      return withReviewedRegions(selected, activeReview?.data.regions?.filter(region => region.page === i + 1) ?? [], selected === ocr)
+    }))
+  }, [doc, ocrPages, searchIndexCache, activeReview])
 
   const startOcrPass = useCallback(
     (pending: number[] | null, doneBefore = 0) => {
@@ -3502,10 +3592,11 @@ export default function App() {
   const runCompare = async (): Promise<void> => {
     if (!doc || compareBusy) return
 
-    if (!filePath || ordinaryDirty) {
+    if (!filePath || dirty) {
       showNotice(t('compareNeedsSaved'))
       return
     }
+    const generation = compareGeneration.current
     setCompareBusy(true)
     try {
       const picked = await window.pdfApi.compareReadPdf()
@@ -3520,6 +3611,8 @@ export default function App() {
       }
       const mineSide: PageText[] = mine.pages.map((text, pageIndex) => ({ pageIndex, text }))
       const theirs: PageText[] = picked.pages.map((text, pageIndex) => ({ pageIndex, text }))
+      if (compareGeneration.current !== generation) return
+      setReviewedPages(new Set())
       compareSidesRef.current = { mine: mineSide, theirs }
       setCompareName(picked.name)
       setCompareResult(compareSides(mineSide, theirs, compareSwapped))
@@ -3528,6 +3621,33 @@ export default function App() {
     } finally {
       setCompareBusy(false)
     }
+  }
+
+  const comparedPageKey = (page: PageDiff) => JSON.stringify(compareSwapped
+    ? [page.revisedPage, page.originalPage] : [page.originalPage, page.revisedPage])
+
+  const exportCompareReport = async () => {
+    if (!compareResult || !compareName) return
+    const report = {
+      method: 'extracted-page-text', original: compareSwapped ? compareName : fileName,
+      revised: compareSwapped ? fileName : compareName, equalText: compareResult.equal,
+      pages: compareResult.pages.filter(page => page.change !== 'same').map(page => ({
+        ...page, reviewed: reviewedPages.has(comparedPageKey(page)),
+      })),
+    }
+    try {
+      const bytes = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' })
+      const reader = new FileReader()
+      const encoded = await new Promise<string>((resolve, reject) => {
+        reader.onload = () => resolve(String(reader.result).split(',')[1]!)
+        reader.onerror = () => reject(reader.error)
+        reader.readAsDataURL(bytes)
+      })
+      const name = fileName.replace(/\.pdf$/i, '') + '-comparison.json'
+      const outcome = await window.pdfApi.exportAttachment(filePath, name, encoded)
+      if ('targetPath' in outcome) showNotice(t('attachmentsExported', { name }))
+      else if (!('cancelled' in outcome)) showNotice(outcome.reason)
+    } catch (err) { showNotice(err instanceof Error ? err.message : String(err)) }
   }
 
   const compareSides = (mine: PageText[], theirs: PageText[], swapped: boolean): CompareResult =>
@@ -5763,7 +5883,15 @@ export default function App() {
     pageCount: pageCountNow,
     currentPage: () => (visList[currentPage - 1] ?? 0) + 1,
     readOnly: () => readOnly,
-    ocrText: (origIdx) => ocrPages.get(origIdx)?.entry.text ?? null,
+    confirmedReading: origIdx => activeReview?.data.pages[origIdx + 1],
+    reviewedRegions: origIdx => activeReview?.data.regions?.filter(region => region.page === origIdx + 1) ?? [],
+    ocrText: (origIdx) => {
+      const entry = ocrPages.get(origIdx)?.entry
+      if (!entry) return null
+      const regions = activeReview?.data.regions?.filter(region => region.page === origIdx + 1) ?? []
+      // Exclude superseded OCR words before the confirmed region text is attached by the reader.
+      return regions.length ? withReviewedRegions(entry, regions, true).text.slice(0, entry.text.length) : entry.text
+    },
     selection: () => null,
     pendingSummary: aiPendingSummary,
     annotationSummary: aiAnnotationSummary,
@@ -7108,6 +7236,18 @@ export default function App() {
           <span>{t('compare')}</span>
         </button>
         <button
+          className={`rb-big${sidebar === 'reading' ? ' active' : ''}`}
+          disabled={status !== 'ready'}
+          onClick={() => setSidebar(v => v === 'reading' ? null : 'reading')}>
+          <span className="rb-big-icon"><V2Icon name="document" size={24} /></span>
+          <span>{t('ocrReviewTitle')}</span>
+        </button>
+        <button type="button" className={`rb-big${sidebar === 'extraction' ? ' active' : ''}`}
+          disabled={status !== 'ready'} onClick={() => setSidebar(v => v === 'extraction' ? null : 'extraction')}>
+          <span className="rb-big-icon"><IconEditText /></span>
+          <span>{t('extractTitle')}</span>
+        </button>
+        <button
           className={`rb-big${sidebar === 'attachments' ? ' active' : ''}`}
           disabled={status !== 'ready'}
           onClick={() => setSidebar((v) => (v === 'attachments' ? null : 'attachments'))}
@@ -8005,6 +8145,15 @@ export default function App() {
                   t={t}
                   result={compareResult}
                   otherName={compareName}
+                  swapped={compareSwapped}
+                  onExport={() => void exportCompareReport()}
+                  isReviewed={page => reviewedPages.has(comparedPageKey(page))}
+                  toggleReviewed={page => setReviewedPages(previous => {
+                    const next = new Set(previous), key = comparedPageKey(page)
+                    if (next.has(key)) next.delete(key)
+                    else next.add(key)
+                    return next
+                  })}
                   busy={compareBusy}
                   onPick={() => void runCompare()}
                   onSwap={() => {
@@ -8017,6 +8166,21 @@ export default function App() {
                 />
               </div>
             )}
+            {sidebar === 'reading' && (
+              <PdfReadingReview key={JSON.stringify([filePath, reviewSha, readingPage])} t={t} page={currentPage}
+                extracted={originalReading} confirmed={activeReview?.data.pages[readingPage + 1]}
+                stale={reviewBinding?.data.status === 'stale' || (reviewBinding !== null && !activeReview)}
+                partial={originalReadingReady && !originalReading.trim() && (!ocrRun || ocrRun.stop !== null)}
+                disabled={!activeReview || !doc || readingPage < 0 || readingPage >= doc.numPages}
+                close={() => setSidebar(null)}
+                save={text => doc && readingPage >= 0 && readingPage < doc.numPages ? saveReadingReview({ page: readingPage + 1, text }) : Promise.resolve(false)} />
+            )}
+            {doc && <PdfExtraction key={JSON.stringify([filePath, reviewSha])} t={t} doc={doc} source={fileName} path={filePath} sha={reviewSha}
+              active={sidebar === 'extraction'} enabled={extractionEnabled} armed={extractionArmed}
+              reviewed={activeReview?.data.regions} stale={activeReview?.data.status === 'stale'}
+              saveRegion={activeReview ? (id, region) => saveReadingReview({ id, region }) : undefined}
+              geometry={pageGeom} ocrPages={ocrPages} start={pick => setExtractionPicker({ doc, pick })}
+              cancel={() => setExtractionPicker(null)} locate={locateExtraction} close={() => setSidebar(null)} notify={showNotice} />}
             {sidebar === 'attachments' && (
               <div className="pdf-thumbs pdf-outline-pane" style={{ width: sidebarW }}>
                 <div className="pdf-outline-header">
@@ -8347,6 +8511,14 @@ export default function App() {
                                 onRenderState={pageRenderState}
                               />
                             ))}
+                          {extractionEnabled && sidebar === 'extraction' && extractionMark?.doc === doc &&
+                            extractionMark.region.pageIndex === origIdx && <ExtractionMark geom={geom} region={extractionMark.region} scale={scale} />}
+                          {extractionArmed && !isBlankPage(origIdx) && !failedPages.has(origIdx + 1) &&
+                            <ExtractionSelection t={t} geom={geom} pageIndex={origIdx} pick={region => {
+                              setExtractionPicker(null)
+                              locateExtraction(region)
+                              extractionPicker.pick(region)
+                            }} />}
                           {livePreview.has(origIdx) &&
                             (() => {
                               const lp = livePreview.get(origIdx)!

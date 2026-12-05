@@ -60,6 +60,8 @@ function sanitizeProviderConfig(input: unknown): AiProviderConfig {
     apiKey: String(raw.apiKey ?? '').slice(0, MAX_API_KEY_LENGTH),
     model: String(raw.model ?? '').slice(0, MAX_MODEL_LENGTH),
   }
+  if (typeof raw.planningModel === 'string' && raw.planningModel.trim())
+    config.planningModel = raw.planningModel.trim().slice(0, MAX_MODEL_LENGTH)
   if (raw.baseUrl !== undefined && raw.baseUrl !== null && raw.baseUrl !== '') {
     const baseUrl = sanitizeBaseUrl(raw.baseUrl)
     if (baseUrl !== undefined) config.baseUrl = baseUrl
@@ -146,6 +148,7 @@ function sanitizeCustomEndpoints(raw: unknown): AiCustomEndpoint[] {
       baseUrl: config.baseUrl ?? '',
       apiKey: config.apiKey,
       model: config.model,
+      ...(config.planningModel ? { planningModel: config.planningModel } : {}),
 
       ...(config.thinking ? { thinking: config.thinking } : {}),
       ...(models && models.length > 0 ? { models } : {}),
@@ -188,7 +191,7 @@ export function sanitizeAiSettings(input: unknown): AiSettings | null {
   const settings: AiSettings = {
     provider: provider as AiProviderId,
     providers,
-    completion: normalizeCompletionSettings(raw.completion),
+    completion: normalizeCompletionSettings(raw.completion, providers),
     inlineCompletion: normalizeInlineCompletionSettings(raw.inlineCompletion),
   }
   const modelLimits = normalizeModelLimits(raw.modelLimits, PROVIDER_IDS)

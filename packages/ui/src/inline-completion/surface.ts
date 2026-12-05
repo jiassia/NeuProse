@@ -26,7 +26,8 @@ export function createGhostLayer(doc: Document, anchor: (snapshot: InlineComplet
   const position = () => {
     if (!current || !node) return
     const point = anchor(current.snapshot)
-    if (!point || point.bottom <= 0 || point.top >= win.innerHeight || point.left < 0 || point.left >= win.innerWidth ||
+    if (!point || ![point.left, point.top, point.bottom].every(Number.isFinite) ||
+      point.bottom <= 0 || point.top >= win.innerHeight || point.left < 0 || point.left >= win.innerWidth ||
       (point.clip && (point.top < point.clip.top || point.bottom > point.clip.bottom ||
       point.left < point.clip.left || point.left >= point.clip.right))) {
       node.style.display = 'none'
@@ -42,12 +43,12 @@ export function createGhostLayer(doc: Document, anchor: (snapshot: InlineComplet
     node.style.letterSpacing = style.letterSpacing
     node.style.lineHeight = `${Math.max(1, point.bottom - point.top)}px`
     node.style.direction = style.direction
-    node.style.color = floating ? 'var(--as-text-secondary, #636368)' : style.color
+    node.style.color = floating ? 'var(--as-text-secondary)' : style.color
     node.style.opacity = floating ? '1' : '0.42'
-    node.style.background = floating ? 'var(--as-surface, #fff)' : 'transparent'
+    node.style.background = floating ? 'var(--as-surface)' : 'transparent'
     node.style.padding = floating ? '4px 6px' : '0'
     node.style.borderRadius = floating ? '6px' : '0'
-    node.style.boxShadow = floating ? '0 2px 10px rgba(0, 0, 0, 0.18)' : 'none'
+    node.style.boxShadow = floating ? 'var(--as-shadow-popover)' : 'none'
   }
   const onPointerDown = (event: PointerEvent) => { event.preventDefault(); event.stopPropagation() }
   const onClick = (event: MouseEvent) => { event.preventDefault(); event.stopPropagation(); accept() }
@@ -80,6 +81,7 @@ export function bindTypingSurface(element: HTMLElement, controller: InlineComple
   isComposing: () => boolean, isApplying: () => boolean) {
   const doc = element.ownerDocument
   let composing = false
+  let nativeCompositionInput = false
   let pending: { candidate: ReturnType<InlineCompletionController['candidate']>; text: string | null } | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
   let destroyed = false
@@ -94,6 +96,9 @@ export function bindTypingSurface(element: HTMLElement, controller: InlineComple
   const beforeInput = (event: Event) => {
     const input = event as InputEvent
     if (!event.isTrusted || isApplying()) return
+    // Chromium can dispatch the final composition input after compositionend.
+    // Let the composition handler schedule the request against the committed text.
+    if (input.inputType === 'insertCompositionText' || input.inputType === 'insertFromComposition') return
     cancelTimer()
     if (!composing && !isComposing() && input.inputType === 'insertText') {
       pending = { candidate: controller.candidate(), text: input.data }
@@ -103,6 +108,10 @@ export function bindTypingSurface(element: HTMLElement, controller: InlineComple
   const input = (event: Event) => {
     const e = event as InputEvent
     if (!event.isTrusted || isApplying()) return
+    if (e.inputType === 'insertCompositionText' || e.inputType === 'insertFromComposition') {
+      if (composing) nativeCompositionInput = true
+      return
+    }
     if (composing || isComposing() || e.isComposing) return
     if (e.inputType === 'insertText' || e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') {
       const prior = pending
@@ -110,13 +119,17 @@ export function bindTypingSurface(element: HTMLElement, controller: InlineComple
       queue(prior ?? { candidate: null, text: e.data })
     } else { pending = null; cancelTimer(); controller.interrupt() }
   }
-  const start = () => { composing = true; pending = null; cancelTimer(); controller.interrupt() }
-  const end = (event: Event) => {
-    composing = false
-    pending = null
-    if (event.isTrusted && (event as CompositionEvent).data) queue(null, 40)
+  const start = () => {
+    composing = true; nativeCompositionInput = false; pending = null; cancelTimer(); controller.interrupt()
   }
-  const blur = () => { composing = false; pending = null; cancelTimer(); controller.interrupt() }
+  const end = (event: Event) => {
+    const committed = (event.isTrusted || nativeCompositionInput) && (event as CompositionEvent).data
+    composing = false
+    nativeCompositionInput = false
+    pending = null
+    if (committed) queue(null, 40)
+  }
+  const blur = () => { composing = false; nativeCompositionInput = false; pending = null; cancelTimer(); controller.interrupt() }
   const selection = () => controller.check()
   const keydown = (event: KeyboardEvent) => {
     if (composing || isComposing() || event.isComposing || event.ctrlKey || event.metaKey || event.shiftKey) return

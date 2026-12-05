@@ -67,7 +67,11 @@ export async function save(getCtx: () => ActionCtx, quiet = false): Promise<bool
 
     const ctx = getCtx()
     await flushActiveEdit(ctx)
-    await ctx.flushNotes()
+    try {
+      await ctx.flushNotes()
+    } catch {
+      return false
+    }
 
     const r = await window.slidesApi.save()
     if (r.ok) {
@@ -108,7 +112,11 @@ export async function saveAsWithName(getCtx: () => ActionCtx, name: string | nul
   await runSerialized(async () => {
     const ctx = getCtx()
     await flushActiveEdit(ctx)
-    await ctx.flushNotes()
+    try {
+      await ctx.flushNotes()
+    } catch {
+      return
+    }
     const target = name ?? (baseName(ctx.path ?? '') || 'presentation.pptx')
     const r = await window.slidesApi.saveAs(target)
     if (r.ok) {

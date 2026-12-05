@@ -74,6 +74,8 @@ import { PresenterView } from './components/PresenterView'
 import { CustomShowDialog } from './components/CustomShowDialog'
 import { PrintDialog } from './components/PrintDialog'
 import { FindReplaceDialog } from './components/FindReplaceDialog'
+import { SlideSourcePractice } from './components/SlideSourcePractice'
+import { estimateNotesSeconds } from '../shared/speaking-plan'
 import { formatClock, type CustomShow } from './slideshow-utils'
 import { ContextMenu } from './components/ContextMenu'
 import { ShapeGalleryPopover } from './components/ShapeGalleryPopover'
@@ -149,7 +151,7 @@ import type {
   HfDialogState,
   LinkDialogState,
   RedactDialogState,
-  SlideShowState,
+  SlideShowState, TimedRehearsal, DocumentRecording,
   EditPointsState,
   UngroupedSet,
 } from './action-context'
@@ -651,8 +653,8 @@ export function App() {
   const [customShowDlgOpen, setCustomShowDlgOpen] = useState(false)
   const [findOpen, setFindOpen] = useState(false)
 
-  const [pendingRehearse, setPendingRehearse] = useState<number[] | null>(null)
-  const [pendingRecording, setPendingRecording] = useState<NarrationTake | null>(null)
+  const [pendingRehearse, setPendingRehearse] = useState<TimedRehearsal | null>(null)
+  const [pendingRecording, setPendingRecording] = useState<DocumentRecording | null>(null)
   const [showRuler, setShowRuler] = useState(false)
   const [showGrid, setShowGrid] = useState(false)
   const [showGuides, setShowGuides] = useState(false)
@@ -665,8 +667,10 @@ export function App() {
 
   const [showNotes, setShowNotes] = useState(true)
   const [notesText, setNotesText] = useState('')
+  const estimatedNotesSeconds = useMemo(() => estimateNotesSeconds(notesText), [notesText])
 
   const notesDraftRef = useRef<NotesDraft | null>(null)
+  const notesWriteRef = useRef<Promise<void> | null>(null)
 
   const notesLoadedRef = useRef<LoadedNotes | null>(null)
 
@@ -759,14 +763,29 @@ export function App() {
 
   const flushNotes = useCallback(async () => {
     const pending = notesDraftRef.current
-    if (!pending) return
+    if (!pending) return notesWriteRef.current ?? undefined
     notesDraftRef.current = null
-    const ok = await window.slidesApi.setNotes({ slideIndex: pending.index, text: pending.text })
-    if (!ok) return
-    setDirty(true)
-
-    const stored = await window.slidesApi.getNotes(pending.index)
-    notesLoadedRef.current = notesBaselineAfterFlush(notesLoadedRef.current, pending.index, stored)
+    const prior = notesWriteRef.current
+    const write = (async () => {
+      if (prior) await prior.catch(() => undefined)
+      const ok = await window.slidesApi.setNotes({ slideIndex: pending.index, text: pending.text })
+      if (!ok) throw new Error(t('ribbonNotes'))
+      const stored = await window.slidesApi.getNotes(pending.index)
+      notesLoadedRef.current = notesBaselineAfterFlush(notesLoadedRef.current, pending.index, stored)
+    })()
+    notesWriteRef.current = write
+    try {
+      await write
+    } catch (error) {
+      notesDraftRef.current ??= pending
+      setDirty(true)
+      const message = t('appStatusSaveFailed', { error: error instanceof Error ? error.message : String(error) })
+      setStatus(message)
+      showToast(message, 'error')
+      throw error
+    } finally {
+      if (notesWriteRef.current === write) notesWriteRef.current = null
+    }
   }, [])
 
   const rawFit = useCallback(
@@ -916,6 +935,9 @@ export function App() {
   const applyOpen = useCallback(
     (result: { path: string; slides: RenderSlide[]; defaultFont?: string } | null) => {
       if (!result) return
+      setPendingRehearse(null)
+      setPendingRecording(null)
+      setSlideShow(null)
       imageLoaderRef.current?.resetFailures()
       dismissQuote()
       setSlides(result.slides)
@@ -2109,6 +2131,7 @@ export function App() {
         notesLoadedRef.current = { index: current, text: t }
         setNotesText(t)
       })
+      .catch(() => undefined)
     return () => {
       cancelled = true
     }
@@ -2117,6 +2140,7 @@ export function App() {
   const onNotesChange = useCallback(
     (text: string) => {
       setNotesText(text)
+      setDirty(true)
       notesDraftRef.current = startNotesDraft(
         notesDraftRef.current,
         notesLoadedRef.current,
@@ -4423,8 +4447,15 @@ export function App() {
                           notesHeight < 60 ? t('appNotesClickToAdd') : t('appNotesPlaceholder')
                         }
                         onChange={(e) => onNotesChange(e.target.value)}
-                        onBlur={() => void flushNotes()}
+                        onBlur={() => void flushNotes().catch(() => undefined)}
                       />
+                      {notesHeight >= 72 && <div className="notes-tools">
+                        {slides[current]?.partPath && <SlideSourcePractice key={(path ?? '') + ':' + slides[current]!.partPath}
+                          documentPath={path} partPath={slides[current]!.partPath!} />}
+                        {estimatedNotesSeconds !== null && <small className="notes-estimate" title={t('appSpeakingRate')}>
+                          {t('appSpeakingPage', { time: formatClock(estimatedNotesSeconds * 1000) })}
+                        </small>}
+                      </div>}
                     </div>
                   )}
                 </div>
@@ -4547,7 +4578,7 @@ export function App() {
 
       {slideShow && slides.length > 0 && (
         <SlideShowView
-          slides={slides}
+          slides={slideShow.captured?.slides ?? slides}
           images={images}
           startAt={slideShow.startAt}
           customOrder={slideShow.customOrder}
@@ -4703,7 +4734,7 @@ export function App() {
             </h2>
             <p className="rehearse-summary">
               {t('appRehearseSummary', {
-                duration: formatClock(pendingRehearse.reduce((a, b) => a + b, 0) * 1000),
+                duration: formatClock(pendingRehearse.seconds.reduce((a, b) => a + b, 0) * 1000),
               })}
             </p>
             <div className="modal-actions as-v2-modal-footer">

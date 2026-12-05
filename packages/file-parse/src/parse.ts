@@ -29,6 +29,10 @@ const TEXT_EXTS = new Set([
   'txt',
   'md',
   'markdown',
+  'tex',
+  'bib',
+  'sty',
+  'cls',
   'csv',
   'tsv',
   'json',
@@ -89,12 +93,22 @@ export async function parseFileToText(
   filePath: string,
   opts: ParseFileOptions = {},
 ): Promise<ParsedFile> {
+  const mime = IMAGE_MIMES[extname(filePath).slice(1).toLowerCase()]
+  if (mime) return { ok: true, kind: 'image', mime }
+  try {
+    return await parseFileBytes(filePath, await readFile(filePath), opts)
+  } catch (e) {
+    return { ok: false, kind: 'text', error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+export async function parseFileBytes(filePath: string, bytes: Buffer, opts: ParseFileOptions = {}): Promise<ParsedFile> {
   const ext = extname(filePath).slice(1).toLowerCase()
   const imageMime = IMAGE_MIMES[ext]
   if (imageMime) return { ok: true, kind: 'image', mime: imageMime }
   try {
     if (TEXT_EXTS.has(ext)) {
-      const text = decodeTextBytes(await readFile(filePath))
+      const text = decodeTextBytes(bytes)
       if (text === null) {
         return {
           ok: false,
@@ -105,7 +119,6 @@ export async function parseFileToText(
       }
       return { ok: true, kind: 'text', text }
     }
-    const bytes = await readFile(filePath)
     const sniffed = sniffBinary(bytes)
     if (ext === 'pdf' && sniffed !== 'pdf') {
       return {

@@ -15,7 +15,7 @@
   position: relative;
   z-index: 20;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
   align-items: center;
   gap: 14px;
   min-height: 52px;
@@ -60,6 +60,11 @@
   position: relative;
   isolation: isolate;
   justify-self: center;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-x: auto;
+  scrollbar-width: none;
   display: inline-flex;
   flex-direction: row;
   align-items: center;
@@ -1343,9 +1348,9 @@
   position: sticky;
   top: -16px;
   z-index: 6;
-  display: flex;
+  display: grid;
+  grid-template-columns: fit-content(24%) minmax(0, max-content) minmax(min(8rem, 42%), 1fr);
   align-items: center;
-  flex-wrap: wrap;
   gap: 10px;
   padding: 4px 0 12px;
   margin-bottom: 6px;
@@ -1356,8 +1361,20 @@
 .toolbar-filters {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 8px;
+}
+
+.recents-toolbar > :is(.filter-pills, .toolbar-filters, .selection-bar) {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  white-space: nowrap;
+}
+
+.toolbar-filters > .filter-pills,
+.filter-pill,
+.selection-bar > * {
+  flex: none;
 }
 
 .filter-pills {
@@ -1365,7 +1382,6 @@
   isolation: isolate;
   display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 4px;
   padding: 3px;
   border-radius: var(--as-radius-capsule);
@@ -1500,17 +1516,18 @@
 }
 
 .file-search-group {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  margin-inline-start: auto;
+  min-width: 0;
 }
 
 .file-search {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  width: 230px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
   height: 34px;
   padding: 0 10px;
   border: 1px solid var(--as-border);
@@ -1518,14 +1535,12 @@
   background: var(--as-surface-subtle);
   color: var(--as-text-muted);
   transition:
-    width var(--as-motion-exit) var(--as-spring-ease),
     border-color var(--as-motion-fast) var(--as-ease-out),
     background-color var(--as-motion-fast) var(--as-ease-out);
 }
 
 .file-search:focus-within,
 .file-search.active {
-  width: 268px;
   background: var(--as-surface);
   border-color: var(--as-accent);
   color: var(--as-text);
@@ -1533,7 +1548,7 @@
 }
 
 .file-search input {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   border: none;
   background: transparent;
@@ -1541,6 +1556,16 @@
   font-family: inherit;
   font-size: var(--as-text-control);
   outline: none; /* focus-ring-on-parent：父容器显示焦点环 */
+  text-overflow: ellipsis;
+}
+
+.file-search input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+.file-search > svg,
+.file-search-clear {
+  flex: none;
 }
 
 .file-search-clear {
@@ -1579,6 +1604,9 @@
   align-items: baseline;
   gap: 8px;
   width: auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   margin-top: 0;
   margin-inline-end: 6px;
 }
@@ -1974,6 +2002,31 @@
   to {
     transform: rotate(360deg);
   }
+}
+
+.continuity-fields,
+.markdown-organizer-fields {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.continuity-fields :is(select, textarea),
+.markdown-organizer-fields :is(input, select, textarea) {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+}
+
+.continuity-fields p,
+.markdown-organizer-fields p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.markdown-organizer-sample {
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
 }
 
 .modal-file-list {
@@ -3069,19 +3122,21 @@
   .recent-columns .file-col-sort {
     display: none;
   }
-  .file-search-group,
-  .file-search,
-  .file-search:focus-within,
-  .file-search.active {
-    width: 100%;
-    box-sizing: border-box;
+  .recents-toolbar {
+    gap: 6px;
+  }
+  .filter-pill {
+    padding-inline: 7px;
   }
 }
 
 @media (max-width: 1020px) {
   .studio-topbar {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(48px, max-content) minmax(0, 1fr) max-content;
     gap: var(--as-space-sm);
+  }
+  .studio-topbar-actions .handoff-import-label {
+    display: none;
   }
   .content {
     padding: 14px 16px 28px;

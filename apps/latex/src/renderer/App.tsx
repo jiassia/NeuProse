@@ -7,6 +7,7 @@ import { aiPanelInitiallyOpen, rememberAiPanelOpen, V2Icon, type FindFocusReques
 import type { LatexCompileResult, LatexCompilerStatus, LatexDiagnostic, LatexFileContent, LatexReadOnlyReason, LatexWorkspace } from '../shared/ipc'
 import { createLatexFindTarget, detectActiveLatexFormats, parseBibTex, type LatexCompletionData, type LatexFormatAction } from './language'
 import { SourceContextMenu, type SourceMenuAnchor } from './components/SourceContextMenu'
+import { environmentRepair } from './language/environment-repair'
 import { syncSelectionLines } from './language/sync-selection'
 import { FloatingFormatBar } from './components/FloatingFormatBar'
 import { formatFailureLabel, formatLabel } from './format-strings'
@@ -1071,6 +1072,22 @@ export default function App({ initialLanguage }: { initialLanguage: Lang }) {
     const doc = docsRef.current.get(diagnostic.fileId)
     return !!version && (doc ? matchesDiagnostics(doc, version) && diagnostic.line <= doc.state!.doc.lines : 'revision' in version)
   }
+  const repairFor = (diagnostic: LatexDiagnostic) => {
+    const id = diagnostic.fileId
+    if (!id || !diagnostic.line || id !== activeId || !canLocateDiagnostic(diagnostic)) return
+    const doc = docsRef.current.get(id), state = doc?.state
+    if (!state || doc.readOnlyReason || doc.conflict || doc.diskError) return
+    const repair = environmentRepair(state.doc, diagnostic.message, diagnostic.line)
+    if (!repair) return
+    const source = compileSnapshotRef.current.diagnosticSources
+    return { preview: repair.preview, apply: () => {
+      const latest = docsRef.current.get(id)
+      if (activeRef.current !== id || latest?.state?.doc !== state.doc || latest.readOnlyReason ||
+          latest.conflict || latest.diskError || source !== compileSnapshotRef.current.diagnosticSources ||
+          !canLocateDiagnostic(diagnostic) || !editorRef.current?.applyAtomicChanges(latest.state, [repair]))
+        setNotice({ key: 'staleDiagnostics' })
+    } }
+  }
   const jumpToDiagnostic = (diagnostic: LatexDiagnostic) => {
     const id = diagnostic.fileId
     const line = diagnostic.line
@@ -1896,11 +1913,14 @@ export default function App({ initialLanguage }: { initialLanguage: Lang }) {
         <BottomDrawer s={s} open={drawerOpen} tab={drawerTab} onTab={(tab) => { setDrawerTab(tab); setDrawerOpen(true) }}
           onToggle={() => setDrawerOpen((value) => !value)} result={compileResult} status={compileStatusText} detail={compileStatusDetail}
           stalePreview={!!previewDocument && previewOutdated} staleDiagnostics={!!compileResult?.diagnostics.length && !diagnosticsAreCurrent()}
-          canLocate={canLocateDiagnostic} onJump={jumpToDiagnostic} onAskAgent={askAgent} pathOf={pathOf} height={Math.min(drawerSize, drawerMax)} />
+          canLocate={canLocateDiagnostic} repairFor={repairFor} onJump={jumpToDiagnostic} onAskAgent={askAgent} pathOf={pathOf} height={Math.min(drawerSize, drawerMax)} />
       </div>
       {fileDialog && <FileActionModal lang={lang} action={fileDialog.action} path={fileDialog.path} onClose={() => setFileDialog(null)} onSubmit={submitFileDialog} />}
       {renameRequest && <RenameDialog lang={lang} fileId={renameRequest.fileId} offset={renameRequest.offset} load={loadRename}
-        apply={applyRenameFile} close={() => { renameSession.current = null; renameRequestRef.current = null; setRenameRequest(null) }} />}
+        apply={applyRenameFile} close={() => {
+          renameSession.current = null; renameRequestRef.current = null; setRenameRequest(null)
+          requestAnimationFrame(() => editorRef.current?.focus())
+        }} />}
       {insertDialog === 'template' && <TemplateGalleryModal lang={lang} onClose={() => setInsertDialog(null)} onSelect={(template) => {
         setInsertDialog(null); setFileDialog({ action: 'create', path: 'main.tex', text: template.content, makeRoot: true })
       }} />}

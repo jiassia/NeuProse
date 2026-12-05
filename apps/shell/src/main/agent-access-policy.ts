@@ -8,7 +8,7 @@ export interface AccessGrant {
   readonly root: string
   readonly rights: ReadonlySet<AccessRight>
 
-  readonly kind: 'authorized-folder' | 'workspace' | 'document-folder' | 'document'
+  readonly kind: 'authorized-folder' | 'workspace' | 'document'
 }
 
 export interface AccessPolicySources {
@@ -22,7 +22,6 @@ export interface AccessPolicySources {
 
 const FOLDER_RIGHTS: ReadonlySet<AccessRight> = new Set(['read', 'create', 'replace'])
 const WORKSPACE_RIGHTS: ReadonlySet<AccessRight> = new Set(['read', 'create', 'replace', 'delete'])
-const DOCUMENT_FOLDER_RIGHTS: ReadonlySet<AccessRight> = new Set(['read', 'create'])
 const DOCUMENT_RIGHTS: ReadonlySet<AccessRight> = new Set(['read', 'replace'])
 
 const win = process.platform === 'win32'
@@ -100,7 +99,6 @@ export function createAccessPolicy(sources: AccessPolicySources) {
     const document = sources.documentPath?.()
     if (document) {
       add(document, DOCUMENT_RIGHTS, 'document')
-      add(dirname(document), DOCUMENT_FOLDER_RIGHTS, 'document-folder')
     }
     add(sources.workspace?.(), WORKSPACE_RIGHTS, 'workspace')
     for (const root of sources.authorizedRoots()) add(root, FOLDER_RIGHTS, 'authorized-folder')
@@ -116,7 +114,7 @@ export function createAccessPolicy(sources: AccessPolicySources) {
     if (!grant) {
       const reason = matches.length
         ? `The ${right} right is not granted for this location.`
-        : 'The path is outside the authorized folders, the open document folder and the task workspace.'
+        : 'The path is outside the authorized folders, the open document and the task workspace.'
       throw new RuntimeError('CAPABILITY_DENIED', `${reason} (${target})`)
     }
     if (grant.kind !== 'document') assertNoReparseBetween(grant.root, target)

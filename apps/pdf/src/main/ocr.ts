@@ -43,6 +43,7 @@ export function ocrPagePng(pngBase64: string): PdfOcrLine[] | null {
   return result.lines.map((l) => ({
     text: l.text,
     confidence: l.confidence,
+    confidenceReliable: process.platform === 'darwin',
     box: [l.box.x0, l.box.y0, l.box.x1, l.box.y1],
     ...(l.chars
       ? {

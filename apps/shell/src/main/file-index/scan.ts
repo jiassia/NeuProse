@@ -1,6 +1,6 @@
 import { readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { isHiddenEntry, isSupportedTreeFile } from '../folder-tree'
+import { isHiddenEntry, isSupportedTreeFile } from '../folder-entry-filter'
 
 export interface ScannedFile {
   path: string

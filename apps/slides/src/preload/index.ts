@@ -334,6 +334,7 @@ const api: SlidesApi = {
   moveSection: (op: MoveSectionOp) => ipcRenderer.invoke('slides:move-section', op),
   moveSlide: (op: MoveSlideOp) => ipcRenderer.invoke('slides:move-slide', op),
   moveSlides: (op: MoveSlidesOp) => ipcRenderer.invoke('slides:move-slides', op),
+  getSourceExcerpts: (partPath: string) => ipcRenderer.invoke('slides:get-source-excerpts', partPath),
   getNotes: (slideIndex: number) => ipcRenderer.invoke('slides:get-notes', slideIndex),
   setNotes: (op) => ipcRenderer.invoke('slides:set-notes', op),
   getComments: (slideIndex: number) => ipcRenderer.invoke('slides:get-comments', slideIndex),

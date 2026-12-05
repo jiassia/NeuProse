@@ -1,6 +1,6 @@
 import type { AgentMessage } from '@neuprose/agent-core'
 import { resolveProfileCredential } from './credential-env'
-import { completionCapability, normalizeCompletionSettings, resolveCompletionTarget } from './completion-settings'
+import { completionCapability, normalizeCompletionSettings, resolveCompletionTarget, type CompletionTarget } from './completion-settings'
 import { getProviderAdapter } from './registry'
 import { streamForProvider, streamGemini, streamOpenAiCompatible, streamOpenAiResponses } from './stream'
 import type { AiSettings } from './types'
@@ -25,6 +25,34 @@ export function stableCompletionPrefix(value: string, mode: CompletionTextReques
   return end > 0 ? text.slice(0, end) : ''
 }
 
+function insertion(output: unknown): string {
+  if (typeof output !== 'string' || !output.trim() || /<\/?think(?:\s[^>]*)?>/i.test(output)) throw new Error('no-content')
+  if (output.length > 48_000) throw new Error('response-too-long')
+  return output.replace(/\r\n?/g, '\n')
+}
+
+async function completeWithService(service: NonNullable<CompletionTarget['service']>, model: string, apiKey: string,
+  input: CompletionTextRequest, signal: AbortSignal): Promise<string> {
+  const response = await fetch(service.endpoint, {
+    method: 'POST', signal, redirect: 'error',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify(service.id === 'sapling' ? { query: input.prefix } : {
+      model, prompt: input.prefix, suffix: input.suffix, stream: false,
+      max_tokens: input.length === 'long' ? 2048 : 128,
+    }),
+  })
+  if (!response.ok) throw new Error(`Completion HTTP ${response.status}`)
+  const result = await response.json() as { output?: unknown; choices?: { text?: unknown; message?: { content?: unknown } }[] }
+  signal.throwIfAborted()
+  if (service.id === 'sapling') return insertion(result.output)
+  const choice = result.choices?.[0]
+  const content = service.id === 'codestral' ? choice?.message?.content : choice?.text
+  if (Array.isArray(content)) {
+    return insertion(content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join(''))
+  }
+  return insertion(content)
+}
+
 /** The caller must treat returned text as a transient suggestion, never as a document edit. */
 export async function completeText(
   settings: AiSettings,
@@ -32,16 +60,15 @@ export async function completeText(
   signal: AbortSignal,
   onProgress?: (text: string) => void,
 ): Promise<string> {
-  const selection = normalizeCompletionSettings(settings.completion)
+  const selection = normalizeCompletionSettings(settings.completion, settings.providers)
   const target = resolveCompletionTarget(settings)
   if (!target) throw new Error('model-unavailable')
   const capability = completionCapability(target, selection)
   if (!capability.valid) throw new Error('thinking-unsupported')
-  if (target.provider === 'deepseek' && target.config.deepseekAuth === 'account')
-    throw new Error('account-route-unsupported')
   const resolved = resolveProfileCredential(target.config)
-  if (target.provider !== 'custom' && target.provider !== 'codex' && !resolved.apiKey?.trim())
+  if (target.provider !== 'custom' && !resolved.apiKey?.trim())
     throw new Error('model-unavailable')
+  if (target.service) return completeWithService(target.service, resolved.model, resolved.apiKey, input, signal)
   // Do not allow endpoint extras to replace prompts, output, or tool settings.
   const config = resolved.profile
     ? { ...resolved, profile: { ...resolved.profile, bodyExtras: undefined } } : resolved
@@ -94,8 +121,6 @@ export async function completeText(
     },
     onToolCall: () => { hasToolCall = true },
     ...(capability.kind === 'unknown' || capability.kind === 'unavailable' ? { omitReasoningMetadata: true } : {}),
-    ...(capability.protocol === 'codex-app-server' && capability.effective
-      ? { reasoningEffort: capability.effective } : {}),
   }
   const budget = Math.min(input.length === 'long' ? 8192 : 2048, endpoint.maxTokens ?? Infinity)
   if (capability.protocol === 'openai-compatible') {
@@ -126,7 +151,6 @@ export async function completeText(
     await streamForProvider(target.provider, effectiveConfig, system, messages, [], budget, callbacks)
   }
   if (signal.aborted) throw new Error('cancelled')
-  if (hasToolCall || !output.trim() || /<\/?think(?:\s[^>]*)?>/i.test(output)) throw new Error('no-content')
-  if (output.length > 48_000) throw new Error('response-too-long')
-  return output.replace(/\r\n?/g, '\n')
+  if (hasToolCall) throw new Error('no-content')
+  return insertion(output)
 }

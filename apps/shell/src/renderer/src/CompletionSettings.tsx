@@ -1,21 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
 import { Dropdown, InsetGroup, InsetRow, SwitchToggle } from '@neuprose/ui'
-import { completionCapability, customEndpointLabel, isProviderConfigured, normalizeCompletionSettings, resolveCompletionTarget } from '@neuprose/ai-provider/browser'
-import type { AiCompletionSettings, AiProviderId, AiSettings } from '@neuprose/ai-provider'
+import { completionCapability, customEndpointLabel, COMPLETION_SERVICES, completionService, isProviderConfigured, normalizeCompletionSettings, resolveCompletionTarget } from '@neuprose/ai-provider/browser'
+import type { AiCompletionSettings, AiSettings } from '@neuprose/ai-provider'
 import { useI18n } from './locale'
 
 export function CompletionSettings({ settings, setSettings }: {
   settings: AiSettings
   setSettings: (value: AiSettings | ((current: AiSettings) => AiSettings)) => void
 }) {
-  const { lang } = useI18n()
+  const { lang, t } = useI18n()
   const zh = lang.toLowerCase().startsWith('zh')
   const label = (cn: string, en: string) => zh ? cn : en
-  const selection = normalizeCompletionSettings(settings.completion)
+  const selection = normalizeCompletionSettings(settings.completion, settings.providers)
   const providers = window.aiOffice.getAiProviders?.() ?? []
-  const choices = providers.filter(p => p.id !== 'custom' &&
-    (isProviderConfigured(settings, p.id) || p.id === selection.provider))
-    .map(p => ({ value: p.id as string, label: p.label }))
+  const service = completionService(selection.provider)
+  const choices: { value: string; label: string }[] = COMPLETION_SERVICES.map(p => ({ value: p.id, label: p.label }))
+  const providerMeta = providers.find(p => p.id !== 'codex' && p.id === selection.provider)
+  // Keep existing HTTP connections selectable, including after a switch to FIM.
+  for (const p of providers) {
+    if (p.needsCliPath || p.id === 'codex' || p.id === 'custom' || settings.providers[p.id]?.deepseekAuth === 'account') continue
+    if (p.id !== selection.provider && !isProviderConfigured(settings, p.id)) continue
+    choices.push({ value: p.id, label: p.label + ' · Chat API' })
+  }
   for (const endpoint of settings.customEndpoints ?? []) {
     if (endpoint.baseUrl.trim() || endpoint.id === selection.customEndpointId)
       choices.push({ value: `custom:${endpoint.id}`, label: customEndpointLabel(endpoint, label('自定义连接', 'Custom connection')) })
@@ -23,7 +29,6 @@ export function CompletionSettings({ settings, setSettings }: {
   const providerKey = selection.provider === 'custom' ? `custom:${selection.customEndpointId ?? ''}` : selection.provider ?? ''
   const target = resolveCompletionTarget(settings)
   const capability = target ? completionCapability(target, selection) : undefined
-  const providerMeta = providers.find(p => p.id === selection.provider)
   const endpoint = settings.customEndpoints?.find(e => e.id === selection.customEndpointId)
   const [liveModels, setLiveModels] = useState<string[]>([])
   const connection = (target ?? resolveCompletionTarget({
@@ -33,18 +38,15 @@ export function CompletionSettings({ settings, setSettings }: {
     setLiveModels([])
     let active = true
     let pending: Promise<{ models: string[] }> | undefined
-    if (selection.provider === 'codex') pending = window.aiOffice.getCodexModels(connection?.cliPath ?? '')
-    else if (selection.provider === 'deepseek' && connection?.deepseekAuth === 'account')
-      pending = window.aiOffice.deepSeekAccountModels().then(items => ({ models: items.map(item => item.id) }))
-    else if (providerMeta?.liveModels || selection.provider === 'custom') {
+    if (connection?.deepseekAuth !== 'account' && (providerMeta?.liveModels || selection.provider === 'custom')) {
       const base = connection?.baseUrl?.trim() || providerMeta?.defaultBaseUrl
       if (base) pending = window.aiOffice.getCustomModels(base, connection?.apiKey, connection?.profile?.api)
     }
     void pending?.then(result => { if (active) setLiveModels(result.models) }).catch(() => undefined)
     return () => { active = false }
   }, [selection.provider, selection.customEndpointId, connection?.baseUrl, connection?.apiKey,
-    connection?.cliPath, connection?.deepseekAuth, connection?.profile?.api, providerMeta?.liveModels, providerMeta?.defaultBaseUrl])
-  const models = [...new Set([...liveModels, ...(providerMeta?.models ?? []), ...(endpoint?.models ?? []), endpoint?.model ?? '', selection.provider ? settings.providers[selection.provider]?.model ?? '' : ''].filter(Boolean))]
+    connection?.deepseekAuth, connection?.profile?.api, providerMeta?.liveModels, providerMeta?.defaultBaseUrl])
+  const models = service ? [service.model] : [...new Set([...liveModels, ...(providerMeta?.models ?? []), ...(endpoint?.models ?? []), endpoint?.model ?? '', providerMeta ? settings.providers[providerMeta.id]?.model ?? '' : ''].filter(Boolean))]
   const [test, setTest] = useState<{ ok: boolean; durationMs: number; error?: string } | null>(null)
   const [testing, setTesting] = useState(false)
   const sequence = useRef(0)
@@ -108,17 +110,26 @@ export function CompletionSettings({ settings, setSettings }: {
         <InsetRow className="set-field" label={label('服务商', 'Provider')} control={
           <Dropdown className="set-dd" value={providerKey} ariaLabel={label('补全服务商', 'Completion provider')}
             options={[{ value: '', label: label('请选择', 'Choose') }, ...choices]}
-            onPick={value => update(value.startsWith('custom:')
-              ? { provider: 'custom', customEndpointId: value.slice(7), model: '' }
-              : { provider: value ? value as AiProviderId : undefined, customEndpointId: undefined, model: '' })} />
+            onPick={value => {
+              const picked = completionService(value)
+              update(value.startsWith('custom:')
+                ? { provider: 'custom', customEndpointId: value.slice(7), model: settings.customEndpoints?.find(e => e.id === value.slice(7))?.model ?? '', thinking: 'auto' }
+                : { provider: picked?.id ?? providers.find(p => p.id !== 'codex' && p.id === value)?.id, customEndpointId: undefined,
+                  model: picked?.model ?? '', thinking: 'auto' })
+            }} />
         } />
-        <InsetRow className="set-field" label={label('模型', 'Model')} control={
+        {service && <InsetRow className="set-field" label={t('setAiApiKey')} description={service.endpoint} control={
+          <input className="as-v2-input as-v2-input--compact set-input" type="password" autoComplete="off" spellCheck={false}
+            aria-label={service.label + ' API Key'} value={selection.apiKeys?.[service.id] ?? ''}
+            onChange={event => update({ apiKeys: { ...selection.apiKeys, [service.id]: event.target.value } })} />
+        } />}
+        {selection.provider && service?.id !== 'sapling' && <InsetRow className="set-field" label={label('模型', 'Model')} control={
           <input className="as-v2-input as-v2-input--compact set-input" aria-label={label('补全模型', 'Completion model')} list="completion-model-options"
             value={selection.model} placeholder={label('输入或选择模型 ID', 'Enter or select model ID')} spellCheck={false}
             onChange={event => update({ model: event.target.value })} />
-        } />
+        } />}
         <datalist id="completion-model-options">{models.map(model => <option key={model} value={model} />)}</datalist>
-        <InsetRow className="set-field" label={label('思考程度', 'Thinking level')} description={status} control={
+        {selection.provider && !service && <InsetRow className="set-field" label={label('思考程度', 'Thinking level')} description={status} control={
           <Dropdown className="set-dd" value={selection.thinking} ariaLabel={label('补全思考程度', 'Completion thinking level')}
             options={[
               { value: 'auto', label: label('自动：最低启用档位', 'Auto: lowest enabled level') },
@@ -126,7 +137,7 @@ export function CompletionSettings({ settings, setSettings }: {
               ...(!capability?.valid && selection.thinking !== 'auto' ? [{ value: selection.thinking, label: `${selection.thinking} (${label('不可用', 'unavailable')})` }] : []),
             ]}
             onPick={value => update({ thinking: value as AiCompletionSettings['thinking'] })} />
-        } />
+        } />}
       </InsetGroup>
     </section>
   )

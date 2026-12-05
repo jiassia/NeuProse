@@ -309,6 +309,18 @@ export function columnLayoutSpecs(
       })
     }
   })
+  // Word stores a dropped initial in its own paragraph immediately before the
+  // text it wraps. Its floated glyph can leave a zero-height box that was not
+  // assigned a column. Move the actual editable initial with its successor.
+  const initials = new Map<HTMLElement, ColumnBlockPlacement>()
+  for (const spec of specs) {
+    const initial = spec.el.previousElementSibling
+    if (initial?.hasAttribute('data-drop-cap') && /^\P{M}\p{M}*$/u.test(initial.textContent?.trim() ?? '')) {
+      const el = initial as HTMLElement
+      initials.set(el, { el, dx: spec.dx, dy: spec.dy, widthPx: spec.widthPx })
+    }
+  }
+  if (initials.size) return [...specs.filter(spec => !initials.has(spec.el)), ...initials.values()]
   return specs
 }
 

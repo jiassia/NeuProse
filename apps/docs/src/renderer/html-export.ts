@@ -11,7 +11,6 @@ const SKIP_CLASSES = new Set([
   'page-gap-cut',
   'page-gap-table-fill',
   'page-cut-overlays',
-  'page-break-lead',
   'page-hf',
   'doc-sectbreak-label',
   'doc-protected-sectbreak',
@@ -312,6 +311,7 @@ export interface HtmlExportOptions {
   title: string
   lang?: string
   textWidthPx?: number
+  paragraphBreaks?: ReadonlyMap<Element, readonly string[]>
 }
 
 const SCREEN_ONLY_CLASSES = ['page-dark', 'show-marks', 'workspace-dark']
@@ -347,7 +347,7 @@ function serializeDocument(root: HTMLElement, opts: HtmlExportOptions): string {
     positioned: false,
   }).filter((d) => !/^(margin|padding|width|max-width|min-width|box-sizing|background)/.test(d))
   const body: string[] = []
-  for (const child of Array.from(root.childNodes)) serializeNode(child, rootCs, win, body)
+  for (const child of Array.from(root.childNodes)) serializeNode(child, rootCs, win, body, opts.paragraphBreaks)
   const width =
     opts.textWidthPx && opts.textWidthPx > 0 ? `${Math.round(opts.textWidthPx)}px` : '8.5in'
   const lang = opts.lang ? ` lang="${escHtml(opts.lang)}"` : ''
@@ -373,6 +373,7 @@ function serializeNode(
   parentCs: CSSStyleDeclaration,
   win: Window,
   out: string[],
+  paragraphBreaks?: ReadonlyMap<Element, readonly string[]>,
 ): void {
   if (node.nodeType === Node.TEXT_NODE) {
     out.push(escText(node.nodeValue ?? ''))
@@ -385,7 +386,7 @@ function serializeNode(
   if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return
   if (hasClass(el, UNWRAP_CLASSES)) {
 
-    for (const child of Array.from(el.childNodes)) serializeNode(child, cs, win, out)
+    for (const child of Array.from(el.childNodes)) serializeNode(child, cs, win, out, paragraphBreaks)
     return
   }
   const rawTag = el.tagName.toLowerCase()
@@ -408,6 +409,8 @@ function serializeNode(
     skipBorders: el.classList.contains('has-ppr-change'),
     positioned,
   })
+  const breaks = paragraphBreaks?.get(el)
+  if (breaks) decls.push(...breaks)
   if (positioned) {
     const host = el.offsetParent as HTMLElement | null
     const side =
@@ -439,7 +442,7 @@ function serializeNode(
   }
   out.push(`<${tag}${attrs.join('')}${style}>`)
   if (before) out.push(before)
-  for (const child of Array.from(el.childNodes)) serializeNode(child, cs, win, out)
+  for (const child of Array.from(el.childNodes)) serializeNode(child, cs, win, out, paragraphBreaks)
   if (after) out.push(after)
   out.push(`</${tag}>`)
 }

@@ -9,11 +9,12 @@ import { reverseRpcErrorMessage, toolCatalogDigest } from './tool-catalog-identi
 import type { HostSandboxScriptRequest, HostSandboxScriptResult } from './types'
 import type { AgentSubtaskTranscript, AgentTokenUsage, AgentToolCallItem, AgentToolCallPhase } from './ui-contracts'
 import { WindowsRuntimeWorkerOwnership, prewarmWindowsRuntimeProcessDriver, windowsFileTime } from './windows-process-ownership'
-import { RuntimeUsageLedger } from './usage-ledger'
+import { normalizeUsageModel, RuntimeUsageLedger } from './usage-ledger'
 import { RuntimeToolArgumentStreams } from './tool-argument-streams'
 
 export interface DshProviderConfiguration {
   accountSession?: string;
+  connection?: string;
   model: string; baseURL: string; apiKey: string; protocol?: string; contextWindow?: number; maxTokens?: number; vision?: boolean;
   headers?:Record<string,string>;bodyExtras?:Record<string,unknown>;omitTemperature?:boolean;useMaxCompletionTokens?:boolean;echoReasoning?:boolean;idleTimeoutMs?:number;
 }
@@ -23,7 +24,7 @@ export interface DshRuntimeAdapterOptions {
     getToken(session: string): Promise<string | undefined>;
     rejectToken(session: string, token: string): Promise<unknown>;
   };
-  provider: DshProviderConfiguration | ((scope: ResolvedScope) => DshProviderConfiguration | Promise<DshProviderConfiguration>);
+  provider: DshProviderConfiguration | ((scope: ResolvedScope, run?: RuntimeRun) => DshProviderConfiguration | Promise<DshProviderConfiguration>);
   tools: (context: ResolvedScope, run?:RuntimeRun) => RuntimeToolDefinition[] | Promise<RuntimeToolDefinition[]>;
   systemPrompt?: string | ((commandMode?: 'ask' | 'auto' | 'full') => string); maxWorkers?: number;
   verifyCompletion?: (run: RuntimeRun, context:RuntimeCompletionContext) => Promise<RuntimeCompletionReport>;
@@ -35,8 +36,9 @@ export interface DshRuntimeAdapterOptions {
   transientRetryBackoffMs?:number;
   settleFailure?(run:RuntimeRun,reason:'failed'|'interrupted'|'cancelled'):Promise<{state:'revoked'|'unknown'}>;
   beforeRunStart?(run:RuntimeRun,target:ResolvedScope,signal:AbortSignal):Promise<void>;
+  enrichStartPrompt?(run: RuntimeRun, prompt: string): string;
 
-  writableRoots?(): readonly string[];
+  writableRoots?(scope: ResolvedScope): readonly string[];
 
   maxActiveSubagents?(): number;
 
@@ -74,6 +76,7 @@ interface ChildPreparing {
 }
 interface Worker {
   accountSession?: string;
+  usageModel?: ReturnType<typeof normalizeUsageModel>;
   lastRun?:RuntimeRun;lastEmit?:(kind:RuntimeEvent['kind'],payload:unknown)=>void;
   childSignals:Map<string,AbortController>;blockedChildren:Set<string>;readyChildren:Set<string>;idleChildren?:Set<string>;admittedChildren?:Set<string>;stoppedChildren:Set<string>;childCancellationTasks:Map<string,Promise<{childSessionIds:string[];confirmed:true}>>;toolArguments:RuntimeToolArgumentStreams;
   childProfiles?:Map<string,ChildProfile>;
@@ -138,11 +141,15 @@ function readAssignedBridgePort(dataDirectory: string): string | undefined {
   }
 }
 
+export function isFetchBadPort(port: number | string): boolean {
+  return FETCH_BAD_PORTS.has(String(port))
+}
 export function isFetchBadBridgePort(dataDirectory: string): string | undefined {
   const port = readAssignedBridgePort(dataDirectory)
-  return port && FETCH_BAD_PORTS.has(port) ? port : undefined
+  return port && isFetchBadPort(port) ? port : undefined
 }
 const pageProposalTool='image2ppt_stage_page_proposal', pageImageTool='image2ppt_read_page_image'
+const docsFormatImageTool = 'docs_format_view_page'
 const nativeScenePageTool='ppt_stage_scene_page'
 const isPageProposal = (tool: Pick<RuntimeToolDefinition,'name'|'effect'|'childAccess'>) =>
   tool.effect==='write'&&tool.childAccess==='page-proposal'&&[pageProposalTool,nativeScenePageTool].includes(tool.name)
@@ -150,11 +157,12 @@ const isPageProposal = (tool: Pick<RuntimeToolDefinition,'name'|'effect'|'childA
 const maxPageImageBytes=32*1024*1024, pageImageChunkBytes=512*1024
 const maxContinuations=2, maxContinuationPromptLength=16*1024
 type PageImageType='image/png'|'image/jpeg'|'image/webp'|'image/gif'
-const pageImages=new WeakMap<object,{context:RuntimeToolContext;data:Buffer;mediaType:PageImageType;onDelivered?:()=>undefined}>()
+const pageImages=new WeakMap<object,{context:RuntimeToolContext;data:Buffer;mediaType:PageImageType;label?:string;onDelivered?:()=>undefined}>()
 
-export function createRuntimeImageResult(context:RuntimeToolContext,input:{data:Uint8Array;mediaType:PageImageType;onDelivered?:()=>undefined}):object{
+export function createRuntimeImageResult(context:RuntimeToolContext,input:{data:Uint8Array;mediaType:PageImageType;label?:string;onDelivered?:()=>undefined}):object{
   if(context.signal.aborted)throw new RuntimeError('CANCELLED','The image request has stopped')
   if(input?.onDelivered!==undefined&&typeof input.onDelivered!=='function')throw new RuntimeError('INVALID_ARGUMENT','Invalid image delivery callback')
+  if(input.label!==undefined&&(typeof input.label!=='string'||input.label.length>500))throw new RuntimeError('INVALID_ARGUMENT','Invalid page image label')
   if(!(input?.data instanceof Uint8Array)||input.data.byteLength<12||input.data.byteLength>maxPageImageBytes)throw new RuntimeError('INVALID_ARGUMENT','Page image byte length is invalid')
   const data=Buffer.from(input.data)
   const actual=data.subarray(0,8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]))?'image/png':
@@ -163,11 +171,13 @@ export function createRuntimeImageResult(context:RuntimeToolContext,input:{data:
     ['GIF87a','GIF89a'].includes(data.subarray(0,6).toString('ascii'))?'image/gif':undefined
   if(!actual||actual!==input.mediaType)throw new RuntimeError('INVALID_ARGUMENT','Page image content and media type do not match')
   const result=Object.freeze({})
-  pageImages.set(result,{context,data,mediaType:actual,onDelivered:input.onDelivered})
+  pageImages.set(result,{context,data,mediaType:actual,label:input.label,onDelivered:input.onDelivered})
   return result
 }
 
 interface PageImageTransfer {
+  toolName: string;
+  label?: string;
   runId:string;rootSessionId:string;sessionId:string;toolCallId:string;data:Buffer;size:number;offset:number;
   awaitingConfirmation:boolean;onDelivered?:()=>undefined;
   isActive():boolean;dispose():void;
@@ -403,8 +413,10 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
     // History queries the bound session and preserves the worker's edit target.
     if(historyOnly&&existing&&hasWorkerSession(existing,target)){await this.waitForWorker(existing.ready,run,signal);existing.reservations++;return existing}
 
-    const provider=historyOnly?{model:'history-read-only',baseURL:'http://127.0.0.1:9/v1',apiKey:'history-placeholder'}:typeof this.options.provider==='function'?await this.waitForWorker(this.options.provider(target),run,signal):this.options.provider
+    const provider=historyOnly?{model:'history-read-only',baseURL:'http://127.0.0.1:9/v1',apiKey:'history-placeholder'}:typeof this.options.provider==='function'?await this.waitForWorker(this.options.provider(target,run),run,signal):this.options.provider
     const sensitive=[provider.apiKey,...Object.values(provider.headers??{}),...Object.values(provider.headers??{}).filter(value=>/^Bearer\s+/i.test(value)).map(value=>value.replace(/^Bearer\s+/i,''))].filter(Boolean)
+    const usageModel = !historyOnly && !sensitive.some(value => provider.model === value || (value.length >= 8 && provider.model.includes(value)))
+      ? normalizeUsageModel({ id: provider.model, connection: provider.connection, vision: provider.vision === true }) : undefined
     const redact=(message:string)=>sensitive.reduce((text,value)=>text.split(value).join('[redacted]'),message).replace(/Bearer\s+[^\s"'<>]+/gi,'Bearer [redacted]').slice(0,8192)
     const subagentLimit=historyOnly?undefined:this.options.maxActiveSubagents?.()
     const maxActiveSubagents=Number.isSafeInteger(subagentLimit)&&(subagentLimit as number)>=1&&(subagentLimit as number)<=16?subagentLimit as number:undefined
@@ -442,7 +454,7 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
     for(const tool of tools){
       if(!/^[a-zA-Z][\w.-]{0,127}$/.test(tool.name)||names.has(tool.name))throw new RuntimeError('INVALID_ARGUMENT','Duplicate or invalid runtime tool name')
       if(tool.childAccess!==undefined&&(!isPageProposal(tool)||(tool.name===pageProposalTool&&target.documentKind!=='slides')))throw new RuntimeError('CAPABILITY_DENIED','Invalid page proposal tool authority')
-      if(tool.imageOutput!==undefined&&(tool.imageOutput!=='page-image'||tool.name!==pageImageTool||tool.effect!=='read'||target.documentKind!=='slides'))throw new RuntimeError('CAPABILITY_DENIED','Invalid page image tool authority')
+      if(tool.imageOutput!==undefined&&(tool.imageOutput!=='page-image'||tool.effect!=='read'||!((tool.name===pageImageTool&&target.documentKind==='slides')||(tool.name===docsFormatImageTool&&target.documentKind==='docs'))))throw new RuntimeError('CAPABILITY_DENIED','Invalid page image tool authority')
       names.add(tool.name)
     }
     const env=this.buildRuntimeEnv()
@@ -455,7 +467,7 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
     const pending: RpcPending = new Map()
     let buffer='',stderr=''
     const write=(frame:unknown)=>{if(!child.stdin.writable)throw new RuntimeError('HOST_UNAVAILABLE','Runtime transport closed');child.stdin.write(`${JSON.stringify(frame)}\n`)}
-    const worker:Worker={child,target,accountSession:provider.protocol==='deepseek-account'?provider.accountSession:undefined,sessionId:target.sessionId??(existing?.target.segmentId===target.segmentId?existing.sessionId:undefined)??randomUUID(),tools:new Map(tools.map(tool=>[tool.name,tool])),resumed:false,children:new Map(),childSignals:new Map(),blockedChildren:new Set(),readyChildren:new Set(),stoppedChildren:new Set(),childCancellationTasks:new Map(),toolArguments:new RuntimeToolArgumentStreams(),streamSequences:new Map(),streamAttempts:new Map(),providerDigest,toolDigest,reservations:1,historyOnly,redact,ready:Promise.resolve(),request:runtimeRequester(write,pending)}
+    const worker:Worker={child,target,usageModel,accountSession:provider.protocol==='deepseek-account'?provider.accountSession:undefined,sessionId:target.sessionId??(existing?.target.segmentId===target.segmentId?existing.sessionId:undefined)??randomUUID(),tools:new Map(tools.map(tool=>[tool.name,tool])),resumed:false,children:new Map(),childSignals:new Map(),blockedChildren:new Set(),readyChildren:new Set(),stoppedChildren:new Set(),childCancellationTasks:new Map(),toolArguments:new RuntimeToolArgumentStreams(),streamSequences:new Map(),streamAttempts:new Map(),providerDigest,toolDigest,reservations:1,historyOnly,redact,ready:Promise.resolve(),request:runtimeRequester(write,pending)}
     const fail=(error:Error)=>{
       for(const waiter of pending.values())waiter.reject(error);pending.clear()
       if(worker.retiring)return
@@ -501,9 +513,11 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
         worker.ownership=ownership
         await ownership.capture()
       }
-      const writableRoots=historyOnly?[]:[...new Set((this.options.writableRoots?.()??[]).filter(root=>typeof root==='string'&&isAbsolute(root)&&!root.includes('\0')&&existsSync(root)))]
+      const writableRoots=historyOnly?[]:[...new Set((this.options.writableRoots?.(target)??[]).filter(root=>typeof root==='string'&&isAbsolute(root)&&!root.includes('\0')&&existsSync(root)))]
 
-      const initialized=await worker.request('host.initialize',{dataDirectory:workerDataDirectory,provider,readOnly:historyOnly,writableRoots,...(maxActiveSubagents!==undefined?{maxActiveSubagents}:{}),...(commandMode?{commandMode}:{}),tools:tools.map(({name,description,inputSchema,effect,childAccess,imageOutput,sandboxRunner})=>({name,description,inputSchema,effect:name===nativeScenePageTool&&isPageProposal({name,effect,childAccess})?'read':effect,childAccess,imageOutput,...(sandboxRunner?{sandboxRunner}:{})})),systemPrompt:typeof this.options.systemPrompt==='function'?this.options.systemPrompt(commandMode):this.options.systemPrompt},{signal})
+      const initialized=await worker.request('host.initialize',{dataDirectory:workerDataDirectory,provider,readOnly:historyOnly,writableRoots,...(maxActiveSubagents!==undefined?{maxActiveSubagents}:{}),...(commandMode?{commandMode}:{}),tools:tools.map(({name,description,inputSchema,effect,childAccess,imageOutput,sandboxRunner})=>({name,description,inputSchema,effect:name===nativeScenePageTool&&isPageProposal({name,effect,childAccess})?'read':effect,childAccess,imageOutput,...(sandboxRunner?{sandboxRunner}:{})})),systemPrompt:tools.length === 1 && tools[0]?.name === 'folder_read_selected'
+        ? 'You answer questions using only the files selected for this read-only conversation. Read the relevant sources and cite their relative paths. Explain when the selected material does not support an answer.'
+        : typeof this.options.systemPrompt==='function'?this.options.systemPrompt(commandMode):this.options.systemPrompt},{signal})
       await worker.ownership?.capture()
       return initialized
     })()
@@ -826,7 +840,8 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
         if(this.options.controlStore)this.options.controlStore.putControl('model-request-budgets',group,budget)
         else this.modelBudgets.set(group,budget)
       }
-      this.usageLedger.register({groupId:group,runId:active.run.runId,rootSessionId:worker.sessionId,sessionId:params.sessionId,requestId:params.attemptId,...(typeof params.purpose==='string'?{purpose:params.purpose}:{}),...(typeof params.assistantAttemptId==='string'?{assistantAttemptId:params.assistantAttemptId}:{})})
+      this.usageLedger.register({groupId:group,runId:active.run.runId,rootSessionId:worker.sessionId,sessionId:params.sessionId,requestId:params.attemptId,
+        ...(worker.usageModel ? { model: worker.usageModel } : {}),...(typeof params.purpose==='string'?{purpose:params.purpose}:{}),...(typeof params.assistantAttemptId==='string'?{assistantAttemptId:params.assistantAttemptId}:{})})
       active.emit('usage',{attemptId:params.attemptId,category:params.purpose??'conversation',modelRequests:budget.attemptIds.length,tokenUsage:'unknown-until-provider-reports',billing:'unknown'})
       return{reserved:true,attemptId:params.attemptId}
     }
@@ -835,7 +850,7 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
       const signal=this.sessionSignal(worker,params.sessionId)
       if(params.imageChunk!==undefined){
         const chunk=params.imageChunk,transfer=typeof chunk?.id==='string'?this.imageTransfers.get(chunk.id):undefined
-        if(!transfer||params.name!==pageImageTool||transfer.runId!==params.runId||transfer.rootSessionId!==params.rootSessionId||transfer.sessionId!==params.sessionId||transfer.toolCallId!==params.toolCallId||!transfer.isActive()||signal.aborted||transfer.awaitingConfirmation||chunk.offset!==transfer.offset){
+        if(!transfer||params.name!==transfer.toolName||transfer.runId!==params.runId||transfer.rootSessionId!==params.rootSessionId||transfer.sessionId!==params.sessionId||transfer.toolCallId!==params.toolCallId||!transfer.isActive()||signal.aborted||transfer.awaitingConfirmation||chunk.offset!==transfer.offset){
           throw new RuntimeError('CAPABILITY_DENIED','Page image transfer is unavailable')
         }
         const end=Math.min(transfer.offset+pageImageChunkBytes,transfer.data.length)
@@ -847,13 +862,14 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
       }
       if(params.imageDelivered!==undefined){
         const receipt=params.imageDelivered,transfer=typeof receipt?.id==='string'?this.imageTransfers.get(receipt.id):undefined
-        if(!transfer||params.name!==pageImageTool||transfer.runId!==params.runId||transfer.rootSessionId!==params.rootSessionId||transfer.sessionId!==params.sessionId||transfer.toolCallId!==params.toolCallId||!transfer.isActive()||signal.aborted||!transfer.awaitingConfirmation)throw new RuntimeError('CAPABILITY_DENIED','Page image delivery is unavailable')
+        if(!transfer||params.name!==transfer.toolName||transfer.runId!==params.runId||transfer.rootSessionId!==params.rootSessionId||transfer.sessionId!==params.sessionId||transfer.toolCallId!==params.toolCallId||!transfer.isActive()||signal.aborted||!transfer.awaitingConfirmation)throw new RuntimeError('CAPABILITY_DENIED','Page image delivery is unavailable')
 
         transfer.awaitingConfirmation=false
         try{
           const outcome=transfer.onDelivered?.() as unknown
           if(outcome&&typeof outcome==='object'&&typeof (outcome as {then?:unknown}).then==='function')throw new RuntimeError('INVALID_ARGUMENT','Image delivery callback must be synchronous')
           if(!transfer.isActive()||signal.aborted)throw new RuntimeError('CANCELLED','The image request has stopped')
+          if(transfer.toolName===docsFormatImageTool)active.emit('task',{kind:'format-image-delivered',toolCallId:transfer.toolCallId,label:transfer.label})
           return{delivered:true}
         }catch(error){
           throw new RuntimeError(error instanceof RuntimeError&&error.code==='CANCELLED'?'CANCELLED':'HOST_OPERATION_FAILED','Page image delivery failed')
@@ -945,17 +961,17 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
           const id=randomUUID()
           let timer:ReturnType<typeof setTimeout>
           const dispose=()=>{const current=this.imageTransfers.get(id);if(!current)return;this.imageTransfers.delete(id);clearTimeout(timer);signal.removeEventListener('abort',dispose);current.data.fill(0)}
-          const transfer:PageImageTransfer={runId:admittedRunId,rootSessionId:admittedSessionId,sessionId:toolSessionId,toolCallId:params.toolCallId,data:image.data,size:image.data.length,offset:0,awaitingConfirmation:false,onDelivered:image.onDelivered,isActive:isActiveSession,dispose}
+          const transfer:PageImageTransfer={toolName:tool.name,label:image.label,runId:admittedRunId,rootSessionId:admittedSessionId,sessionId:toolSessionId,toolCallId:params.toolCallId,data:image.data,size:image.data.length,offset:0,awaitingConfirmation:false,onDelivered:image.onDelivered,isActive:isActiveSession,dispose}
           this.imageTransfers.set(id,transfer)
           timer=setTimeout(dispose,60000)
           signal.addEventListener('abort',dispose,{once:true})
           if(!isActiveSession()){dispose();throw new RuntimeError('CANCELLED','The image request has stopped')}
           closeTool()
           active.emit('tool',{stage:'completed',toolName:tool.name,toolCallId:params.toolCallId,result:{kind:'page-image',mediaType:image.mediaType,bytes:image.data.length}})
-          return{kind:'page-image-transfer',id,bytes:image.data.length,mediaType:image.mediaType}
+          return{kind:'page-image-transfer',id,bytes:image.data.length,mediaType:image.mediaType,label:image.label}
         }
         closeTool()
-        active.emit('tool',{stage:'completed',toolName:tool.name,toolCallId:params.toolCallId,result})
+        active.emit('tool',{stage:'completed',toolName:tool.name,toolCallId:params.toolCallId,effect:tool.effect,result})
         return result
       }catch(error){
         const originalCode=error&&typeof error==='object'&&'code'in error&&typeof error.code==='string'?error.code:'HOST_OPERATION_FAILED'
@@ -1400,7 +1416,7 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
       worker.active={run,emit,abort,turnRevision:0,processedRevision:-1,continuationCount:0,transientRetryCount:0};activated=true;this.pendingAdmissions.delete(run.runId);worker.reservations--;this.capacityChanged();emit('status',{status:'running',detail:'已连接模型，正在深度思考并生成…'})
       worker.lastRun=run;worker.lastEmit=emit
       const submitting=performance.now()
-      try{const receipt=await worker.request('host.start',{runId:run.runId,sessionId:worker.sessionId,digest:run.requestDigest,prompt,options:run.options,resume:Boolean((target.sessionId??worker.target.sessionId)&&!worker.resumed)},{signal:abort.signal});if(abort.signal.aborted)throw cancelledStart();worker.resumed=true;admission.settle({state:'accepted',sessionId:worker.sessionId});return{sessionId:worker.sessionId,upstreamMessageId:String(receipt.messageId)}}
+      try{const receipt=await worker.request('host.start',{runId:run.runId,sessionId:worker.sessionId,digest:run.requestDigest,prompt:this.options.enrichStartPrompt?.(run,prompt)??prompt,options:run.options,resume:Boolean((target.sessionId??worker.target.sessionId)&&!worker.resumed)},{signal:abort.signal});if(abort.signal.aborted)throw cancelledStart();worker.resumed=true;admission.settle({state:'accepted',sessionId:worker.sessionId});return{sessionId:worker.sessionId,upstreamMessageId:String(receipt.messageId)}}
       catch(error){
         if(abort.signal.aborted)throw cancelledStart()
         const timedOut=error instanceof RuntimeError&&error.code==='HOST_START_TIMEOUT'
@@ -1497,6 +1513,9 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
     return worker?.active?worker.toolArguments?.snapshot()??[]:[]
   }
   usage(run:RuntimeRun){return this.usageLedger.summary(run)}
+  modelForRun(runId: string) {
+    return [...this.workers.values()].find(worker => worker.active?.run.runId === runId)?.usageModel
+  }
   closeAdmission(run:RuntimeRun):void{
     this.cancelledRuns.add(run.runId)
     const pending=this.pendingAdmissions.get(run.runId);pending?.abort()

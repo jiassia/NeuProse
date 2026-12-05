@@ -114,6 +114,7 @@ import {
   splitPdfBytes,
   type SavePdfSkips,
 } from './save-pdf'
+import { readPdfOcrReviews, writePdfOcrReview, writePdfRegionReview } from './ocr-review-store'
 import { readPdfText } from './read-text'
 import { shrinkDocument } from './pdf-shrink'
 import { PDFDocument } from 'pdf-lib'
@@ -1332,6 +1333,9 @@ function registerPdfIpc(): void {
         : await dialog.showSaveDialog({ defaultPath: join(dirname(path), name) })
       if (picked.canceled || !picked.filePath) return { ok: false as const, cancelled: true }
       try {
+        if (isSameRedactionCopyPath(path, picked.filePath)) {
+          return { ok: false as const, reason: 'The export destination cannot be the source PDF.' }
+        }
         await writeFile(picked.filePath, Buffer.from(bytesBase64, 'base64'))
         return { ok: true as const, targetPath: picked.filePath }
       } catch (err) {
@@ -1581,6 +1585,20 @@ function registerPdfIpc(): void {
     },
   )
 
+  ipcMain.handle(PDF_CHANNELS.ocrReview, async (e, path, sha, change) => {
+    const baseline = nativeSources(e.sender.id).baseline()
+    if (!baseline || baseline.path !== path || baseline.sha256 !== sha ||
+        !allowedByWc.get(e.sender.id)?.has(path) || openPathByWc.get(e.sender.id) !== path)
+      throw new Error('EXTERNAL_MODIFICATION')
+    const userData = app.getPath('userData')
+    if (change === undefined) return readPdfOcrReviews(userData, path, sha)
+    if (!change || typeof change !== 'object' || typeof change.expectedRevision !== 'string' ||
+        pdfSourceSha256(new Uint8Array(await readFile(path))) !== sha || openPathByWc.get(e.sender.id) !== path)
+      throw new Error('EXTERNAL_MODIFICATION')
+    return 'id' in change
+      ? writePdfRegionReview(userData, path, sha, change.id, change.region, change.expectedRevision)
+      : writePdfOcrReview(userData, path, sha, change.page, change.text, change.expectedRevision)
+  })
   ipcMain.handle(PDF_CHANNELS.compareReadPdf, async (e) => {
     if (!allowedByWc.has(e.sender.id)) {
       return { ok: false as const, reason: 'pdf: sender is not a registered PDF view' }

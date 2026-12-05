@@ -618,7 +618,7 @@ async function withClient<T>(
   }
 }
 
-export function codexAppServerOutputSchema(tools: AgentToolDef[]): Record<string, unknown> {
+export function codexAppServerOutputSchema(tools: AgentToolDef[], requireTool = false): Record<string, unknown> {
   return {
     type: 'object',
     properties: {
@@ -626,6 +626,7 @@ export function codexAppServerOutputSchema(tools: AgentToolDef[]): Record<string
       toolCalls: {
         type: 'array',
         ...(tools.length === 0 ? { maxItems: 0 } : {}),
+        ...(requireTool && tools.length > 0 ? { minItems: 1 } : {}),
         items: {
           type: 'object',
           properties: {
@@ -644,6 +645,67 @@ export function codexAppServerOutputSchema(tools: AgentToolDef[]): Record<string
     required: ['text', 'toolCalls'],
     additionalProperties: false,
   }
+}
+
+function wordFormatNeedsTool(messages: AgentMessage[], tools: AgentToolDef[]): boolean {
+  const draftTool = tools.find(tool =>
+    tool.name === 'template_submit' || tool.name === 'word_create_format_template',
+  )
+  if (draftTool) {
+    for (const message of messages) {
+      if (message.role === 'tool' && message.results.some(result => {
+        if (result.name !== draftTool.name) return false
+        try { return JSON.parse(result.output)?.accepted === true } catch { return false }
+      })) return false
+    }
+    return true
+  }
+  if (!tools.some(tool => tool.name === 'docs_format_finish')) return false
+  let active = true
+  for (const message of messages) {
+    if (message.role === 'user' && message.text.startsWith('Word AI 自动排版 / ')) active = true
+    if (message.role !== 'tool') continue
+    for (const result of message.results) {
+      if (result.name === 'docs_format_apply' && !result.isError) active = true
+      if (result.name !== 'docs_format_finish' || result.isError) continue
+      try {
+        const receipt = JSON.parse(result.output)
+        if (receipt?.saveState === 'deferred') active = false
+      } catch { /* A tool error has no completion receipt. */ }
+    }
+  }
+  return active
+}
+
+/** A structured-output CLI turn should see actions that make sense for the
+ * latest editor receipt. The editor still verifies every action and finding. */
+export function wordFormatTurnTools(messages: AgentMessage[], tools: AgentToolDef[]): AgentToolDef[] {
+  if (!tools.some(tool => tool.name === 'docs_format_finish')) return tools
+  const last = [...messages].reverse().find(message => message.role === 'tool')
+  const result = last?.role === 'tool' ? last.results.at(-1) : undefined
+  const choose = (...names: string[]) => {
+    const choices = tools.filter(tool => names.includes(tool.name))
+    return choices.length ? choices : tools
+  }
+  if (!result) return choose('docs_format_source', 'office_get_render_status', 'docs_format_inspect')
+  if (result.isError && result.name === 'docs_format_observe' && /no image attachment was delivered/i.test(result.output))
+    return choose('docs_format_view_page')
+  if (result.isError) return tools
+  if (result.name === 'docs_format_view_page')
+    return choose('docs_format_observe', 'docs_format_view_page')
+  let receipt
+  try { receipt = JSON.parse(result.output) } catch { return tools }
+  if (receipt?.phase === 'source-check') return choose('docs_format_source', 'docs_format_finish')
+  if (receipt?.phase === 'scope-review') return choose('docs_format_finish', 'docs_format_view_page')
+  if (receipt?.phase === 'repair-review') return choose('docs_format_inspect', 'docs_format_apply', 'docs_format_view_page', 'docs_format_observe', 'docs_format_finish')
+  if (receipt?.phase === 'before-formatting')
+    return choose('docs_format_source', 'office_get_render_status', 'docs_format_inspect', 'docs_format_apply', 'docs_format_view_page')
+  if (result.name === 'docs_format_apply') return choose('office_get_render_status', 'docs_format_inspect')
+  if (result.name === 'docs_format_finish' && receipt?.saveState === 'deferred') return tools
+  if ((result.name === 'office_get_render_status' || result.name === 'docs_format_finish' || result.name === 'docs_format_observe') &&
+      Number.isSafeInteger(receipt?.pageCount) && Array.isArray(receipt.observedPages) && receipt.observedPages.length < receipt.pageCount)
+    return choose('docs_format_view_page', 'docs_format_observe')
+  return tools
 }
 
 export function buildCodexAppServerPrompt(
@@ -679,6 +741,7 @@ function promptFromConversation(system: string, conversation: unknown[], tools: 
 export function parseCodexAppServerTurn(
   raw: string,
   tools: AgentToolDef[],
+  usedCallIds = new Set<string>(),
 ): { text: string; toolCalls: AgentToolCall[] } {
   let parsed: CodexAppServerTurn
   const trimmed = raw
@@ -712,8 +775,13 @@ export function parseCodexAppServerTurn(
     const inputJson = typeof call.inputJson === 'string' ? call.inputJson : ''
     throwIfToolJsonOverBudget(inputJson.length, 'codex-app-server')
     const { input, error } = parseToolInput(inputJson)
+    // DSH joins streaming argument chunks by call id. Two independent calls
+    // with a model-repeated id would otherwise become a single invalid JSON input.
+    let id = typeof call.id === 'string' ? call.id.trim() : ''
+    if (!id || usedCallIds.has(id)) id = 'codex-' + randomUUID()
+    usedCallIds.add(id)
     return {
-      id: typeof call.id === 'string' && call.id ? call.id : `codex-${randomUUID()}`,
+      id,
       name: call.name,
       input,
       ...(error ? { inputError: error } : {}),
@@ -953,7 +1021,9 @@ async function runCodexAppServer(
       const prepared = conversationForPrompt(nextMessages)
       if (prepared.files.length) imageDir = await mkdtemp(join(session.tempDir, 'turn-'))
       const imagePaths = imageDir ? await materializeImages(prepared, imageDir) : []
-      const prompt = promptFromConversation(system, prepared.conversation, tools, maxTokens)
+      const requireTool = wordFormatNeedsTool(messages, tools)
+      const turnTools = requireTool ? wordFormatTurnTools(messages, tools) : tools
+      const prompt = promptFromConversation(system, prepared.conversation, turnTools, maxTokens)
       const raw = await waitForTurn(
         client,
         session.threadId,
@@ -965,12 +1035,14 @@ async function runCodexAppServer(
               { type: 'text', text: prompt, text_elements: [] },
               ...imagePaths.map((path) => ({ type: 'localImage', path })),
             ],
-            outputSchema: codexAppServerOutputSchema(tools),
+            outputSchema: codexAppServerOutputSchema(turnTools, requireTool),
           }),
         cb.signal,
         cb,
       )
-      const turn = parseCodexAppServerTurn(raw, tools)
+      const priorCalls = new Set(messages.flatMap(message =>
+        message.role === 'tool' ? message.results.map(result => result.id) : []))
+      const turn = parseCodexAppServerTurn(raw, turnTools, priorCalls)
       session.messageFingerprints = messages.map(codexMessageFingerprint)
       if (turn.text) cb.onDelta(turn.text)
       for (const call of turn.toolCalls) cb.onToolCall(call)

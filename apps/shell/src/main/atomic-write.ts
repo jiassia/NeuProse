@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { linkSync } from 'node:fs'
 import { open, rename, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 
@@ -12,6 +13,20 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export function atomicWriteFile(filePath: string, data: Uint8Array): Promise<void> {
   return viaTemp(filePath, (tmp) => writeFile(tmp, data))
+}
+
+// Publish a fully written sibling only if the destination is still free.
+export async function createNewFile(filePath: string, data: Uint8Array, assertCurrent: () => void): Promise<void> {
+  const temp = join(dirname(filePath), '.neuprose-create-' + randomBytes(12).toString('hex') + '.tmp')
+  const handle = await open(temp, 'wx')
+  try {
+    try {
+      await handle.writeFile(data)
+      await handle.sync()
+    } finally { await handle.close() }
+    assertCurrent()
+    linkSync(temp, filePath)
+  } finally { await unlink(temp).catch(() => {}) }
 }
 
 async function viaTemp(filePath: string, fill: (tmp: string) => Promise<void>): Promise<void> {

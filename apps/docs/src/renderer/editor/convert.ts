@@ -1,5 +1,7 @@
 import {
   mergePPrFormat,
+  mergeParagraphLayout,
+  rawPPrOf,
   parseLazyMediaUrl,
   setPPrChange,
   stripPPrChange,
@@ -884,8 +886,8 @@ function blockToPmNode(
       if (block.sdtShell) node.attrs = { ...node.attrs, sdtShell: JSON.stringify(block.sdtShell) }
       return node
     }
-    default:
-
+    default: {
+      const pictureKeepNext = inlinePictureKeepNext(block)
       return {
         type: 'docProtected',
         attrs: {
@@ -900,6 +902,8 @@ function blockToPmNode(
             : null,
           styleId: block.styleId ?? null,
           pageBreakBefore: block.format?.pageBreakBefore ?? false,
+          formatInlinePicture: pictureKeepNext !== undefined,
+          keepNext: pictureKeepNext ?? null,
           label: block.label ?? block.type,
           previewText: block.previewText ?? '',
           imageDataUrl: block.imageDataUrl ?? null,
@@ -975,6 +979,7 @@ function blockToPmNode(
           chartDisplay: block.chartDisplay ?? null,
         },
       }
+    }
   }
 }
 
@@ -2354,7 +2359,25 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
       date?: string
       id?: string
     } | null
-    const pushBlock = (block: SaveBlock) => {
+    const pushBlock = (input: SaveBlock) => {
+      let block = input
+      const idx = node.attrs?.docxIndex as number | null | undefined
+      if (node.type === 'docProtected' && node.attrs?.formatInlinePicture &&
+          idx != null && saveBlockIndexByDocx.get(idx) === saveBlocks.length && !revision &&
+          (input.kind === 'original' || input.kind === 'xml')) {
+        const original = originalByIndex.get(idx)!
+        const prior = inlinePictureKeepNext(original)
+        const current = node.attrs.keepNext as boolean | null
+        if (prior !== undefined && current !== prior) {
+          const xml = input.kind === 'xml' ? input.xml : original.originalXml!
+          const patched = patchParagraphLayoutXml(xml, rawPPrOf(xml),
+            { keepNext: current ?? undefined }, { keepNext: prior ?? undefined })
+          if (patched !== undefined) {
+            if (input.kind === 'original') changedCount++
+            block = { ...input, kind: 'xml', xml: patched, docxIndex: idx }
+          }
+        }
+      }
       recordSdtEmit(node, block, saveBlocks.length)
       saveBlocks.push(revision ? { ...block, revision } : block)
     }
@@ -2753,6 +2776,11 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
       if (replacesOriginal) {
         usedIndexes.add(idx!)
         mapAnchor(idx!)
+        const patched = patchParagraphLayoutOnly(generated, original!)
+        if (patched !== undefined) {
+          pushBlock({ kind: 'xml', xml: patched, docxIndex: idx! })
+          continue
+        }
         applyRawPPr(generated, original!)
       } else if (original) {
 
@@ -3324,6 +3352,56 @@ function formulaTokensPatch(node: PmNode, original: Block): string[] | null {
   const initial = original.formulaDisplay
   if (!current || !initial || current.tokens.length !== initial.tokens.length) return null
   return current.tokens.some((token, i) => token !== initial.tokens[i]) ? current.tokens : null
+}
+
+function withoutPatchableLayout(format: ParaFormat | undefined): ParaFormat | undefined {
+  if (!format) return undefined
+  const {
+    lineSpacing: _line, lineRule: _rule, lineRawTwips: _raw,
+    spaceBefore: _before, spaceAfter: _after, spaceBeforeAuto: _beforeAuto,
+    spaceAfterAuto: _afterAuto, keepNext: _keepNext, align: _align, ...rest
+  } = format
+  return rest
+}
+
+function patchParagraphLayoutOnly(generated: GeneratedBlock, original: Block): string | undefined {
+  const xml = original.originalXml
+  if (!xml || original.sdtShell || original.blockRevision || generated.blockRevision) return
+  if (signatureOfBlock({ ...original, format: withoutPatchableLayout(original.format) }) !==
+      signatureOfGenerated({ ...generated, format: withoutPatchableLayout(generated.format) })) return
+
+  // Patch paragraph layout in the source XML so bookmark offsets, field
+  // representation, revision markup and opaque inline content stay intact.
+  return patchParagraphLayoutXml(xml, original.rawPPr ?? rawPPrOf(xml), generated.format, original.format)
+}
+
+function inlinePictureKeepNext(block: Block): boolean | null | undefined {
+  const xml = block.originalXml
+  if (block.type !== 'image' || !xml || !/^<w:p[\s>]/.test(xml) ||
+      block.sdtShell || block.blockRevision || block.imageWrap || block.fieldDisplay ||
+      block.imageLeadingText?.trim() || !/<wp:inline[\s>]/.test(xml) ||
+      /<w:(?:sectPr|pPrChange|ins|del|moveFrom|moveTo|anchor)[\s/>]|<wp:anchor[\s>]/.test(xml) ||
+      (xml.match(/<w:drawing[\s>]/g)?.length ?? 0) !== 1) return
+  const flag = /<w:keepNext(?:\s[^>]*)?\/?\s*>/.exec(rawPPrOf(xml) ?? '')?.[0]
+  return flag ? !/\bw:val=["'](?:false|off|0)["']/.test(flag) : null
+}
+
+function patchParagraphLayoutXml(
+  xml: string,
+  originalPPr: string | undefined,
+  format: ParaFormat | undefined,
+  original: ParaFormat | undefined,
+): string | undefined {
+  const open = /^<w:p(?:\s[^>]*)?>/.exec(xml)?.[0]
+  if (!open) return
+  const raw = originalPPr ?? ''
+  const pPr = raw === '' || /^<w:pPr\s*\/>$/.test(raw) ? '<w:pPr></w:pPr>' : raw
+  const next = mergeParagraphLayout(pPr, format, original)
+  const tail = xml.slice(open.length)
+  if (!raw) return open + next + tail
+  const trivia = tail.match(/^\s*/)?.[0] ?? ''
+  if (!tail.startsWith(raw, trivia.length)) return
+  return open + trivia + next + tail.slice(trivia.length + raw.length)
 }
 
 function applyRawPPr(generated: GeneratedBlock, original: Block): void {
@@ -4075,6 +4153,8 @@ function normalizedFormatFields(format: ParaFormat): unknown[] {
     format.directCharIndents?.firstLine ?? null,
     format.spaceBefore ?? null,
     format.spaceAfter ?? null,
+    format.spaceBeforeAuto ?? null,
+    format.spaceAfterAuto ?? null,
     format.pageBreakBefore ?? false,
     format.keepNext ?? null,
     format.keepLines ?? null,

@@ -40,16 +40,19 @@ import {
   moveHeadingSubtree,
   resultContext,
   selectHeadingSubtree,
+  subtreeEnd,
   setHeadingLevel,
   visibleRows,
   type NavNode,
 } from '../editor/nav-outline'
+import type { CommentInfo } from '@neuprose/docx-engine'
+import { chapterCard } from '../editor/chapter-cards'
 import { useI18n } from '../i18n/locale'
 import { NavPageThumbs } from './NavPageThumbs'
 import { IconClose, IconSearch } from './icons'
 import { usePaneWidth } from './pane-width'
 
-export type NavTab = 'headings' | 'pages' | 'results'
+export type NavTab = 'headings' | 'pages' | 'results' | 'chapters'
 
 interface NavSession {
   tab: NavTab
@@ -80,7 +83,7 @@ const SEARCH_OPTIONS: FindOptions = { matchCase: false, wholeWord: false, mode: 
 
 const PREFS_KEY = 'aidocs.navPrefs'
 
-const PERSISTED_TABS: readonly NavTab[] = ['headings', 'pages']
+const PERSISTED_TABS: readonly NavTab[] = ['headings', 'pages', 'chapters']
 
 interface NavPrefs {
   tab: NavTab
@@ -130,7 +133,13 @@ export function NavPane({
   pageInfo,
   onClose,
   cuts,
+  comments = [],
+  onChapterChange,
+  onDraftChapter,
 }: {
+  onDraftChapter?: ((notes: string) => void) | undefined
+  comments?: readonly CommentInfo[]
+  onChapterChange?: (pos: number, node: PmNode, text: string, done: boolean) => void
   editor: Editor
   doc: PmNode
 
@@ -450,8 +459,15 @@ export function NavPane({
   const [layoutVersion, setLayoutVersion] = useState(0)
   useEffect(() => setLayoutVersion((v) => v + 1), [doc, pageInfo.total])
 
+  const chapterIndex = Math.max(0, headingAtPos(headings, caret))
+  const chapter = headings[chapterIndex]
+  const chapterNode = chapter && doc.nodeAt(chapter.pos)
+  const card = chapterNode && chapterCard(chapterNode, comments)
+  const chapterFrom = chapter && chapterNode ? chapter.pos + chapterNode.nodeSize : 0
+  const chapterTo = chapter ? subtreeEnd(headings, chapterIndex, doc.content.size) : 0
   const tabs: Array<{ id: NavTab; label: string }> = [
     { id: 'headings', label: t('appNavTabHeadings') },
+    ...(onChapterChange ? [{ id: 'chapters' as const, label: t('appChapterCards') }] : []),
     { id: 'pages', label: t('appNavTabPages') },
     { id: 'results', label: t('appNavTabResults') },
   ]
@@ -510,6 +526,30 @@ export function NavPane({
         ))}
       </div>
       <div className="nav-body">
+        {tab === 'chapters' && onChapterChange && (
+          <div className="nav-chapter-card">
+            <select aria-label={t('appNavTabHeadings')} value={chapterIndex} disabled={!headings.length}
+              onChange={event => { const selected = headings[Number(event.target.value)]; if (selected) jumpToHeading(selected.pos) }}>
+              {headings.map((heading, index) => <option key={heading.pos} value={index}>{heading.text}</option>)}
+            </select>
+            {chapter && chapterNode ? <>
+              <label>{t('appChapterNotes')}
+                <textarea value={card?.text ?? ''} maxLength={12000} rows={7} disabled={!canEdit || !chapter.text.trim()}
+                  onChange={event => onChapterChange(chapter.pos, chapterNode, event.target.value, !!card?.done)} />
+              </label>
+              <label><input type="checkbox" checked={!!card?.done} disabled={!canEdit || !card}
+                onChange={event => onChapterChange(chapter.pos, chapterNode, card?.text ?? '', event.target.checked)} /> {t('appChapterDone')}</label>
+              {onDraftChapter && <button type="button" disabled={!canEdit || chapterFrom >= chapterTo}
+                onClick={() => {
+                  if (editor.state.doc !== doc) return
+                  const selection = TextSelection.between(doc.resolve(chapterFrom), doc.resolve(chapterTo))
+                  if (selection.empty || selection.from < chapterFrom || selection.to > chapterTo) return
+                  editor.view.dispatch(editor.state.tr.setSelection(selection))
+                  onDraftChapter(card?.text ?? '')
+                }}>{t('appChapterDraft')}</button>}
+            </> : <span>{t('appChapterEmpty')}</span>}
+          </div>
+        )}
         {tab === 'headings' && (
           <div
             className="nav-tree"

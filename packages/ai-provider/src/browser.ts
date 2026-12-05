@@ -14,7 +14,7 @@ export type {
   AiSettings,
   CodexModelCatalog,
 } from './types'
-export { normalizeCompletionSettings, normalizeInlineCompletionSettings, resolveCompletionTarget, completionCapability } from './completion-settings'
+export { normalizeCompletionSettings, normalizeInlineCompletionSettings, resolveCompletionTarget, completionCapability, COMPLETION_SERVICES, completionService } from './completion-settings'
 export type { CompletionCapability, CompletionTarget } from './completion-settings'
 export { CompletionLifecycle } from './completion-lifecycle'
 export type { CompletionTicket } from './completion-lifecycle'

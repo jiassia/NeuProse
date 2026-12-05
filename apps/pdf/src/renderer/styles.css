@@ -3929,3 +3929,7 @@ button {
     animation: none;
   }
 }
+
+.pdf-reading-review { width: clamp(210px, 24vw, 360px); gap: 8px; }
+.pdf-reading-review pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; }
+.pdf-reading-review textarea { min-width: 0; resize: vertical; color: var(--text); background: var(--surface); }

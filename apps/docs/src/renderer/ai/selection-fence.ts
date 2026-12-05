@@ -1,3 +1,4 @@
+import { writtenQuantities } from '../../../../../packages/agent-runtime/src/focus-policy'
 import type { Editor, JSONContent } from '@tiptap/core'
 import type { Node as ProseNode } from '@tiptap/pm/model'
 import type { SelectionScope } from './protocol'
@@ -39,14 +40,28 @@ function assertExactRange(
     )
 }
 
+// Compare the written quantities in reading order. Formatting can split a
+// number into multiple text runs, so scan whole text blocks rather than marks.
+function numericContent(doc: ProseNode): string {
+  const blocks: string[][] = []
+  doc.descendants(node => {
+    if (!node.isTextblock) return
+    const tokens = writtenQuantities(node.textContent)
+    if (tokens?.length) blocks.push(tokens)
+    return false
+  })
+  return JSON.stringify(blocks)
+}
+
 export function withDocsSelectionFence<T>(
   editor: Editor,
   scope: SelectionScope | null,
   commit: boolean,
   action: () => T,
+  preserveNumbers = false,
 ): T {
-  if (!scope?.isRange) return action()
-  if (scope.from === undefined || scope.to === undefined || scope.from >= scope.to)
+  if (!scope?.isRange && !preserveNumbers) return action()
+  if (scope?.isRange && (scope.from === undefined || scope.to === undefined || scope.from >= scope.to))
     throw new AgentWorkspaceAuthorityError(
       'HANDLE_STALE',
       'The Word selection no longer has an exact live range',
@@ -61,7 +76,10 @@ export function withDocsSelectionFence<T>(
         'A selected Word edit must commit as one native transaction',
       )
     const projected = editor.state.applyTransaction(transaction).state.doc
-    assertExactRange(editor, before, projected, scope)
+    if (scope?.isRange) assertExactRange(editor, before, projected, scope)
+    if (preserveNumbers && numericContent(before) !== numericContent(projected))
+      throw new AgentWorkspaceAuthorityError('CAPABILITY_DENIED',
+        'The author asked to preserve numbers. This edit changes a written quantity. Present it separately for review.')
     if (commit) dispatch.call(editor.view, transaction)
   }
   try {

@@ -6,14 +6,16 @@ import { PanelIcon } from './panel-icons'
 import { AiV3ToolPalette } from './AiV3ToolPalette'
 import { tV3Panel } from './i18n/strings-panel'
 import type { AiV3PanelProps, DocumentKind, QuotedMessageItem } from './types'
+import { agentModelLabels } from '../agent-model-labels'
 
 export interface AiV3ComposerProps {
+  readonly fileRail?: React.ReactNode
 
   readonly prompt: string
 
   readonly onPromptChange: (val: string) => void
 
-  readonly onSend: (text: string) => void
+  readonly onSend: AiV3PanelProps['onSend']
 
   readonly onStop?: (() => void) | undefined
 
@@ -463,6 +465,7 @@ export function AiV3Composer({
   quotedMessage,
   onDismissQuotedMessage,
   attachments = [],
+  fileRail,
   onPickAttachments,
   onPickDirectory,
   onRemoveAttachment,
@@ -489,8 +492,11 @@ export function AiV3Composer({
   }, [prompt])
 
   const canSend = !disabled && Boolean(prompt.trim())
+  const [taskModel, setTaskModel] = useState<'writing' | 'planning'>('writing')
+  const modelLabels = agentModelLabels(lang)
+  const submit = (text: string) => taskModel === 'planning' ? onSend(text, taskModel) : onSend(text)
   const send = () => {
-    if (canSend) onSend(prompt.trim())
+    if (canSend) submit(prompt.trim())
   }
   const focusInput = () => textareaRef.current?.focus()
 
@@ -501,7 +507,7 @@ export function AiV3Composer({
           documentKind={documentKind}
           loadTools={onListTools}
           initialQuery={palette.query}
-          onInvoke={(text) => onSend(text)}
+          onInvoke={submit}
           onCreateTool={
             onOpenExtensions
               ? () => {
@@ -619,6 +625,7 @@ export function AiV3Composer({
           rows={1}
         />
 
+        {fileRail}
         <div className="ai-v3-composer-toolbar asp-composer-bar">
           <div className="asp-composer-leading">
             <AddMenu
@@ -628,6 +635,11 @@ export function AiV3Composer({
               onOpenTools={openPalette}
             />
             {renderModelPicker && <div className="asp-model-slot">{renderModelPicker()}</div>}
+            <select className="as-v2-input as-v2-input--compact asp-task-model" data-testid="agent-task-model" aria-label={modelLabels.task} title={modelLabels[taskModel]}
+              value={taskModel} disabled={busy} onChange={event => setTaskModel(event.currentTarget.value === 'planning' ? 'planning' : 'writing')}>
+              <option value="writing">{modelLabels.writing}</option>
+              <option value="planning">{modelLabels.planning}</option>
+            </select>
           </div>
           <div className="asp-composer-trailing">
             {commandMode && (

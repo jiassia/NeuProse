@@ -2,10 +2,11 @@ import { useMemo, useState } from 'react'
 import { PanelLeftClose } from 'lucide-react'
 import { V2Icon } from '@neuprose/ui'
 import type { LatexFileEntry, LatexWorkspace } from '../../shared/ipc'
+import { auditLatexDependencies } from '../language/dependency-audit'
 import type { LatexProjectIndex } from '../language'
 import type { LxStrings } from '../workbench-strings'
 
-export type SidebarPanel = 'files' | 'outline' | 'bib'
+export type SidebarPanel = 'files' | 'outline' | 'bib' | 'dependencies'
 export type FileAction = 'create' | 'directory' | 'rename' | 'delete'
 interface Node { name: string; path: string; directory: boolean; children: Map<string, Node>; file?: LatexFileEntry }
 
@@ -45,7 +46,11 @@ export function LeftSidebar({ s, panel, workspace, index, partial, activeId, roo
   const active = workspace?.files.find((file) => file.id === activeId)
   const folder = (workspace?.directories ?? []).includes(target) ? target : ''
   const bib = index.bibliography.filter((entry) => entry.key.toLowerCase().includes(query.trim().toLowerCase()))
-  const label = panel === 'files' ? s.files : panel === 'outline' ? s.outline : s.bibliography
+  const titles = { files: s.files, outline: s.outline, bib: s.bibliography, dependencies: s.dependencies }
+  const label = titles[panel]
+  const [shownIssues, setShownIssues] = useState(40)
+  const issues = useMemo(() => panel === 'dependencies' && rootId
+    ? auditLatexDependencies(index, rootId, workspace?.files ?? [], partial, workspace?.mode === 'directory') : [], [index, panel, partial, rootId, workspace])
   const iconButton = (name: string, icon: Parameters<typeof V2Icon>[0]['name'], action: () => void, unavailable?: boolean) => (
     <button type="button" className="icon-button" title={name} aria-label={name} disabled={unavailable} onClick={action}><V2Icon name={icon} size={15} /></button>
   )
@@ -80,8 +85,8 @@ export function LeftSidebar({ s, panel, workspace, index, partial, activeId, roo
       {iconButton(s.refresh, 'refresh', onRefresh, disabled)}<button type="button" className="icon-button" data-testid="latex-sidebar-collapse" aria-expanded="true" aria-controls="latex-project-sidebar" title={s.collapseSidebar} aria-label={s.collapseSidebar} onClick={onClose}><PanelLeftClose size={16} aria-hidden="true" /></button>
     </header>
     <nav className="latex-sidebar-tabs" aria-label={s.project}>
-      {(['files', 'outline', 'bib'] as const).map((id) => <button key={id} type="button" aria-pressed={panel === id} onClick={() => onPanel(id)}>
-        {id === 'files' ? s.files : id === 'outline' ? s.outline : s.bibliography}</button>)}
+      {(['files', 'outline', 'bib', 'dependencies'] as const).map((id) => <button key={id} type="button" aria-pressed={panel === id} onClick={() => onPanel(id)}>
+        {titles[id]}</button>)}
     </nav>
     {panel === 'files' && <>
       <div className="latex-sidebar-tools">
@@ -106,6 +111,20 @@ export function LeftSidebar({ s, panel, workspace, index, partial, activeId, roo
           onClick={() => onOpen(entry.fileId, entry.from, entry.revision)} title={`${pathOf(entry.fileId)} · ${entry.title}`}><span>{entry.title || '—'}</span><small>{pathOf(entry.fileId)}</small></button>) : <p className="muted-empty">{s.noOutline}</p>}
         {index.labels.length > 0 && <div className="pane-label">{s.labels}</div>}
         {index.labels.map((entry) => <button key={`${entry.fileId}:${entry.from}`} type="button" onClick={() => onOpen(entry.fileId, entry.from, entry.revision)}><span>{entry.name}</span><small>{pathOf(entry.fileId)}</small></button>)}
+      </div>
+    </>}
+    {panel === 'dependencies' && <>
+      {partial && <p className="index-partial">{s.indexPartial}</p>}
+      <div className="outline-list" data-testid="latex-dependency-list">
+        {!rootId ? <p className="muted-empty">{s.selectMainFile}</p> : <>
+          <div className="pane-label">{pathOf(rootId)}</div>
+          {issues.length === 0 && !partial && <p className="muted-empty">{s.noDependencyIssues}</p>}
+          {issues.slice(0, shownIssues).map((issue, i) => <button type="button" key={i}
+            onClick={() => onOpen(issue.fileId, issue.from, issue.revision)} title={issue.name}>
+            <span>{s[issue.kind]} · {issue.name}</span><small>{pathOf(issue.fileId)}</small>
+          </button>)}
+          {issues.length > shownIssues && <button type="button" onClick={() => setShownIssues(n => n + 40)}>{s.moreIssues} ({issues.length - shownIssues})</button>}
+        </>}
       </div>
     </>}
     {panel === 'bib' && <>

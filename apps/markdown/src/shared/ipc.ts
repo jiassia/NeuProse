@@ -42,6 +42,7 @@ export const MARKDOWN_CHANNELS = {
   pickImage: 'markdown:pick-image',
   saveImage: 'markdown:save-image',
   readImage: 'markdown:read-image',
+  checkResourcePaths: 'markdown:check-resource-paths',
   saveImageAs: 'markdown:save-image-as',
   getImageHost: 'markdown:get-image-host',
   setImageHost: 'markdown:set-image-host',
@@ -373,6 +374,7 @@ export interface MarkdownApi {
     error?: string
   }>
 
+  checkResourcePaths(paths: string[]): Promise<('present' | 'missing' | 'unchecked')[]>
   readImage(src: string): Promise<ImageData | null>
 
   saveImageAs(src: string): Promise<{ ok: boolean; path?: string; error?: string }>

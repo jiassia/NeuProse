@@ -64,7 +64,7 @@ export function controlHandler(host: ControlHost): (req: ControlRequest) => Prom
           supported: expected ? [flagFor(expected)] : [],
         })
       }
-      return ask(tab.webContents, { cmd: 'goto', target: req.target }, host.readyTimeoutMs)
+      return askEditorControl(tab.webContents, { cmd: 'goto', target: req.target }, host.readyTimeoutMs)
     }
     const tab = host.findTab(req.path)
     if (!tab) {
@@ -72,7 +72,7 @@ export function controlHandler(host: ControlHost): (req: ControlRequest) => Prom
         suggestion: `neuprose open ${req.path}`,
       })
     }
-    return ask(tab.webContents, { cmd: 'selection' }, host.readyTimeoutMs)
+    return askEditorControl(tab.webContents, { cmd: 'selection' }, host.readyTimeoutMs)
   }
 }
 
@@ -99,7 +99,7 @@ function fail(
   return { ok: false, error: { reason, message, ...(detail ? { detail } : {}) } }
 }
 
-async function ask(
+export async function askEditorControl(
   wc: WebContents,
   request: RendererControlRequest,
   readyTimeoutMs = 20_000,

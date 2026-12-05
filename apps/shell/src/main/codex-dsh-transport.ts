@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
+import { isFetchBadPort } from '@neuprose/agent-runtime'
 import { streamCodexAppServer } from '@neuprose/ai-provider/codex-app-server'
 import type { AiProviderConfig } from '@neuprose/ai-provider'
 import type { AgentImage, AgentMessage, AgentToolCall, AgentToolDef } from '@neuprose/agent-core'
@@ -94,6 +95,41 @@ export function parseCodexDshRequest(body: unknown) {
   return { system: system.join('\n\n'), messages, tools }
 }
 
+export function omitReviewedWordImages(messages: AgentMessage[]): AgentMessage[] {
+  const requested = new Map<string, number>()
+  const viewed = new Map<number, string>()
+  const reviewed = new Set<string>()
+  for (const message of messages) {
+    if (message.role === 'assistant') {
+      for (const call of message.toolCalls ?? []) {
+        if (call.name === 'docs_format_view_page' && typeof call.input.page === 'number')
+          requested.set(call.id, call.input.page)
+      }
+    } else if (message.role === 'tool') {
+      for (const result of message.results) {
+        const page = requested.get(result.id)
+        if (result.name === 'docs_format_view_page' && page !== undefined && result.images?.length)
+          viewed.set(page, result.id)
+        if (result.name !== 'docs_format_observe' || result.isError) continue
+        try {
+          const receipt = object(JSON.parse(result.output))
+          const imageId = typeof receipt.page === 'number' ? viewed.get(receipt.page) : undefined
+          if (typeof receipt.evidenceId === 'string' && typeof receipt.finding === 'string' &&
+              Array.isArray(receipt.observedPages) && receipt.observedPages.includes(receipt.page) && imageId)
+            reviewed.add(imageId)
+        } catch { /* An unrecognized tool reply cannot establish an observation. */ }
+      }
+    }
+  }
+  return messages.map(message => message.role !== 'tool' ? message : {
+    ...message,
+    results: message.results.map(result =>
+      result.name === 'docs_format_view_page' && reviewed.has(result.id)
+        ? { ...result, images: undefined }
+        : result),
+  })
+}
+
 /** Private DSH transport. The API key is a process-local capability, never a Codex credential. */
 export function createCodexDshTransport(run = streamCodexAppServer) {
   type Profile = { key: string; model: AiProviderConfig; maxTokens: number }
@@ -141,8 +177,13 @@ export function createCodexDshTransport(run = streamCodexAppServer) {
       }
       const calls: AgentToolCall[] = []
       let answer = ''
-      await run(profile.model, parsed.system, parsed.messages, parsed.tools, profile.maxTokens, {
+      const reviewsWordPages =
+        parsed.system.includes('This run is a Word formatting task.') &&
+        parsed.system.includes('docs_format_observe')
+      const messages = reviewsWordPages ? omitReviewedWordImages(parsed.messages) : parsed.messages
+      await run(profile.model, parsed.system, messages, parsed.tools, profile.maxTokens, {
         signal: controller.signal,
+        ...(reviewsWordPages ? { reasoningEffort: 'low' } : {}),
         onDelta: (part) => {
           answer += part
         },
@@ -196,20 +237,31 @@ export function createCodexDshTransport(run = streamCodexAppServer) {
     async configure(model: AiProviderConfig, maxTokens: number) {
       if (closed) throw new Error('Codex document transport is closed')
       listening ??= new Promise<string>((resolve, reject) => {
-        server.once('error', reject)
-        server.listen(0, '127.0.0.1', () => {
-          server.off('error', reject)
-          if (closed) {
-            server.close()
-            reject(new Error('Codex document transport is closed'))
-            return
-          }
-          server.unref()
-          const address = server.address()
-          if (address && typeof address !== 'string') resolve(`http://127.0.0.1:${address.port}/v1`)
-          else reject(new Error('Codex document transport failed to bind'))
-        })
-      })
+        const bind = (attempt: number) => {
+          if (closed) return reject(new Error('Codex document transport is closed'))
+          server.once('error', reject)
+          server.listen(0, '127.0.0.1', () => {
+            server.off('error', reject)
+            const address = server.address()
+            if (closed || !address || typeof address === 'string') {
+              server.close()
+              return reject(new Error('Codex document transport failed to bind'))
+            }
+            // Windows allows dynamic ranges that include ports rejected by Fetch.
+            // Select a usable port before giving this endpoint to any DSH worker.
+            if (isFetchBadPort(address.port)) {
+              server.close(() => {
+                if (attempt < 16) bind(attempt + 1)
+                else reject(new Error('No usable Codex document transport port'))
+              })
+              return
+            }
+            server.unref()
+            resolve(`http://127.0.0.1:${address.port}/v1`)
+          })
+        }
+        bind(1)
+      }).catch(error => { listening = undefined; throw error })
       const baseURL = await listening
       const id = JSON.stringify([model.cliPath, model.model, maxTokens])
       let profile = profiles.get(id)

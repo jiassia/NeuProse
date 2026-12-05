@@ -53,30 +53,35 @@ export function playCustomShow(ctx: ActionCtx, show: CustomShow): void {
   ctx.setSlideShow({ startAt: order[0]!, customOrder: order })
 }
 
+function captureShow(ctx: ActionCtx) {
+  return { slides: ctx.slides, source: { documentPath: ctx.path || null, partPaths: ctx.slides.map(slide => slide.partPath ?? '') } }
+}
+
 export function startRehearseShow(ctx: ActionCtx): void {
   if (ctx.slides.length === 0 || ctx.slideShow || ctx.presenter) return
   dropShowCurtain()
   ctx.setEditing(null)
   ctx.setCtxMenu(null)
   const first = ctx.slides.findIndex((s) => !s.hidden)
-  ctx.setSlideShow({ startAt: Math.max(0, first), rehearse: true })
+  ctx.setSlideShow({ startAt: Math.max(0, first), rehearse: true, captured: captureShow(ctx) })
 }
 
 export function onRehearseDone(ctx: ActionCtx, perPageSec: number[]): void {
-  if (perPageSec.some((s) => s > 0)) ctx.setPendingRehearse(perPageSec)
+  const source = ctx.slideShow?.captured?.source
+  if (source && perPageSec.some((s) => s > 0)) ctx.setPendingRehearse({ source, seconds: perPageSec })
 }
 
 export async function saveRehearseTimings(ctx: ActionCtx): Promise<void> {
   if (!ctx.pendingRehearse) return
-  const times = ctx.pendingRehearse
+  const times = ctx.pendingRehearse.seconds
     .map((sec, i) => ({ slideIndex: i, ms: sec * 1000 }))
     .filter((t) => t.ms > 0)
   ctx.setPendingRehearse(null)
-  const ok = await window.slidesApi.setAdvanceTimes({ times })
+  const ok = await window.slidesApi.setAdvanceTimes({ times, source: ctx.pendingRehearse.source }).catch(() => false)
   if (ok) {
     ctx.setDirty(true)
     ctx.setStatus(t('appStatusRehearseSaved', { count: times.length }))
-  }
+  } else ctx.setStatus(t('appRehearseTargetMissing'))
 }
 
 export function startRecordShow(ctx: ActionCtx, fromStart: boolean): void {
@@ -85,12 +90,13 @@ export function startRecordShow(ctx: ActionCtx, fromStart: boolean): void {
   ctx.setEditing(null)
   ctx.setCtxMenu(null)
   const first = ctx.slides.findIndex((s) => !s.hidden)
-  ctx.setSlideShow({ startAt: fromStart ? Math.max(0, first) : ctx.current, record: true })
+  ctx.setSlideShow({ startAt: fromStart ? Math.max(0, first) : ctx.current, record: true, captured: captureShow(ctx) })
 }
 
 export function onRecordDone(ctx: ActionCtx, take: Promise<NarrationTake | null>): void {
+  const source = ctx.slideShow?.captured?.source
   void take.then((recorded) => {
-    if (recorded && recorded.endMs > 0) ctx.setPendingRecording(recorded)
+    if (source && recorded && recorded.endMs > 0) ctx.setPendingRecording({ ...recorded, source })
   })
 }
 
@@ -100,7 +106,7 @@ export async function saveRecording(ctx: ActionCtx): Promise<void> {
   ctx.setPendingRecording(null)
   try {
     const slides = await recordedSlides(take.audio, take.marks, take.endMs)
-    const all = slides.length > 0 ? await window.slidesApi.saveRecording({ slides }) : null
+    const all = slides.length > 0 ? await window.slidesApi.saveRecording({ slides, source: take.source }) : null
     if (!all) throw new Error('the recording was not saved')
     ctx.setSlides(all)
     ctx.setDirty(true)

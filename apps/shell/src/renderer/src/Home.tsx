@@ -35,6 +35,11 @@ import {
   X,
 } from 'lucide-react'
 import appIcon from './assets/app-icon.png'
+import { ProjectDeliveryDialog } from './ProjectDeliveryDialog'
+import { FormatCopyDialog } from './FormatCopyDialog'
+import { continuationLabels, ProjectContinuityDialog, type ContinuityDialogMode } from './ProjectContinuityDialog'
+import { markdownOrganizerLabels, MarkdownOrganizerDialog } from './MarkdownOrganizerDialog'
+import type { ContinuityImportResult } from '../../shared/project-continuity'
 import { KbAskPanel } from './KbAskPanel'
 import { FileBadge, moduleOfExt, type HomeModule } from './file-badge'
 import type {
@@ -54,6 +59,7 @@ import {
   ContextMenu,
   MenuPopover,
   ModalDialog,
+  tV3Panel,
   type MenuEntry,
 } from '@neuprose/ui'
 import { fileCountLabel, visiblePageCount } from './counts'
@@ -916,6 +922,7 @@ function useSlidingIndicator(
       container.dataset.indicatorReady = 'true'
     }
     measure()
+    if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(measure)
     observer.observe(container)
     container.querySelectorAll(itemSelector).forEach((item) => observer.observe(item))
@@ -1055,6 +1062,10 @@ export function Home() {
   } = useFolderListings()
   const [creating, setCreating] = useState<{ parent: string } | null>(null)
   const [newFolderName, setNewFolderName] = useState('')
+  const [delivery, setDelivery] = useState<{ root: string; paths: string[] } | null>(null)
+  const [formatCopy, setFormatCopy] = useState<{ root: string; path: string } | null>(null)
+  const [continuity, setContinuity] = useState<ContinuityDialogMode | null>(null)
+  const [markdownOrganizer, setMarkdownOrganizer] = useState<{ root: string; paths: string[] } | null>(null)
   const [confirmDeleteFolder, setConfirmDeleteFolder] = useState<string | null>(null)
   const [movePicker, setMovePicker] = useState<string[] | null>(null)
   const [conflict, setConflict] = useState<{ paths: string[]; targetDir: string } | null>(null)
@@ -1340,6 +1351,34 @@ export function Home() {
     closeAllMenus()
   }
 
+  const openProjectFolder = async () => {
+    try {
+      const reply = await window.agentRuntime?.invoke({ type: 'workspace.create' })
+      if (!reply) throw new Error(t('askUnknownError'))
+      if (!reply.ok) throw new Error(reply.error.message)
+      const snapshot = reply.snapshot
+      const folder = snapshot?.workspaces?.find(item => item.projectWorkspaceId === snapshot.projectWorkspaceId)
+      if (!folder) return
+      setRoots(await window.aiOffice.folderRoots())
+      setExpanded(previous => new Set(previous).add(folder.directory))
+      selectFolder(folder.directory)
+      setFolderDrawerOpen(true)
+      setCompanionOpen(true)
+    } catch (error) {
+      setErrorAlert(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  const openContinuedProject = async ({ workspace, conversationId }: ContinuityImportResult) => {
+    await window.aiOffice.continuityOpen(workspace.projectWorkspaceId, conversationId)
+    setRoots(await window.aiOffice.folderRoots())
+    setExpanded(previous => new Set(previous).add(workspace.directory))
+    selectFolder(workspace.directory)
+    setFolderDrawerOpen(true)
+    setCompanionOpen(true)
+    setContinuity(null)
+  }
+
   const toggleExpanded = (dir: string) => {
     setExpanded((prev) => {
       const next = new Set(prev)
@@ -1543,6 +1582,11 @@ export function Home() {
       },
     ]
 
+    const workspace = context === 'folder' && rootOf(entry.path, roots)
+    if (workspace && !entry.missing && /\.(?:md|markdown|docx|tex)$/i.test(entry.path)) {
+      items.push({ id: 'format-copy', label: tV3Panel(lang, 'formatCopy'), icon: 'duplicate', ariaHasPopup: 'dialog',
+        onSelect: () => setFormatCopy({ root: workspace.path, path: entry.path.slice(workspace.path.replace(/[\\/]+$/, '').length + 1).replaceAll('\\', '/') }) })
+    }
     if (canMove && editable && !entry.missing) {
       items.push(
         { type: 'separator', id: 'sep-move' },
@@ -2466,6 +2510,11 @@ export function Home() {
                 </span>
               ))}
             </nav>
+            {activeRoot && <button type="button" className="studio-pill-toggle" onClick={() => setContinuity({
+              mode: 'export',
+              root: activeRoot.path,
+              paths: folderSelectedPaths.map(path => path.slice(activeRoot.path.replace(/[\\/]+$/, '').length + 1).replaceAll('\\', '/')),
+            })}>{continuationLabels(lang).export}</button>}
             {renderQuickCards(true)}
           </div>
         </section>
@@ -2477,6 +2526,13 @@ export function Home() {
                 <span className="selection-count">
                   {t('selectedCount', { n: folderSelectedPaths.length })}
                 </span>
+                {activeRoot && <button type="button" className="selection-action" onClick={() => setDelivery({
+                  root: activeRoot.path, paths: folderSelectedPaths.map(path => path.slice(activeRoot.path.replace(/[\\/]+$/, '').length + 1).replaceAll('\\', '/')),
+                })}>{tV3Panel(lang, 'deliveryPrepare')}</button>}
+                {activeRoot && folderSelectedPaths.every(path => /\.(?:md|markdown)$/i.test(path)) &&
+                  <button type="button" className="selection-action" onClick={() => setMarkdownOrganizer({
+                    root: activeRoot.path, paths: folderSelectedPaths.map(path => path.slice(activeRoot.path.replace(/[\\/]+$/, '').length + 1).replaceAll('\\', '/')),
+                  })}>{markdownOrganizerLabels(lang)[folderSelectedPaths.length === 1 ? 'split' : 'merge']}</button>}
                 {selectedFolder && editableAt(selectedFolder) && (
                   <>
                     <button
@@ -2955,6 +3011,15 @@ export function Home() {
         </nav>
 
         <div className="studio-topbar-actions">
+          <button type="button" className="studio-pill-toggle" data-testid="open-project-folder" onClick={() => void openProjectFolder()}>
+            <FolderOpen size={15} strokeWidth={1.75} aria-hidden="true" />
+            <span>{tV3Panel(lang, 'openProjectFolder')}</span>
+          </button>
+          <button type="button" className="studio-pill-toggle" aria-label={continuationLabels(lang).import}
+            title={continuationLabels(lang).import} onClick={() => setContinuity({ mode: 'import' })}>
+            <Upload size={15} strokeWidth={1.75} aria-hidden="true" />
+            <span className="handoff-import-label">{continuationLabels(lang).import}</span>
+          </button>
           <button
             type="button"
             className={`studio-pill-toggle${folderDrawerOpen ? ' is-active' : ''}`}
@@ -3157,6 +3222,10 @@ export function Home() {
       ) : null}
 
 
+      {delivery && <ProjectDeliveryDialog root={delivery.root} paths={delivery.paths} onClose={() => setDelivery(null)} />}
+      {formatCopy && <FormatCopyDialog {...formatCopy} onClose={() => setFormatCopy(null)} />}
+      {continuity && <ProjectContinuityDialog request={continuity} onClose={() => setContinuity(null)} onOpen={openContinuedProject} />}
+      {markdownOrganizer && <MarkdownOrganizerDialog {...markdownOrganizer} onClose={() => setMarkdownOrganizer(null)} />}
       {renameTarget && (
         <RenameDialog
           target={renameTarget}

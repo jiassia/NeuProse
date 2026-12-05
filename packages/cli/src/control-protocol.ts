@@ -129,7 +129,7 @@ export interface ControlError {
 export type ControlReply =
   { ok: true; result: Record<string, unknown> } | { ok: false; error: ControlError }
 
-export type RendererControlRequest = { cmd: 'goto'; target: ControlTarget } | { cmd: 'selection' }
+export type RendererControlRequest = { cmd: 'goto'; target: ControlTarget | { kind: 'quote'; quote: string } } | { cmd: 'selection' }
 
 export type RendererControlReply =
   | { status: 'ok'; result: Record<string, unknown> }

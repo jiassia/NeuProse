@@ -13,6 +13,7 @@ export interface AgentDocumentProjection {
   authorityError?: { code: string; message: string }
 }
 export interface AgentConversationProjection {
+  sourceSelection?: { projectWorkspaceId: string; paths: string[] }
   conversationId: string
   title: string
   status: 'active' | 'archived' | 'deleting' | 'deleted'
@@ -77,6 +78,7 @@ export interface AgentTaskProjection {
   status: AgentRunStatus
   detail?: string
   receiptIds: string[]
+  projectFiles?: { path: string; name: string; saved: boolean; version: string; anchor: string }[]
   artifactState?: 'draft' | 'preview' | 'partial' | 'ready' | 'saved'
   quality?: { checked: string[]; notRun: string[]; failed?: string[] }
   savedRevision?: string
@@ -91,6 +93,11 @@ export interface AgentTaskProjection {
   finalSummary?: string
   tokenUsage?: AgentTokenUsage
   toolCalls?: AgentToolCallItem[]
+  wordReview?: { reviewed: number; total: number; nativeAuditPassed?: true; auditDetail?: string }
+  wordReviewProgressAt?: string
+  wordFormatMutated?: boolean
+  wordTemplateDraft?: string
+  wordChatTemplateDraft?: string
 }
 export interface AgentTokenUsage {
   inputTokens?: number
@@ -100,6 +107,12 @@ export interface AgentTokenUsage {
   cacheWriteTokens?: number
   reasoningTokens?: number
 }
+export interface AgentUsageModel {
+  id: string
+  connection?: string
+  vision?: boolean
+  requests: number
+}
 export interface AgentUsageProjection {
   runId: string
   budgetGroupId: string
@@ -108,6 +121,7 @@ export interface AgentUsageProjection {
   reportedRequests: number
   unknownRequests: number
   pendingRequests: number
+  models?: AgentUsageModel[]
 
   reported: AgentTokenUsage
 
@@ -207,7 +221,40 @@ export interface AgentCheckpointInspectionProjection {
 }
 export type AgentConversationView = 'document' | 'workspace'
 export interface AgentEditTarget { documentId: string; title: string }
-export interface AgentWorkspaceProjection { projectWorkspaceId: string; title: string; directory: string }
+export interface AgentWorkspaceReview {
+  id: string; revision: string; runId: string; taskTitle?: string; path: string; before: string; proposal: string; reason: string;
+  status: 'pending' | 'applying' | 'accepted' | 'rejected' | 'restoring' | 'restored'; replacement?: string
+  origin?: { path: string; version: string; commentId: string; author: string; text: string; date?: string }
+}
+export interface AgentWorkspaceFact {
+  passages?: { path: string; offset: number; endOffset?: number | null; paragraphs: number[]; revision: string; version: string }[]
+  storyKind?: 'character' | 'relationship' | 'place' | 'event'
+  storyOrder?: number
+  label: string; value: string; appliesTo: string; exceptions?: string; revision: string
+  source?: { path: string; version: string; anchor: string }
+}
+export function workspaceFactSourceKey(file: { name: string; version: string; anchor: string }): string {
+  return JSON.stringify([file.name, file.version, file.anchor])
+}
+export const projectCitationScheme = 'projectcite:'
+export function projectCitationHref(name: string, version: string, anchor: string): string {
+  const key = workspaceFactSourceKey({ name, version, anchor })
+  return projectCitationScheme + encodeURIComponent(key).replace(/[()]/g, char => char === '(' ? '%28' : '%29')
+}
+export function parseProjectCitation(href: unknown): { name: string; version: string; anchor: string } | undefined {
+  if (typeof href !== 'string' || href.length > 32000 || !href.startsWith(projectCitationScheme)) return
+  try {
+    const data = JSON.parse(decodeURIComponent(href.slice(projectCitationScheme.length)))
+    if (!Array.isArray(data) || data.length !== 3 || data.some(value => typeof value !== 'string' || !value || value.includes('\0'))) return
+    const [name, version, anchor] = data as [string, string, string]
+    if (name.length > 4096 || /[\\:]/.test(name) || name.split('/').some(part => !part || part === '.' || part === '..') ||
+        version.length > 512 || !/^(disk|editor):/.test(version) || anchor.length > 1200) return
+    return { name, version, anchor }
+  } catch { return }
+}
+export interface AgentWorkspaceProjection { projectWorkspaceId: string; title: string; directory: string; brief?: string; facts?: AgentWorkspaceFact[]; reviewItems?: AgentWorkspaceReview[]; unavailable?: boolean
+  writingStyles?: { revision: string; active: string; profiles: { name: string; rules: string }[] }
+}
 
 export interface AgentRuntimeSnapshot {
   protocolVersion: 2
@@ -232,6 +279,7 @@ export interface AgentRuntimeSnapshot {
     title: string
     kind: string
     status: 'active' | 'revoked' | 'expired'
+    attachment?: { name: string; size: number; image: boolean; runId?: string }
   }[]
   legacyHistories?: { resourceId: string; title: string; readOnly: true; sourceHash: string }[]
   cursor?: string
@@ -291,6 +339,12 @@ export type AgentUiCommand =
   | { type: 'bootstrap' }
   | { type: 'workspace.create' }
   | { type: 'workspace.relink'; projectWorkspaceId: string }
+  | { type: 'workspace.brief'; projectWorkspaceId: string; brief: string; previous: string }
+  | { type: 'workspace.style'; projectWorkspaceId: string; action: 'save' | 'activate' | 'remove'; name: string; rules?: string; previous: string }
+  | { type: 'workspace.review'; projectWorkspaceId: string; conversationId: string; id: string; revision: string; action: 'open' | 'accept' | 'reject' | 'restore'; replacement?: string }
+  | { type: 'workspace.fact'; projectWorkspaceId: string; label: string; previous: string; value?: string; appliesTo?: string; exceptions?: string; sourceKey?: string; storyKind?: AgentWorkspaceFact['storyKind']; storyOrder?: number }
+  | { type: 'workspace.openSource'; projectWorkspaceId: string; conversationId: string; sourceKey: string }
+  | { type: 'workspace.openAuthoredCitation'; href: string }
   | { type: 'workspace.select'; projectWorkspaceId?: string; view: AgentConversationView }
   | { type: 'workspace.attachConversation'; projectWorkspaceId: string; conversationId: string }
   | {
@@ -300,7 +354,8 @@ export type AgentUiCommand =
       cursor?: string
       limit?: number
     }
-  | { type: 'conversations.create'; creationKey: string; title: string }
+  | { type: 'workspace.pickSources'; projectWorkspaceId: string }
+  | { type: 'conversations.create'; creationKey: string; title: string; background?: boolean; sourcePaths?: string[]; projectWorkspaceId?: string }
   | { type: 'conversations.select'; conversationId: string }
   | { type: 'conversations.rename'; conversationId: string; title: string }
   | { type: 'conversations.archive'; conversationId: string; archived: boolean }
@@ -326,10 +381,12 @@ export type AgentUiCommand =
       requestId: string
       prompt: string
       presentationMode?: 'auto' | 'image-guided' | 'native'
+      taskModel?: 'writing' | 'planning'
       skillIds?: string[]
       focusToken?: string
       scopeQuote?: AgentSelectionQuote
     }
+  | { type: 'run.status'; conversationId: string; runId: string }
   | { type: 'run.stop'; conversationId: string; runId?: string; requestId?: string }
   | { type: 'subtask.stop'; conversationId: string; runId: string; childSessionId: string }
   | {
@@ -423,6 +480,8 @@ export type AgentUiReply =
       ok: true
       snapshot?: AgentRuntimeSnapshot
       runId?: string
+      conversationId?: string
+      workflowTask?: AgentTaskProjection
       reviewDecision?: AgentReviewDecisionProjection
       replayEvents?: {
         eventId: string
@@ -437,6 +496,7 @@ export type AgentUiReply =
       exportText?: string
       exportFormat?: 'markdown' | 'json'
       notice?: string
+      selectedSourcePaths?: string[]
       resourcePreview?: { referenceId: string; mime: string; dataUrl: string; title: string }
       checkpoints?: AgentCheckpointProjection[]
       checkpointInspection?: AgentCheckpointInspectionProjection
@@ -506,10 +566,17 @@ export function parseAgentUiCommand(value: unknown): AgentUiCommand {
     bootstrap: [],
     'workspace.create': [],
     'workspace.relink': ['projectWorkspaceId'],
+    'workspace.brief': ['projectWorkspaceId', 'brief', 'previous'],
+    'workspace.style': ['projectWorkspaceId', 'action', 'name', 'rules', 'previous'],
+    'workspace.review': ['projectWorkspaceId', 'conversationId', 'id', 'revision', 'action', 'replacement'],
+    'workspace.fact': ['projectWorkspaceId', 'label', 'previous', 'value', 'appliesTo', 'exceptions', 'sourceKey', 'storyKind', 'storyOrder'],
+    'workspace.openSource': ['projectWorkspaceId', 'conversationId', 'sourceKey'],
+    'workspace.openAuthoredCitation': ['href'],
     'workspace.select': ['projectWorkspaceId', 'view'],
     'workspace.attachConversation': ['projectWorkspaceId', 'conversationId'],
     'conversations.list': ['includeArchived', 'query', 'cursor', 'limit'],
-    'conversations.create': ['creationKey', 'title'],
+    'workspace.pickSources': ['projectWorkspaceId'],
+    'conversations.create': ['creationKey', 'title', 'background', 'sourcePaths', 'projectWorkspaceId'],
     'conversations.select': ['conversationId'],
     'conversations.rename': ['conversationId', 'title'],
     'conversations.archive': ['conversationId', 'archived'],
@@ -523,10 +590,12 @@ export function parseAgentUiCommand(value: unknown): AgentUiCommand {
       'requestId',
       'prompt',
       'presentationMode',
+      'taskModel',
       'skillIds',
       'focusToken',
       'scopeQuote',
     ],
+    'run.status': ['conversationId', 'runId'],
     'run.stop': ['conversationId', 'runId', 'requestId'],
     'subtask.stop': ['conversationId', 'runId', 'childSessionId'],
     'subtask.transcript': ['conversationId', 'runId', 'childSessionId', 'cursor', 'limit'],
@@ -562,8 +631,36 @@ export function parseAgentUiCommand(value: unknown): AgentUiCommand {
   }
   if (fields[type].includes('conversationId')) string('conversationId')
   if (fields[type].includes('projectWorkspaceId'))
-    string('projectWorkspaceId', 512, type !== 'workspace.select' || input.view === 'workspace')
+    string('projectWorkspaceId', 512, type === 'conversations.create' ? input.sourcePaths !== undefined : type !== 'workspace.select' || input.view === 'workspace')
   if (type === 'workspace.select' && input.view !== 'document' && input.view !== 'workspace') return fail()
+  if (type === 'workspace.brief' && [input.brief, input.previous].some(value => typeof value !== 'string' || value.length > 6000 || value.includes('\0'))) return fail()
+  if (type === 'workspace.openSource') string('sourceKey', 5500)
+  if (type === 'workspace.openAuthoredCitation' && !parseProjectCitation(input.href)) return fail()
+  if (type === 'workspace.style') {
+    if (!['save', 'activate', 'remove'].includes(String(input.action)) || typeof input.name !== 'string' ||
+        input.name.length > 80 || input.name.includes('\0') || (!input.name.trim() && input.action !== 'activate') ||
+        typeof input.previous !== 'string' || input.previous.length > 64) return fail()
+    if (input.action === 'save') string('rules', 3000)
+    else if (input.rules !== undefined) return fail()
+  }
+  if (type === 'workspace.review') {
+    string('id', 64)
+    string('revision', 64)
+    if (!['accept', 'reject', 'open', 'restore'].includes(String(input.action)) ||
+      (input.replacement !== undefined && (input.action !== 'accept' || typeof input.replacement !== 'string' ||
+        input.replacement.length > 8000 || input.replacement.includes('\0')))) return fail()
+  }
+  if (type === 'workspace.fact') {
+    string('label', 120)
+    string('value', 600, false)
+    string('appliesTo', 240, false)
+    string('exceptions', 6000, false)
+    string('sourceKey', 5500, false)
+    if (input.storyKind !== undefined && (!input.value || !['character', 'relationship', 'place', 'event'].includes(String(input.storyKind)))) return fail()
+    if (input.storyOrder !== undefined && (input.storyKind !== 'event' || typeof input.storyOrder !== 'number' || !Number.isSafeInteger(input.storyOrder) || input.storyOrder < 1 || input.storyOrder > 1_000_000)) return fail()
+    if (typeof input.previous !== 'string' || input.previous.length > 64 ||
+        (!input.value && (!input.previous || input.sourceKey || input.appliesTo || input.exceptions))) return fail()
+  }
   if (fields[type].includes('editTargetDocumentId')) string('editTargetDocumentId', 512, false)
   for (const key of [
     'runId',
@@ -603,6 +700,10 @@ export function parseAgentUiCommand(value: unknown): AgentUiCommand {
   if (type === 'interaction.answer') string('answer', 32_000)
   if (type === 'settings.commandMode' && !['ask', 'auto', 'full'].includes(input.commandMode as string))
     return fail()
+  if (type === 'conversations.create' && input.sourcePaths !== undefined &&
+      (!Array.isArray(input.sourcePaths) || !input.sourcePaths.length || input.sourcePaths.length > 20 ||
+      input.sourcePaths.some(path => typeof path !== 'string' || !path.trim() || path.length > 4096 || path.includes('\0')))) return fail()
+  if (type === 'conversations.create' && input.background !== undefined && typeof input.background !== 'boolean') return fail()
   if (type === 'conversations.archive' && typeof input.archived !== 'boolean') return fail()
   if (
     type === 'conversations.list' &&
@@ -635,6 +736,7 @@ export function parseAgentUiCommand(value: unknown): AgentUiCommand {
     return fail()
   if (type === 'run.start') {
     string('focusToken', 512, false)
+    if (input.taskModel !== undefined && input.taskModel !== 'writing' && input.taskModel !== 'planning') return fail()
     if (
       input.presentationMode !== undefined &&
       !['auto', 'image-guided', 'native'].includes(input.presentationMode as string)

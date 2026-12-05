@@ -90,6 +90,7 @@ import {
   wordArtSvgMarkup,
 } from '../editor/hf-dom'
 import { HeaderFooterArea } from './HeaderFooterArea'
+import { createPdfjsVisualRenderer } from '../ai/visual'
 
 const twipsToPx = (twips: number) => (twips / 1440) * 96
 
@@ -805,6 +806,7 @@ export function PaginationPreview({
   onExportPdf,
   onClose,
   suppressEscape,
+  loadNativeWordPdf,
 }: {
 
   section: SectionSettings
@@ -862,8 +864,40 @@ export function PaginationPreview({
   onClose: () => void
 
   suppressEscape?: boolean
+  loadNativeWordPdf?: (() => Promise<Uint8Array>) | undefined
 }) {
   const { t } = useI18n()
+  const [wordPreview, setWordPreview] = useState<{
+    pdf?: Uint8Array; total?: number; error?: string
+  }>()
+  const [wordPage, setWordPage] = useState(1)
+  const [wordImage, setWordImage] = useState<string>()
+  const pdfRenderer = useMemo(createPdfjsVisualRenderer, [])
+  const wordPdf = wordPreview?.pdf
+  useEffect(() => {
+    if (!wordPdf) return
+    let current = true
+    void pdfRenderer.renderPages(wordPdf, [wordPage], 120).then(result => {
+      if (current) setWordImage(result.pages[0]?.pngBase64)
+    }).catch(error => {
+      if (current) setWordPreview({ error: String(error) })
+    })
+    return () => { current = false }
+  }, [pdfRenderer, wordPdf, wordPage])
+
+  const openWordPreview = async () => {
+    if (!loadNativeWordPdf) return
+    setWordPreview({})
+    setWordPage(1)
+    setWordImage(undefined)
+    try {
+      const pdf = await loadNativeWordPdf()
+      const pages = await pdfRenderer.inspectPages(pdf)
+      setWordPreview({ pdf, total: pages.length })
+    } catch (error) {
+      setWordPreview({ error: error instanceof Error ? error.message : String(error) })
+    }
+  }
   const [slices, setSlices] = useState<PageCut[]>([])
   const [splitCss, setSplitCss] = useState('')
   const [hoistWinCss, setHoistWinCss] = useState('')
@@ -1400,12 +1434,26 @@ export function PaginationPreview({
   return (
     <div className="pagination-preview">
       <div className="pv-toolbar">
-        <span className="pv-title">{t('appPaginationPreview')}</span>
-        <span className="pv-count">{t('appTotalPagesN', { n: slices.length })}</span>
+        <span className="pv-title">{wordPreview ? 'Microsoft Word' : t('appPaginationPreview')}</span>
+        <span className="pv-count">{wordPreview
+          ? wordPreview.total && t('appPageOf', { current: wordPage, total: wordPreview.total })
+          : t('appTotalPagesN', { n: slices.length })}</span>
         <span className="pv-hint">{t('appPvHint')}</span>
-        <button className="pv-close" data-tip={t('appPvExportTip')} onClick={onExportPdf}>
+        {loadNativeWordPdf && (wordPreview
+          ? <button type="button" className="pv-close" disabled={!wordPreview.pdf && !wordPreview.error}
+              onClick={() => setWordPreview(undefined)}>{t('appPaginationPreview')}</button>
+          : <button type="button" className="pv-close" onClick={() => void openWordPreview()}>Microsoft Word</button>)}
+        {wordPreview?.total !== undefined && (
+          <>
+            <button className="pv-close" type="button" disabled={wordPage <= 1}
+              onClick={() => { setWordImage(undefined); setWordPage(wordPage - 1) }}>{t('appPrintPrevPage')}</button>
+            <button className="pv-close" type="button" disabled={wordPage >= wordPreview.total}
+              onClick={() => { setWordImage(undefined); setWordPage(wordPage + 1) }}>{t('appPrintNextPage')}</button>
+          </>
+        )}
+        {!wordPreview && <button className="pv-close" data-tip={t('appPvExportTip')} onClick={onExportPdf}>
           {t('appExportPdf')}
-        </button>
+        </button>}
         <button className="pv-close" onClick={onClose}>
           {t('appClose')}
         </button>
@@ -1418,7 +1466,12 @@ export function PaginationPreview({
       {/* aria-hidden: the cloned page stack is a visual print preview; exposing
           its full-document DOM to the accessibility tree overflows Blink's AX
           update queue on long documents and crashes the renderer */}
-      <div className="pv-scroll" aria-hidden="true">
+      {wordPreview && <div className="pv-scroll">
+        {wordImage ? <img className="pv-page" style={{ display: 'block', maxWidth: '96%', height: 'auto' }}
+          src={`data:image/png;base64,${wordImage}`} alt={t('appNavPage', { n: wordPage })} />
+          : <div role="status">{wordPreview.error ? t('appPreviewUnavailable') + ' · ' + wordPreview.error : t('appPrintRendering')}</div>}
+      </div>}
+      <div className="pv-scroll" aria-hidden="true" hidden={Boolean(wordPreview)}>
         {slices.map((slice, i) => {
           const parts = hfFor(i)
           const s = settingsOf(slice)

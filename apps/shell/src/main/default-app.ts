@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, posix } from 'node:path'
 import type { DefaultAppStatus } from '../shared/home-api'
 
 interface OfficeType {
@@ -164,13 +164,13 @@ export function parseRegValue(output: string): string | null {
 
 function linuxDesktopName(id: string, readFile: (p: string) => string): string {
   const dirs = [
-    join(homedir(), '.local/share/applications'),
+    posix.join(homedir(), '.local/share/applications'),
     '/usr/local/share/applications',
     '/usr/share/applications',
   ]
   for (const dir of dirs) {
     try {
-      const m = /^Name=(.+)$/m.exec(readFile(join(dir, id)))
+      const m = /^Name=(.+)$/m.exec(readFile(posix.join(dir, id)))
       if (m) return m[1].trim()
     } catch {
 

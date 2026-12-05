@@ -10,6 +10,7 @@ import {
   type PreparedAgentNativeSave,
 } from '../../../../packages/electron-utils/src/agent-native-save-main'
 import { handOffBytes } from './byte-handoff'
+import { renderNativeWordPreview } from './word-native-preview'
 import {
   registerAgentWorkspaceIpc,
   fenceAgentWorkspaceAuthority,
@@ -4593,7 +4594,12 @@ export function registerAiIpc(): void {
         ? raw.system
         : 'You are a connectivity test. Reply with the single word OK.'
     const user = typeof raw.user === 'string' && raw.user.trim() ? raw.user : 'ping'
-    return chatForProvider(provider, cfg, system, user)
+    try {
+      return await chatForProvider(provider, cfg, system, user)
+    } catch (error) {
+      const cause = error instanceof Error ? error.cause as { code?: string } | undefined : undefined
+      return { ok: false, error: cause?.code === 'ECONNREFUSED' ? '连接被拒绝，请检查所选模型服务是否正在运行。' : '模型连接失败，请检查所选服务的地址与网络。' }
+    }
   })
 
   ipcMain.handle('ai:search-test', (_event, input: unknown) => {
@@ -5876,6 +5882,19 @@ export function registerDocsIpc(): void {
       }
     },
   )
+
+  ipcMain.handle('docs:render-native-word-preview', async (event, bytes: unknown) => {
+    if (tornDownWcIds.has(event.sender.id) || event.senderFrame !== event.sender.mainFrame ||
+      event.sender.getURL().split(/[?#]/, 1)[0] !== rendererUrl(runtime.rendererUrl, 'docs').split(/[?#]/, 1)[0])
+      return { ok: false, error: 'Word document window is unavailable' }
+    if (!(bytes instanceof ArrayBuffer) || !bytes.byteLength || bytes.byteLength > 256 * 1024 * 1024)
+      return { ok: false, error: 'Invalid Word preview document' }
+    try {
+      return { ok: true, base64: (await renderNativeWordPreview(bytes)).toString('base64') }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
 
   // 无头沙盒渲染内存活跃文档 HTML 为 PDF 字节（不触碰用户原文件、不弹窗）
   ipcMain.handle(

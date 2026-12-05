@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
+import { pdfReadingText } from './pdf-reading-order'
 
 function standardFontDataUrl(): string | undefined {
   try {
@@ -120,7 +121,7 @@ function installDomMatrixPolyfill(): void {
   g.DOMMatrix = DOMMatrixPolyfill
 }
 
-export async function pdfToText(bytes: Uint8Array): Promise<string> {
+export async function pdfToTextPages(bytes: Uint8Array, maxPages = Infinity, selectedPage?: number): Promise<string[]> {
   installDomMatrixPolyfill()
 
 
@@ -140,36 +141,22 @@ export async function pdfToText(bytes: Uint8Array): Promise<string> {
   })
   const doc = await loadingTask.promise
   try {
+    if (doc.numPages > maxPages) throw new Error(`PDF exceeds the ${maxPages}-page limit.`)
+    if (selectedPage !== undefined && (!Number.isSafeInteger(selectedPage) || selectedPage < 1 || selectedPage > doc.numPages))
+      throw new RangeError(`Select a PDF page between 1 and ${doc.numPages}.`)
     const pages: string[] = []
-    for (let i = 1; i <= doc.numPages; i++) {
+    for (let i = selectedPage ?? 1; i <= (selectedPage ?? doc.numPages); i++) {
       const page = await doc.getPage(i)
       const content = await page.getTextContent()
-      let text = ''
-      let prev: { endX: number; y: number; size: number } | undefined
-      for (const item of content.items) {
-        if (!('str' in item)) continue
-        const [a, b, , , x, y] = item.transform
-        const size = item.height || Math.hypot(a, b) || 1
-        if (prev && item.str.trim()) {
-          const sameLine = Math.abs(y - prev.y) <= Math.min(size, prev.size) * 0.5
-          if (!sameLine) {
-            if (!text.endsWith('\n')) text += '\n'
-          } else if (
-            Math.abs(x - prev.endX) > size * 0.25 &&
-            !/\s$/.test(text) &&
-            !/^\s/.test(item.str)
-          )
-            text += ' '
-        }
-        text += item.str
-        if (item.hasEOL) text += '\n'
-        if (item.str.trim()) prev = { endX: x + item.width, y, size }
-      }
-      pages.push(text.trim())
+      pages.push(pdfReadingText(content.items.filter(item => 'str' in item)))
       page.cleanup()
     }
-    return pages.join('\n\n')
+    return pages
   } finally {
     await loadingTask.destroy()
   }
+}
+
+export async function pdfToText(bytes: Uint8Array): Promise<string> {
+  return (await pdfToTextPages(bytes)).join('\n\n')
 }

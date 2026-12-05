@@ -1,0 +1,147 @@
+.pdf-thumbs.pdf-extraction {
+  width: clamp(245px, 31vw, 410px);
+  gap: 3px;
+  user-select: auto;
+}
+
+.pdf-extraction[hidden] {
+  display: none;
+}
+
+.pdf-extraction-tools,
+.pdf-extraction-scroll {
+  padding: 2px 5px 8px;
+  color: var(--text);
+  font-size: var(--as-text-compact);
+  line-height: 1.5;
+}
+
+.pdf-extraction-tools {
+  flex-shrink: 0;
+  padding-bottom: 0;
+}
+
+.pdf-extraction-scroll {
+  overflow: auto;
+}
+
+.pdf-extraction-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.pdf-extraction
+  :where(.pdf-extraction-tools, .pdf-extraction-scroll)
+  :is(button, input:not([type='checkbox']), textarea, select) {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--as-radius-compact);
+  background: var(--surface);
+  color: var(--text);
+  padding: 4px 7px;
+  font: inherit;
+}
+
+.pdf-extraction button[aria-pressed='true'] {
+  background: var(--as-selection);
+  color: var(--as-selection-text);
+  border-color: var(--accent);
+}
+
+.pdf-extraction button:disabled {
+  color: var(--text-muted);
+  opacity: 0.65;
+}
+
+.pdf-extraction input[type='number'] {
+  width: 58px;
+}
+
+.pdf-extraction p {
+  margin: 8px 0;
+}
+
+.pdf-extraction-grid {
+  overflow: auto;
+  max-height: 42vh;
+}
+
+.pdf-extraction-grid table {
+  border-collapse: collapse;
+  min-width: 100%;
+}
+
+.pdf-extraction-grid td {
+  padding: 4px;
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.pdf-extraction-grid td[data-uncertain='true'] {
+  background: var(--as-warning-soft);
+}
+
+.pdf-extraction-cell {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px;
+  min-width: 94px;
+}
+
+.pdf-extraction-cell > button {
+  justify-self: start;
+}
+
+.pdf-extraction-cell-value {
+  box-sizing: border-box;
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+}
+
+.pdf-extraction-scroll .pdf-extraction-warning {
+  color: var(--as-warning);
+}
+
+.pdf-extraction-feedback {
+  border-top: 1px solid var(--border);
+  padding-block: 8px 12px;
+}
+
+.pdf-extraction-feedback h3 {
+  margin: 0 0 6px;
+  font-size: var(--as-text-compact);
+}
+
+.pdf-extraction-feedback img {
+  display: block;
+  max-width: 100%;
+  max-height: 200px;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  margin-bottom: 6px;
+}
+
+.pdf-extraction-field {
+  display: grid;
+  margin-top: 6px;
+}
+
+.pdf-extraction-selection {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.pdf-extraction-mark {
+  position: absolute;
+  box-sizing: border-box;
+  z-index: 44;
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 0 1px var(--surface);
+  pointer-events: none;
+}

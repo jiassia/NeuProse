@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactElement } from 'react'
-import { MenuPopover, ModalDialog, type MenuEntry, V2Icon } from '@neuprose/ui'
+import { MenuPopover, ModalDialog, tV3Panel, type MenuEntry, V2Icon } from '@neuprose/ui'
 import type { TabsApi, TabSummary } from '../../shared/tabs-api'
 import { TEAR_OFF_SLACK, insertionIndexForX, isBeyondBand } from '../../shared/tab-drag-geometry'
 import { FileBadge } from './file-badge'
@@ -43,8 +43,19 @@ export function renamedFileName(currentPath: string, typedName: string): string 
   return ext ? `${typedName}.${ext}` : typedName
 }
 
+function onNetworkChange(notify: () => void) {
+  window.addEventListener('online', notify)
+  window.addEventListener('offline', notify)
+  return () => {
+    window.removeEventListener('online', notify)
+    window.removeEventListener('offline', notify)
+  }
+}
+const online = () => navigator.onLine !== false
+
 export function TabBar() {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
+  const isOnline = useSyncExternalStore(onNetworkChange, online)
   const [tabs, setTabs] = useState<TabSummary[]>([])
   const stripRef = useRef<HTMLDivElement>(null)
   const [overflowAnchorEl, setOverflowAnchorEl] = useState<HTMLElement | null>(null)
@@ -489,6 +500,8 @@ export function TabBar() {
         >
           <V2Icon name="windows" size={16} />
         </button>
+        {!isOnline && <span className="tab-offline-status" role="status"
+          aria-label={tV3Panel(lang, 'offlineDetail')} title={tV3Panel(lang, 'offlineDetail')}>{tV3Panel(lang, 'offlineStatus')}</span>}
         <div className="tab-bar-caption-spacer" />
       </div>
 

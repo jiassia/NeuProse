@@ -2285,6 +2285,19 @@ button.asp-step-line:hover {
   min-width: 0;
 }
 
+.asp-task-model {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: min(40%, 120px);
+  text-overflow: ellipsis;
+}
+
+.asp-usage-models {
+  min-width: 0;
+  padding: 4px;
+  overflow-wrap: anywhere;
+}
+
 .asp-model-slot .ai-model-picker {
   min-width: 0;
 }
@@ -2822,3 +2835,24 @@ button.asp-step-line:hover {
     animation: none !important;
   }
 }
+.agent-file-rail { position: relative; min-width: 0; max-width: 100%; padding: 3px 0; }
+.agent-file-track { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.agent-file-track::-webkit-scrollbar { display: none; }
+.agent-file-card { position: relative; display: flex; align-items: center; gap: 10px; flex: 0 0 min(240px, 100%); height: 64px; min-width: 0; box-sizing: border-box; padding: 10px 14px; border: 1px solid var(--border); border-radius: 16px; color: var(--text); background: var(--surface-subtle); }
+.agent-file-glyph { display: grid; place-items: center; flex: none; width: 34px; height: 39px; border-radius: 8px; background: linear-gradient(145deg, var(--as-action), var(--as-action-hover)); color: var(--text-on-accent); }
+.agent-file-info { display: grid; min-width: 0; gap: 3px; }
+.agent-file-info strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.agent-file-info small { color: var(--text-secondary); }
+.agent-file-card.is-image { flex-basis: 64px; padding: 0; }
+.agent-file-image { display: grid; width: 100%; height: 100%; padding: 0; place-items: center; overflow: hidden; border: none; border-radius: inherit; background: transparent; color: var(--text-muted); cursor: pointer; }
+.agent-file-image img { width: 100%; height: 100%; object-fit: cover; }
+.agent-file-remove, .agent-file-scroll { display: grid; place-items: center; position: absolute; padding: 0; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border); color: var(--text); background: var(--surface); cursor: pointer; }
+.agent-file-remove { right: 2px; top: 2px; opacity: 0; }
+.agent-file-card:hover .agent-file-remove, .agent-file-card:focus-within .agent-file-remove { opacity: 1; }
+@media (hover: none) { .agent-file-remove { opacity: 1; } }
+.agent-file-scroll { top: calc(50% - 11px); }
+.agent-file-scroll.left { left: 0; }
+.agent-file-scroll.right { right: 0; }
+.agent-file-rail.in-history .agent-file-track { flex-wrap: wrap; justify-content: flex-end; }
+.agent-file-rail.in-history .agent-file-card.is-image:only-child { flex: 0 1 auto; width: auto; height: auto; max-width: min(240px, 100%); }
+.agent-file-rail.in-history .agent-file-card.is-image:only-child img { width: auto; height: auto; max-width: 100%; max-height: 240px; object-fit: contain; }

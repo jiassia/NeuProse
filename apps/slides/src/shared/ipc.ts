@@ -602,6 +602,7 @@ export interface SetTransitionOp {
 }
 
 export interface SetAdvanceTimesOp {
+  source?: import('./rehearsal').RehearsalSource
   times: Array<{ slideIndex: number; ms: number | null }>
 }
 
@@ -612,6 +613,7 @@ export interface ShowTiming {
 }
 
 export interface SaveRecordingOp {
+  source?: import('./rehearsal').RehearsalSource
   slides: Array<{ slideIndex: number; wavBase64: string; durationMs: number; advanceMs: number }>
 }
 
@@ -1541,6 +1543,7 @@ export interface SlidesApi {
 
   moveSlides: (op: MoveSlidesOp) => Promise<(SlideUpdate & { sections: SectionInfo[] }) | null>
 
+  getSourceExcerpts: (partPath: string) => Promise<import('@neuprose/pipelines/slides').SlideSourceExcerpt[]>
   getNotes: (slideIndex: number) => Promise<string>
 
   setNotes: (op: SetNotesOp) => Promise<boolean>

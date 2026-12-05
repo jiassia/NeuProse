@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
   closeSync,
   constants,
@@ -18,6 +18,7 @@ import type {
 import type {
   AgentVisualCaptureRequest,
   AgentVisualCaptureResult,
+  AgentVisualRenderStatus,
   AgentWorkspaceGuard,
   AgentWorkspaceRequest,
   AgentWorkspaceResult,
@@ -34,7 +35,7 @@ type Options = {
     guard: AgentWorkspaceGuard,
     options: { timeoutMs: number },
   ): Promise<AgentWorkspaceResult>
-  vision(): boolean
+  vision(ctx: RuntimeToolContext): boolean
 }
 const MAX_BYTES = 12 * 1024 * 1024
 const MAX_RUN_BYTES = 48 * 1024 * 1024
@@ -71,6 +72,7 @@ function fileIdentity(path: string) {
 }
 export function createPageVisualService(opts: Options) {
   const owned = new Map<string, { path: string; id: string; dirId: string; bytes: number }[]>()
+  const directBudget = new Map<string, { revision: string; count: number; bytes: number; totalBytes: number }>()
   const cleanup = (runId: string) => {
     for (const item of owned.get(runId) ?? []) {
       try {
@@ -84,6 +86,7 @@ export function createPageVisualService(opts: Options) {
       }
     }
     owned.delete(runId)
+    directBudget.delete(runId)
   }
   function persist(ctx: RuntimeToolContext, bytes: Buffer) {
     const folder = join(opts.workspace(ctx), '_page_captures'),
@@ -119,7 +122,7 @@ export function createPageVisualService(opts: Options) {
       closeSync(fd)
     }
   }
-  function tools(kind: string): RuntimeToolDefinition[] {
+  function tools(kind: string, direct: false | 'image' | 'fingerprints' = false): RuntimeToolDefinition[] {
     if (!['docs', 'sheets', 'slides', 'markdown', 'pdf', 'latex'].includes(kind)) return []
     const properties = {
       pages: {
@@ -207,8 +210,17 @@ export function createPageVisualService(opts: Options) {
           stalePreview: value.stalePreview === true,
           compileState: value.compileState,
           note: value.note,
+          ...(kind === 'docs' && value.renderer === 'microsoft-word' ? { renderer: value.renderer } : {}),
         }
-        if (method === 'visual-status') return status
+        if (method === 'visual-status') {
+          const info = (value as AgentVisualRenderStatus).pages
+          if (status.renderer !== 'microsoft-word' || !Array.isArray(info)) return status
+          const separatedHeadings = info.flatMap(p => Number.isSafeInteger(p.pageNumber) &&
+            p.pageNumber > 0 && p.pageNumber < value.pageCount && typeof p.separatedHeading === 'string' &&
+            p.separatedHeading.length > 0 && p.separatedHeading.length <= 500
+              ? [{ page: p.pageNumber, anchor: p.separatedHeading }] : [])
+          return separatedHeadings.length ? { ...status, separatedHeadings } : status
+        }
         if (
           !Array.isArray(value.pages) ||
           value.pages.length !== pages.length ||
@@ -241,7 +253,27 @@ export function createPageVisualService(opts: Options) {
             fail('DATA_INVALID', '页面内容不是所声明尺寸的 PNG。')
           return bytes
         })
-        const visionSupported = opts.vision()
+        const visionSupported = opts.vision(ctx)
+        if (direct) {
+          if (!visionSupported || kind !== 'docs')
+            fail('CAPABILITY_DENIED', '当前模型无法读取排版页图。')
+          if (direct === 'fingerprints') {
+            if (status.renderer !== 'microsoft-word' || status.stalePreview)
+              fail('DATA_INVALID', '比较页面需要当前版本的 Word 原生页图。')
+            return { ...status, hashes: decoded.map(bytes => createHash('sha256').update(bytes).digest('hex')) }
+          }
+          if (decoded.length !== 1) fail('INVALID_ARGUMENT', '每份交付回执对应一张页图。')
+          const previous = directBudget.get(ctx.runId)
+          const budget = previous?.revision === status.revision ? previous : {
+            revision: status.revision, count: 0, bytes: 0, totalBytes: previous?.totalBytes ?? 0,
+          }
+          const bytes = decoded[0]!
+          if (++budget.count > 24 || (budget.bytes += bytes.length) > MAX_RUN_BYTES ||
+              (budget.totalBytes += bytes.length) > 4 * MAX_RUN_BYTES)
+            fail('RESOURCE_LIMIT', '排版任务的页图预算已用尽。')
+          directBudget.set(ctx.runId, budget)
+          return { ...status, bytes }
+        }
         const result = value.pages.map((p, i) => {
           const imagePath = persist(ctx, decoded[i]!)
           return {
@@ -265,9 +297,22 @@ export function createPageVisualService(opts: Options) {
   }
   return {
     tools,
+    async captureForModel(ctx: RuntimeToolContext, page: number) {
+      const capture = tools('docs', 'image').find(tool => tool.name === 'office_capture_page_images')!
+      return await capture.execute({ pages: [page], dpi: 144 }, ctx) as {
+        revision: string; pageCount: number; stalePreview: boolean; bytes: Buffer
+      }
+    },
+    async pageFingerprints(ctx: RuntimeToolContext, pages: number[]) {
+      const capture = tools('docs', 'fingerprints').find(tool => tool.name === 'office_capture_page_images')!
+      return await capture.execute({ pages, dpi: 144 }, ctx) as {
+        revision: string; pageCount: number; hashes: string[]
+      }
+    },
     cleanup,
     close() {
       for (const id of owned.keys()) cleanup(id)
+      directBudget.clear()
     },
   }
 }

@@ -595,6 +595,8 @@ export interface SectionInfo {
 
   sectPrXml: string
 
+  lineNumberingOverride?: string | null
+
   titlePg: boolean
 
   pageNumberStart?: number

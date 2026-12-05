@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Lang } from '@neuprose/i18n'
+import { macroStrings } from './macro-strings'
+import { bareMathUses } from '../language/latex-format'
 import { createRenamePlan, targetAt, type RenameOccurrence, type RenamePlan, type RenameSnapshot, type RenameTarget } from './rename'
 import './rename.css'
 
@@ -14,12 +16,14 @@ type Props = {
 
 function strings(lang: Lang) {
   const zh = lang === 'zh' || lang === 'zh-TW'
+  const [macro, noTarget, macroScope] = macroStrings[lang]
   return zh ? {
     title: '重命名引用', loading: '正在检查项目文件和未保存的编辑…', error: '无法检查项目', close: '关闭',
-    label: '标签', citation: '文献键', oldName: '原名称', newName: '新名称', noTarget: '请在标签、引用键或文献条目键上使用此操作。',
+    label: '标签', citation: '文献键', macro, oldName: '原名称', newName: '新名称', noTarget,
     root: '请先选择项目主文档。', partial: '项目索引不完整，请缩小项目范围后重试。',
     file: '文件无法检查', dependency: '关联文件无法确定', invalid: '请输入有效的名称，名称不能包含空白、逗号或 TeX 特殊字符。',
     same: '请输入与原名称不同的新名称。', unrepresentable: '部分键包含跨注释的文本，无法安全替换。',
+    macroScope,
     duplicate: '原名称存在多个定义，请先解决重复定义。', missing: '当前主文档关联范围中未找到唯一的定义。', conflict: '新名称已经存在，可能合并不同引用。',
     readonly: '文件为只读', warning: '以下位置可能包含自定义或无法解析的引用，请人工检查：', acknowledge: '已检查这些位置，继续应用已列出的修改。',
     scope: '范围包含当前主文档及其可解析的源文件和参考文献文件。自定义引用命令需要人工检查。',
@@ -29,10 +33,11 @@ function strings(lang: Lang) {
     unsaved: '含未保存编辑',
   } : {
     title: 'Rename references', loading: 'Checking project files and unsaved edits…', error: 'Unable to check the project', close: 'Close',
-    label: 'Label', citation: 'Citation key', oldName: 'Current name', newName: 'New name', noTarget: 'Place the cursor on a label, reference key or bibliography entry key.',
+    label: 'Label', citation: 'Citation key', macro, oldName: 'Current name', newName: 'New name', noTarget,
     root: 'Choose a project root document first.', partial: 'The project index is incomplete. Reduce the project scope and try again.',
     file: 'Cannot inspect file', dependency: 'Cannot resolve dependency', invalid: 'Enter a valid name without whitespace, commas or TeX special characters.',
     same: 'Enter a different name.', unrepresentable: 'A key crosses a comment and cannot be replaced safely.',
+    macroScope,
     duplicate: 'The current name has multiple definitions. Resolve them first.', missing: 'No unique definition was found in the selected root scope.', conflict: 'The new name already exists and could merge unrelated references.',
     readonly: 'Read-only file', warning: 'These locations may contain custom or unresolved references. Review them manually:', acknowledge: 'I have reviewed these locations and want to apply the listed changes.',
     scope: 'The scope contains the selected root and its resolvable source and bibliography dependencies. Review custom reference commands manually.',
@@ -47,7 +52,7 @@ function problemText(problem: string, s: ReturnType<typeof strings>): string {
   const labels: Record<string, string> = {
     root: s.root, partial: s.partial, 'invalid-name': s.invalid, 'same-name': s.same,
     unrepresentable: s.unrepresentable, 'duplicate-definition': s.duplicate,
-    'missing-definition': s.missing, 'name-conflict': s.conflict,
+    'missing-definition': s.missing, 'name-conflict': s.conflict, 'macro-scope': s.macroScope,
   }
   if (labels[problem]) return labels[problem]
   for (const [prefix, label] of [['file:', s.file], ['dependency:', s.dependency], ['read-only:', s.readonly]]) {
@@ -90,9 +95,17 @@ export function RenameDialog({ lang, fileId, offset, load, apply, close }: Props
   }, [fileId, offset])
   const plan = useMemo(() => snapshot && target ? locked ?? createRenamePlan(snapshot, target, newName) : null,
     [snapshot, target, newName, locked])
+  const bareUses = useMemo(() => {
+    const file = !target && snapshot?.files.find(f => f.fileId === fileId)
+    return file ? bareMathUses(file.text, offset) : []
+  }, [target, snapshot, fileId, offset])
   const groups = useMemo(() => {
     const map = new Map<string, RenameOccurrence[]>()
-    for (const hit of plan?.occurrences ?? []) map.set(hit.fileId, [...(map.get(hit.fileId) ?? []), hit])
+    for (const hit of plan?.occurrences ?? []) {
+      const group = map.get(hit.fileId)
+      if (group) group.push(hit)
+      else map.set(hit.fileId, [hit])
+    }
     return [...map.entries()]
   }, [plan])
   const applyFile = async (id: string, hits: RenameOccurrence[]) => {
@@ -113,10 +126,12 @@ export function RenameDialog({ lang, fileId, offset, load, apply, close }: Props
     <div className="latex-dialog__body">
       {loading && <p role="status">{s.loading}</p>}
       {error && <p className="latex-dialog__error" role="alert">{s.error}: {error}</p>}
-      {snapshot && !target && <p role="alert">{snapshot.problems.length ? snapshot.problems.map(item => problemText(item, s)).join(' ') : s.noTarget}</p>}
+      {snapshot && !target && (bareUses.length ? <section><p>{s.warning}</p><ul>{bareUses.map(use =>
+        <li key={use.from}>{use.line} · <code>{use.expression}</code></li>)}</ul></section> :
+        <p role="alert">{snapshot.problems.length ? snapshot.problems.map(item => problemText(item, s)).join(' ') : s.noTarget}</p>)}
       {target && <>
         <p>{s.scope}</p>
-        <div className="latex-dialog__row"><label className="latex-dialog__field">{s.oldName} · {target.kind === 'label' ? s.label : s.citation}
+        <div className="latex-dialog__row"><label className="latex-dialog__field">{s.oldName} · {s[target.kind]}
           <input value={target.name} readOnly /></label>
           <label className="latex-dialog__field">{s.newName}<input autoFocus value={newName} disabled={!!locked || pending}
             onChange={event => { setNewName(event.target.value); setAcknowledged(false) }} /></label></div>

@@ -66,6 +66,7 @@ function normalizeEndpoints(raw: unknown): AiCustomEndpoint[] {
       baseUrl: str(e.baseUrl),
       apiKey: str(e.apiKey),
       model: str(e.model),
+      ...(str(e.planningModel) ? { planningModel: str(e.planningModel).slice(0, 256) } : {}),
       ...profileFieldsOf(e),
       ...thinkingFieldsOf(e),
       ...(models && models.length > 0 ? { models } : {}),
@@ -85,6 +86,7 @@ export function resolveCustomEndpoints(settings: AiSettings): AiSettings {
         baseUrl: str(slot?.baseUrl),
         apiKey: str(slot?.apiKey),
         model: str(slot?.model),
+        ...(slot?.planningModel ? { planningModel: slot.planningModel } : {}),
         ...profileFieldsOf((slot?.profile ?? {}) as Record<string, unknown>),
         ...thinkingFieldsOf(slot ?? {}),
       },
@@ -103,6 +105,7 @@ export function resolveCustomEndpoints(settings: AiSettings): AiSettings {
     baseUrl: _baseUrl,
     apiKey: _apiKey,
     model: _model,
+    planningModel,
     models: _models,
     thinking,
     ...profile
@@ -117,6 +120,7 @@ export function resolveCustomEndpoints(settings: AiSettings): AiSettings {
       custom: {
         apiKey: active.apiKey,
         model: active.model,
+        ...(planningModel ? { planningModel } : {}),
         baseUrl: active.baseUrl,
 
         ...(thinking ? { thinking } : {}),

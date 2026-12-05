@@ -64,6 +64,14 @@ export function attachSourceInlineCompletion(options: SourceInlineCompletionOpti
   let controller: ReturnType<typeof createInlineCompletionController>
   const layer = createGhostLayer(doc, snapshot => current(snapshot) ? caretAnchor(element, snapshot) : null,
     () => controller.accept(), () => controller.candidate()?.acceptKey ?? 'Tab')
+  const closeTyping = () => {
+    const pos = element.selectionStart
+    // A real selection move ends Chromium's current typing command without
+    // changing the value, focus, or the native undo and redo stacks.
+    const adjacent = pos > 0 ? pos - 1 : Math.min(1, element.value.length)
+    element.setSelectionRange(adjacent, adjacent)
+    element.setSelectionRange(pos, pos)
+  }
   controller = createInlineCompletionController(options, {
     capture, current,
     show: (text, snapshot) => layer.show(text, snapshot),
@@ -75,7 +83,9 @@ export function attachSourceInlineCompletion(options: SourceInlineCompletionOpti
       try {
         // Chromium inserts through the native editing command, preserving the
         // textarea's input event, React's change tracking and native history.
+        closeTyping()
         if (!doc.execCommand('insertText', false, text)) return false
+        closeTyping()
         options.onInsert?.(text, snapshot)
         return true
       } finally { applying = false }

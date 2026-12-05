@@ -101,6 +101,35 @@
   opacity: 0.6;
 }
 
+.ai-v3-conv-menu-popover:has(.ai-v3-workspace-facts[open]) {
+  overflow-y: auto;
+}
+
+.ai-v3-workspace-facts summary {
+  cursor: pointer;
+}
+
+.ai-v3-workspace-facts label,
+.ai-v3-workspace-navigation form > label {
+  display: grid;
+  gap: 3px;
+  margin: 4px 0;
+  font-size: var(--as-text-caption);
+}
+
+.ai-v3-workspace-facts :is(input, select, textarea),
+.ai-v3-workspace-navigation form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  background: var(--as-surface);
+  color: var(--as-text);
+  font: inherit;
+}
+
 .ai-v3-composer-target {
   display: flex;
   flex-wrap: wrap;

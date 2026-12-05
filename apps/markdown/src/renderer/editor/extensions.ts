@@ -138,7 +138,7 @@ export function buildExtensions(options: BuildExtensionsOptions): AnyExtension[]
     Redaction,
     LocalImage,
 
-    ImageAwareLink.configure({ openOnClick: false }),
+    ImageAwareLink.configure({ openOnClick: false, protocols: ['projectcite'] }),
     WikiLink,
     WikiEmbed,
 

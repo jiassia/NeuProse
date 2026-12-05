@@ -43,6 +43,7 @@ export interface PlainTextEditorHandle {
 
   applyText(text: string): void
   selection(): { from: number; to: number } | undefined
+  reveal(from: number, to: number): boolean
   focus(): void
   undo(): boolean
   redo(): boolean
@@ -198,6 +199,13 @@ export const PlainTextEditor = forwardRef<PlainTextEditorHandle, Props>(function
     selection: () => {
       const selection = viewRef.current?.state.selection.main
       return selection ? { from: selection.from, to: selection.to } : undefined
+    },
+    reveal: (from, to) => {
+      const view = viewRef.current
+      if (!view || from < 0 || to < from || to > view.state.doc.length) return false
+      view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true })
+      view.focus()
+      return true
     },
     focus: () => viewRef.current?.focus(),
     undo: () => (viewRef.current ? undo(viewRef.current) : false),

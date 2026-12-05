@@ -478,6 +478,8 @@ const config = {
     output: process.env.BUILD_DIR || 'release',
   },
   files: ['out/**', '!**/garbage/**'],
+  // Node worker threads load their entry and its lazy parser chunks from disk.
+  asarUnpack: ['out/main/extract-worker-*.js', 'out/main/chunks/**'],
   extraResources: [
 
     {

@@ -9,7 +9,7 @@ import {
 } from './agent-context-directory'
 import type { WebContents } from 'electron'
 import type { ConversationIndex, ContextReferenceRecord } from '@neuprose/project-store'
-import { parseFileToText } from '@neuprose/file-parse'
+import { parseFileToText, pdfToTextPages } from '@neuprose/file-parse'
 import {
   activeMediaConfig,
   analyzeMediaWithProvider,
@@ -68,6 +68,7 @@ export interface AttachedResourceMetadata {
   height?: number
 }
 interface ResourceRecord extends Omit<AttachedResourceMetadata, 'referenceId'> {
+  firstRunId?: string
   version: 1
   scope: ConversationScope
   storageId: string
@@ -660,6 +661,20 @@ export function createAgentContextResources(options: AgentContextResourcesOption
       notices,
     }
   }
+  async function readTemplatePdf(scope: ConversationScope) {
+    authorizeScope(scope)
+    const eligible = options.index.listReferences(scope)
+      .filter(ref => ref.status === 'active' && ref.providerDisclosure === 'allowed-by-task-policy' &&
+        ref.source.version.startsWith('attachment-v1:'))
+      .map(ref => ({ id: ref.referenceId, record: authorizedReference(scope, ref.referenceId).record }))
+      .filter(({ record }) => extname(record.name).toLowerCase() === '.pdf')
+    if (!eligible.length) return undefined
+    if (eligible.length !== 1) fail('INVALID_ARGUMENT', '此会话有多份 PDF。请在仅含目标 PDF 的会话中创建模板。')
+    const { id, record } = eligible[0]!
+    const pages = await pdfToTextPages(await verifyOriginal(record), 100)
+    authorizedReference(scope, id)
+    return { title: record.name.slice(0, 180), pages }
+  }
   const authorizeCall = (context: RuntimeToolContext, target: ResolvedScope) => {
     if (context.signal.aborted || !options.authorizeRun(context.runId))
       fail('TASK_STOPPING', 'Attachment tool run is no longer authorized.')
@@ -1001,11 +1016,26 @@ export function createAgentContextResources(options: AgentContextResourcesOption
       },
     ]
   }
+  function presentation(scope: ConversationScope, ref: ContextReferenceRecord, runId?: string) {
+    if (ref.status !== 'active' || !ref.canRead || !ref.purpose.startsWith('Attachment: ') ||
+        ref.providerDisclosure !== 'allowed-by-task-policy') return
+    const record = options.ledger.getControl<ResourceRecord>('attachment-resources', ref.source.resourceId)
+    if (!record || scopeKey(record.scope) !== scopeKey(scope) || ref.source.version !== `attachment-v1:${record.sha256}` ||
+        ref.source.contentHash !== record.sha256 || ref.source.resourceId !== record.resourceId) return
+    if (runId && !record.firstRunId) {
+      record.firstRunId = runId
+      options.ledger.putControl('attachment-resources', record.resourceId, record)
+    }
+    return { name: record.name, size: record.byteLength, image: record.kind === 'image',
+      ...(record.firstRunId ? { runId: record.firstRunId } : {}) }
+  }
   return {
+    presentation,
     pick,
     readResource,
     searchResources,
     readAttachedSources,
+    readTemplatePdf,
     importGeneratedImage,
     readImage,
     tools,

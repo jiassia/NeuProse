@@ -1,0 +1,37 @@
+import type { zh } from './zh'
+
+export const en = {
+  title: 'AI formatting',
+  template: 'Template',
+  research: 'Chinese research paper · paragraph rules (preview)',
+  official: 'Short official notice · paragraph rules (preview)',
+  scope: 'Edit range',
+  document: 'Entire document',
+  selection: 'Selected complete paragraphs',
+  modules: 'Formatting modules',
+  body: 'Body line spacing and space after paragraphs',
+  headings: 'Space around native headings',
+  captions: 'Caption formatting',
+  pagination: 'Keep a heading or caption with the following block',
+  lineNumbering: 'Continuous line numbering',
+  requirement: 'Additional requirements',
+  reviewNotice:
+    'The current model receives page images of the entire document for review. You decide when to save the changes.',
+  trackedNotice:
+    'Existing revisions are preserved. Turn off change tracking to start automatic formatting.',
+  start: 'Start formatting',
+  undo: 'Undo task',
+  keep: 'Keep formatting',
+  pause: 'Pause formatting',
+  resume: 'Resume formatting',
+  stop: 'Stop formatting',
+  starting: 'Starting formatting…',
+  reading: 'Reading document structure and effective formatting…',
+  applying: 'Applying native formatting changes…',
+  rendering: 'Rendering the current document pages…',
+  reviewing: 'Reviewing the page images…',
+  verifying: 'Checking rules, page coverage and document content…',
+  pauseRequested: 'Formatting will pause before the next tool call.',
+  undone: 'Undid the formatting changes from this task.',
+  kept: 'Kept the current formatting.',
+} satisfies Record<keyof typeof zh, string>

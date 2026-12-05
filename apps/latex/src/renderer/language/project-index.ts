@@ -198,7 +198,7 @@ function normalizePath(path: string): string | undefined {
   }
   return parts.length ? parts.join('/') : undefined
 }
-function resolvePath(
+export function resolveLatexDependency(
   fromPath: string,
   target: string,
   kind: LatexEdgeKind,
@@ -737,7 +737,7 @@ function scanLatexProject(
   }
 
   for (const edge of pendingEdges) {
-    const resolved = resolvePath(edge.sourcePath, edge.target, edge.kind, paths)
+    const resolved = resolveLatexDependency(edge.sourcePath, edge.target, edge.kind, paths)
     const { sourcePath: _sourcePath, ...publicEdge } = edge
     publicEdge.status = resolved.status
     if (resolved.fileId) publicEdge.targetFileId = resolved.fileId
@@ -790,7 +790,7 @@ function scanLatexProject(
 
   const rootTargets = new Map<string, { root: PendingRoot; targetId: string }>()
   for (const root of pendingRoots) {
-    const resolved = resolvePath(root.sourcePath, root.target, 'source', paths, true)
+    const resolved = resolveLatexDependency(root.sourcePath, root.target, 'source', paths, true)
     if (!resolved.fileId) {
       emit(result.unresolved, {
         fileId: root.fileId,

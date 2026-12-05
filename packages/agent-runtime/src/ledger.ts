@@ -14,7 +14,7 @@ export function requestHash(value: unknown): string {
   }
   return createHash('sha256').update(canonical(value)).digest('hex')
 }
-interface RuntimeInput {prompt:string;options?:RuntimeStartInput['options'];scopeQuote?:RuntimeStartInput['scopeQuote'];source:'host-request-outbox';capturedAt:string}
+interface RuntimeInput {prompt:string;userPrompt?:string;options?:RuntimeStartInput['options'];scopeQuote?:RuntimeStartInput['scopeQuote'];source:'host-request-outbox';capturedAt:string}
 interface SteeringInput {runId:string;messageId:string;text:string;scopeQuote?:RuntimeStartInput['scopeQuote']}
 interface LedgerState { version: 1; streamId: string; sequence: number; generations: Partial<Record<DocumentKind, number>>; runs: Record<string, RuntimeRun>; keys: Record<string, string>; events: RuntimeEvent[]; inputs?:Record<string,RuntimeInput>;steeringInputs?:SteeringInput[];control?: Record<string,Record<string,unknown>> }
 
@@ -118,7 +118,7 @@ export class ControlLedger {
     const next = structuredClone(this.state)
     next.runs[run.runId] = run; next.keys[key] = run.runId
 
-    next.inputs??={};next.inputs[run.runId]={prompt:input.prompt,...(input.options?{options:structuredClone(input.options)}:{}),...(input.scopeQuote?{scopeQuote:structuredClone(input.scopeQuote)}:{}),source:'host-request-outbox',capturedAt:run.admittedAt}
+    next.inputs??={};next.inputs[run.runId]={prompt:input.prompt,...(input.userPrompt !== undefined ? {userPrompt:input.userPrompt} : {}),...(input.options?{options:structuredClone(input.options)}:{}),...(input.scopeQuote?{scopeQuote:structuredClone(input.scopeQuote)}:{}),source:'host-request-outbox',capturedAt:run.admittedAt}
     this.commit(next)
     return { run: structuredClone(run), duplicate: false }
   }
@@ -141,7 +141,11 @@ export class ControlLedger {
 
     const events = [...this.state.events, event]
     if (events.length > this.retainedEvents) events.splice(0, events.length - this.retainedEvents)
-    this.commitDeferred({ ...this.state, sequence, events })
+    const next = { ...this.state, sequence, events }
+    // A completed write must survive process loss before the tool caller receives its acknowledgement.
+    const tool = kind === 'tool' ? payload as { stage?: string; effect?: string } | null : null
+    if (tool?.stage === 'completed' && tool.effect === 'write') this.commit(next)
+    else this.commitDeferred(next)
     return structuredClone(event)
   }
   replay(scope: ConversationScope, cursor?: string, limit = 200): { events: RuntimeEvent[]; highWater: string; reset: boolean; runs: RuntimeRun[] } {

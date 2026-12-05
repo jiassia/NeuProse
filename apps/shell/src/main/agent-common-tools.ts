@@ -284,6 +284,7 @@ export function createAgentCommonTools(options: AgentCommonToolsOptions) {
             return {
               ...result,
               receiptId: `common-search:${operationId}`,
+              retrievedAt: new Date().toISOString(),
               documentId: context.scope.documentId,
               conversationId: context.scope.conversationId,
             }

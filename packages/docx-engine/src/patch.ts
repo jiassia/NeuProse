@@ -49,6 +49,7 @@ import {
   type CustomNumberingLevel,
 } from './blank'
 import {
+  applyLineNumberingOverrides,
   applyPageNumType,
   applySectionSettings,
   applySectionStartType,
@@ -348,6 +349,7 @@ export interface SaveOptions {
   zoteroDocumentData?: string
 
   trailingSectPr?: string
+  sectionLineNumbering?: Array<string | null | undefined>
 
   trailingSectPrChange?: 'accept' | 'reject'
 
@@ -596,6 +598,7 @@ export async function saveDocx(
     options.section === undefined &&
     options.trailingSectPr === undefined &&
     options.trailingSectPrChange === undefined &&
+    options.sectionLineNumbering === undefined &&
     options.zoteroDocumentData === undefined &&
     options.sectionStartType === undefined &&
     options.pgNumType === undefined &&
@@ -1685,6 +1688,8 @@ export async function saveDocx(
     documentXml.slice(0, bodyContentStart) +
     balanceFieldChars(parts.join('')) +
     documentXml.slice(bodyContentEnd)
+  if (options.sectionLineNumbering)
+    newDocumentXml = applyLineNumberingOverrides(newDocumentXml, options.sectionLineNumbering)
 
   if (options.hfAllSections && hfRefTags.length > 0) {
     newDocumentXml = newDocumentXml.replace(

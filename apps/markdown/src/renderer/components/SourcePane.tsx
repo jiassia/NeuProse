@@ -11,12 +11,24 @@ interface Props {
 
   onFocusChange: () => void
   onSelectionChange?: (from: number, to: number) => void
+  reveal?: { from: number; to: number; source: string; scrollTop?: number; scrollLeft?: number } | null
   documentKey: () => string
 }
 
-export function SourcePane({ value, onChange, onFocusChange, onSelectionChange, documentKey }: Props) {
+export function SourcePane({ value, onChange, onFocusChange, onSelectionChange, documentKey, reveal }: Props) {
   const { t } = useI18n()
   const ref = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const area = ref.current
+    if (!area || !reveal || area.value !== reveal.source) return
+    area.focus()
+    area.setSelectionRange(reveal.from, reveal.to)
+    const line = reveal.source.slice(0, reveal.from).split('\n').length
+    const lineHeight = parseFloat(getComputedStyle(area).lineHeight)
+    if (reveal.scrollTop !== undefined) area.scrollTop = reveal.scrollTop
+    else if (Number.isFinite(lineHeight)) area.scrollTop = Math.max(0, (line - 1) * lineHeight - area.clientHeight / 3)
+    if (reveal.scrollLeft !== undefined) area.scrollLeft = reveal.scrollLeft
+  }, [reveal])
   const keyRef = useRef(documentKey)
   keyRef.current = documentKey
 

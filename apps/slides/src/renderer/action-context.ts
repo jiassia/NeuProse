@@ -1,3 +1,4 @@
+import type { RehearsalSource } from '../shared/rehearsal'
 import type { NarrationTake } from './narration/use-recording'
 import type { PathCmd } from './edit-points'
 import type React from 'react'
@@ -41,9 +42,13 @@ export interface EditingCellState {
   col: number
 }
 
+export type TimedRehearsal = { source: RehearsalSource; seconds: number[] }
+export type DocumentRecording = NarrationTake & { source: RehearsalSource }
+
 export interface SlideShowState {
   startAt: number
   customOrder?: number[]
+  captured?: { slides: RenderSlide[]; source: RehearsalSource }
   rehearse?: boolean
 
   record?: boolean
@@ -180,11 +185,11 @@ export interface ActionCtx {
   setPresenter: Set<{ startAt: number } | null>
   setCustomShows: Set<CustomShow[]>
   setCustomShowDlgOpen: Set<boolean>
-  pendingRehearse: number[] | null
-  setPendingRehearse: Set<number[] | null>
+  pendingRehearse: TimedRehearsal | null
+  setPendingRehearse: Set<TimedRehearsal | null>
 
-  pendingRecording: NarrationTake | null
-  setPendingRecording: Set<NarrationTake | null>
+  pendingRecording: DocumentRecording | null
+  setPendingRecording: Set<DocumentRecording | null>
 
   sections: SectionInfo[]
   setSections: Set<SectionInfo[]>

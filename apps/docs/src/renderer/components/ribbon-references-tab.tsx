@@ -164,10 +164,19 @@ function CaptionModal({
 
   const nextNumber = (lbl: string): number => {
     let count = 0
-    const re = new RegExp(`SEQ\\s+${escapeReLiteral(lbl)}[\\s\\\\]`)
+    const name = escapeReLiteral(lbl)
+    const re = new RegExp(`\\bSEQ\\s+(?:"${name}"|${name})(?=\\s|\\\\|<|$)`, 'iu')
     editor.state.doc.forEach((node) => {
-      if (node.type.name !== 'docProtected') return
-      if (re.test(xmlOfNode(node as never, blocks))) count += 1
+      if (node.type.name === 'docProtected') {
+        if (re.test(xmlOfNode(node as never, blocks))) count++
+        return
+      }
+      let hasSequence = false
+      node.forEach((child) => {
+        if (child.marks.some((mark) => mark.type.name === 'instrField' && re.test(mark.attrs.instr)))
+          hasSequence = true
+      })
+      if (hasSequence) count++
     })
     return count + 1
   }

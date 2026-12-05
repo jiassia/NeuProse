@@ -1752,6 +1752,30 @@ export function mergeCellParaFormat(
   return /^<w:pPr(?: [^>]*)?><\/w:pPr>$/.test(out) ? '' : out
 }
 
+export function mergeParagraphLayout(
+  rawPPr: string,
+  format: ParaFormat | undefined,
+  original: ParaFormat | undefined,
+): string {
+  const changed = (key: keyof ParaFormat) => (format?.[key] ?? null) !== (original?.[key] ?? null)
+  let out = rawPPr
+  const wholeChildren = new Set<string>()
+  if (changed('keepNext')) wholeChildren.add('w:keepNext')
+  if (changed('align')) wholeChildren.add('w:jc')
+  if (wholeChildren.size) {
+    out = mergePPrFormat(out, format, original, wholeChildren) || '<w:pPr></w:pPr>'
+  }
+  const spacing = CELL_MODELED_ATTR_GROUPS['w:spacing']
+  const rebuilt = new Set(spacing.filter((group, index) => group.fields.some(changed) ||
+    (index === 0 && changed('spaceBeforeAuto')) || (index === 1 && changed('spaceAfterAuto')))
+    .flatMap(group => group.attrs))
+  if (rebuilt.size) {
+    const fresh = formatPPrChildren(format).find(child => child.name === 'w:spacing')
+    out = mergeCellElementAttrs(out, 'w:spacing', fresh?.xml, rebuilt)
+  }
+  return /^<w:pPr(?: [^>]*)?><\/w:pPr>$/.test(out) ? '' : out
+}
+
 export function mergePPrFormat(
   rawPPr: string,
   format: ParaFormat | undefined,

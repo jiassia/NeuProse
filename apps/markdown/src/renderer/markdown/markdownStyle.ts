@@ -57,6 +57,9 @@ export function resolveMarkdownStyle(...hints: StyleHints[]): MarkdownStyle {
 export interface MarkedToken {
   type: string
   raw: string
+  href?: string
+  text?: string
+  lang?: string
   depth?: number
   ordered?: boolean
   tokens?: MarkedToken[]

@@ -28,7 +28,7 @@ export function classifyOpError(index: number, op: string, error: string): OpFai
   const supported = list('Supported ops')
   const available = list('Available(?: groups)?')
   const range = /out of (?:range|bounds) \((-?\d+)-(-?\d+)\)/.exec(error)
-  const blocks = /block index invalid or out of range \(the document has (\d+) blocks?\)/.exec(
+  const blocks = /block index invalid or out of range \(the document has (\d+) blocks?(?=[;)])/.exec(
     error,
   )
   if (/unknown op\b/i.test(error)) {

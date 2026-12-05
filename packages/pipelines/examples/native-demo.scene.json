@@ -1,0 +1,677 @@
+{
+  "schemaVersion": "2.0",
+  "deckId": "native-demo",
+  "title": "可编辑 PPT 契约示例",
+  "mode": "native",
+  "canvas": {
+    "width": 960,
+    "height": 540,
+    "unit": "pt"
+  },
+  "tokens": {
+    "fontFamily": "Microsoft YaHei",
+    "fallbackFonts": [
+      "Arial",
+      "sans-serif"
+    ],
+    "background": "#FFFFFF",
+    "foreground": "#16253A",
+    "accent": "#296DDE",
+    "titlePt": 32,
+    "bodyPt": 18,
+    "sourcePt": 14,
+    "marginPt": 48
+  },
+  "sources": [
+    {
+      "id": "demo-source",
+      "kind": "demo",
+      "label": "设计包内模拟数据，不用于事实陈述",
+      "locator": "generated-example"
+    }
+  ],
+  "claims": [
+    {
+      "id": "claim-cover-title",
+      "text": "可编辑 PPT 契约示例",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-cover-subtitle",
+      "text": "3 页结构示例 · 所有数据均为模拟",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-cover-source",
+      "text": "用于校验结构，不是已生成的成品 PPT。",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-chart-main",
+      "text": "A组10个，B组20个，C组30个。",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-chart-title",
+      "text": "模拟数据对比",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-chart-data",
+      "text": "模拟示例：A组10个，B组20个，C组30个。",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-flow-title",
+      "text": "对象编译流程",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": false
+    },
+    {
+      "id": "claim-label-1",
+      "text": "内容账本",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-label-2",
+      "text": "原生对象",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-label-3",
+      "text": "校验",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-edge-1",
+      "text": "流程连接 node-1 → node-2",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-edge-2",
+      "text": "流程连接 node-2 → node-3",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-flow-source",
+      "text": "示例流程，连线绑定节点 ID；不使用流程图截图。",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    }
+  ],
+  "assets": [],
+  "datasets": [
+    {
+      "id": "demo-counts",
+      "categories": [
+        "A组",
+        "B组",
+        "C组"
+      ],
+      "series": [
+        {
+          "name": "数量",
+          "values": [
+            10,
+            20,
+            30
+          ]
+        }
+      ],
+      "unit": "个",
+      "sourceIds": [
+        "demo-source"
+      ]
+    }
+  ],
+  "slides": [
+    {
+      "id": "s-cover",
+      "title": "可编辑 PPT 契约示例",
+      "purpose": "可编辑 PPT 契约示例",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "claimIds": [
+        "claim-cover-title",
+        "claim-cover-subtitle",
+        "claim-cover-source"
+      ],
+      "notes": {
+        "text": "这是设计契约样例，用来检查生成器、编译器和工具之间的数据流。",
+        "sourceIds": [
+          "demo-source"
+        ]
+      },
+      "elements": [
+        {
+          "id": "cover-title",
+          "box": {
+            "x": 48,
+            "y": 156,
+            "width": 864,
+            "height": 60
+          },
+          "z": 1,
+          "sourceIds": [
+            "demo-source"
+          ],
+          "claimIds": [
+            "claim-cover-title"
+          ],
+          "role": "title",
+          "type": "text",
+          "editableKind": "native-text",
+          "runs": [
+            {
+              "text": "可编辑 PPT 契约示例"
+            }
+          ],
+          "fontFamily": "Microsoft YaHei",
+          "fontSizePt": 36,
+          "color": "#16253A",
+          "align": "left"
+        },
+        {
+          "id": "cover-subtitle",
+          "box": {
+            "x": 48,
+            "y": 240,
+            "width": 864,
+            "height": 48
+          },
+          "z": 2,
+          "sourceIds": [
+            "demo-source"
+          ],
+          "claimIds": [
+            "claim-cover-subtitle"
+          ],
+          "role": "body",
+          "type": "text",
+          "editableKind": "native-text",
+          "runs": [
+            {
+              "text": "3 页结构示例 · 所有数据均为模拟"
+            }
+          ],
+          "fontFamily": "Microsoft YaHei",
+          "fontSizePt": 24,
+          "color": "#16253A",
+          "align": "left"
+        },
+        {
+          "id": "cover-source",
+          "box": {
+            "x": 48,
+            "y": 446,
+            "width": 864,
+            "height": 32
+          },
+          "z": 3,
+          "sourceIds": [
+            "demo-source"
+          ],
+          "claimIds": [
+            "claim-cover-source"
+          ],
+          "role": "source",
+          "type": "text",
+          "editableKind": "native-text",
+          "runs": [
+            {
+              "text": "用于校验结构，不是已生成的成品 PPT。"
+            }
+          ],
+          "fontFamily": "Microsoft YaHei",
+          "fontSizePt": 14,
+          "color": "#16253A",
+          "align": "left"
+        }
+      ]
+    },
+    {
+      "id": "s-chart",
+      "title": "模拟数据对比",
+      "purpose": "模拟数据对比",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "claimIds": [
+        "claim-chart-main",
+        "claim-chart-title",
+        "claim-chart-data"
+      ],
+      "notes": {
+        "text": "所有数值均为模拟。验收时把B组20修改成25，检查柱形和数据源都更新，保存重开仍为25。",
+        "sourceIds": [
+          "demo-source"
+        ]
+      },
+      "elements": [
+        {
+          "id": "chart-main",
+          "box": {
+            "x": 80,
+            "y": 110,
+            "width": 800,
+            "height": 310
+          },
+          "z": 1,
+          "sourceIds": [
+            "demo-source"
+          ],
+          "claimIds": [
+            "claim-chart-main"
+          ],
+          "role": "evidence",
+          "type": "chart",
+          "editableKind": "native-chart",
+          "chartType": "column",
+          "dataRef": "demo-counts",
+          "showLegend": false,
+          "categoryAxisTitle": "组别",
+          "valueAxisTitle": "数量（个，模拟）",
+          "valueAxisMin": 0
+        },
+        {
+          "id": "chart-title",
+          "box": {
+            "x": 48,
+            "y": 30,
+            "width": 864,
+            "height": 48
+          },
+          "z": 2,
+          "sourceIds": [
+            "demo-source"
+          ],
+          "claimIds": [
+            "claim-chart-title"
+          ],
+          "role": "title",
+          "type": "text",
+          "editableKind": "native-text",
+          "runs": [
+            {
+              "text": "模拟数据对比"
+            }
+          ],
+          "fontFamily": "Microsoft YaHei",
+          "fontSizePt": 32,
+          "color": "#16253A",
+          "align": "left"
+        },
+        {
+          "id": "chart-data",
+          "box": {
+            "x": 48,
+            "y": 450,
+            "width": 864,
+            "height": 32
+          },
+          "z": 3,
+          "sourceIds": [
+            "demo-source"
+          ],
+          "claimIds": [
+            "claim-chart-data"
+          ],
+          "role": "evidence",
+          "type": "text",
+          "editableKind": "native-text",
+          "runs": [
+            {
+              "text": "模拟示例：A组10个，B组20个，C组30个。"
+            }
+          ],
+          "fontFamily": "Microsoft YaHei",
+          "fontSizePt": 18,
+          "color": "#16253A",
+          "align": "left"
+        }
+      ]
+    },
+    {
+      "id": "s-flow",
+      "title": "对象编译流程",
+      "purpose": "对象编译流程",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "claimIds": [
+        "claim-flow-title",
+        "claim-label-1",
+        "claim-label-2",
+        "claim-label-3",
+        "claim-edge-1",
+        "claim-edge-2",
+        "claim-flow-source"
+      ],
+      "notes": {
+        "text": "移动“原生对象”节点后，连线端点仍绑定相同节点，标签通过containerId跟随所在节点。",
+        "sourceIds": [
+          "demo-source"
+        ]
+      },
+      "elements": [
+        {
+          "id": "node-1",
+          "box": {
+            "x": 60,
+            "y": 200,
+            "width": 230,
+            "height": 120
+          },
+          "z": 1,
+          "sourceIds": [
+            "demo-source"
+          ],
+          "claimIds": [],
+          "role": "decoration",
+          "type": "shape",
+          "editableKind": "native-shape",
+          "shape": "roundRect",
+          "fill": "#E7EFFB",
+          "stroke": "#296DDE",
+          "strokeWidthPt": 1.5
+        },
+        {
+          "id": "node-2",
+          "box": {
+            "x": 365,
+            "y": 200,
+            "width": 230,
+            "height": 120
+          },
+          "z": 2,
+          "sourceIds": [
+            "demo-source"
+          ],
+          "claimIds": [],
+          "role": "decoration",
+          "type": "shape",
+          "editableKind": "native-shape",
+          "shape": "roundRect",
+          "fill": "#E7EFFB",
+          "stroke": "#296DDE",
+          "strokeWidthPt": 1.5
+        },
+        {
+          "id": "node-3",
+          "box": {
+            "x": 670,
+            "y": 200,
+            "width": 230,
+            "height": 120
+          },
+          "z": 3,
+          "sourceIds": [
+            "demo-source"
+          ],
+          "claimIds": [],
+          "role": "decoration",
+          "type": "shape",
+          "editableKind": "native-shape",
+          "shape": "roundRect",
+          "fill": "#E7EFFB",
+          "stroke": "#296DDE",
+          "strokeWidthPt": 1.5
+        },
+        {
+          "id": "flow-title",
+          "box": {
+            "x": 48,
+            "y": 30,
+            "width": 864,
+            "height": 48
+          },
+          "z": 4,
+          "sourceIds": [
+            "demo-source"
+          ],
+          "claimIds": [
+            "claim-flow-title"
+          ],
+          "role": "title",
+          "type": "text",
+          "editableKind": "native-text",
+          "runs": [
+            {
+              "text": "对象编译流程"
+            }
+          ],
+          "fontFamily": "Microsoft YaHei",
+          "fontSizePt": 32,
+          "color": "#16253A",
+          "align": "left"
+        },
+        {
+          "id": "label-1",
+          "box": {
+            "x": 80,
+            "y": 238,
+            "width": 190,
+            "height": 40
+          },
+          "z": 5,
+          "sourceIds": [
+            "demo-source"
+          ],
+          "claimIds": [
+            "claim-label-1"
+          ],
+          "role": "label",
+          "type": "text",
+          "editableKind": "native-text",
+          "runs": [
+            {
+              "text": "内容账本"
+            }
+          ],
+          "fontFamily": "Microsoft YaHei",
+          "fontSizePt": 24,
+          "color": "#16253A",
+          "align": "left",
+          "containerId": "node-1"
+        },
+        {
+          "id": "label-2",
+          "box": {
+            "x": 385,
+            "y": 238,
+            "width": 190,
+            "height": 40
+          },
+          "z": 6,
+          "sourceIds": [
+            "demo-source"
+          ],
+          "claimIds": [
+            "claim-label-2"
+          ],
+          "role": "label",
+          "type": "text",
+          "editableKind": "native-text",
+          "runs": [
+            {
+              "text": "原生对象"
+            }
+          ],
+          "fontFamily": "Microsoft YaHei",
+          "fontSizePt": 24,
+          "color": "#16253A",
+          "align": "left",
+          "containerId": "node-2"
+        },
+        {
+          "id": "label-3",
+          "box": {
+            "x": 690,
+            "y": 238,
+            "width": 190,
+            "height": 40
+          },
+          "z": 7,
+          "sourceIds": [
+            "demo-source"
+          ],
+          "claimIds": [
+            "claim-label-3"
+          ],
+          "role": "label",
+          "type": "text",
+          "editableKind": "native-text",
+          "runs": [
+            {
+              "text": "校验"
+            }
+          ],
+          "fontFamily": "Microsoft YaHei",
+          "fontSizePt": 24,
+          "color": "#16253A",
+          "align": "left",
+          "containerId": "node-3"
+        },
+        {
+          "id": "edge-1",
+          "box": {
+            "x": 290,
+            "y": 258,
+            "width": 75,
+            "height": 4
+          },
+          "z": 8,
+          "sourceIds": [
+            "demo-source"
+          ],
+          "claimIds": [
+            "claim-edge-1"
+          ],
+          "role": "evidence",
+          "type": "connector",
+          "editableKind": "native-connector",
+          "fromId": "node-1",
+          "toId": "node-2",
+          "fromAnchor": "right",
+          "toAnchor": "left",
+          "routing": "straight",
+          "arrowEnd": true,
+          "color": "#296DDE",
+          "widthPt": 2
+        },
+        {
+          "id": "edge-2",
+          "box": {
+            "x": 595,
+            "y": 258,
+            "width": 75,
+            "height": 4
+          },
+          "z": 9,
+          "sourceIds": [
+            "demo-source"
+          ],
+          "claimIds": [
+            "claim-edge-2"
+          ],
+          "role": "evidence",
+          "type": "connector",
+          "editableKind": "native-connector",
+          "fromId": "node-2",
+          "toId": "node-3",
+          "fromAnchor": "right",
+          "toAnchor": "left",
+          "routing": "straight",
+          "arrowEnd": true,
+          "color": "#296DDE",
+          "widthPt": 2
+        },
+        {
+          "id": "flow-source",
+          "box": {
+            "x": 48,
+            "y": 450,
+            "width": 864,
+            "height": 32
+          },
+          "z": 10,
+          "sourceIds": [
+            "demo-source"
+          ],
+          "claimIds": [
+            "claim-flow-source"
+          ],
+          "role": "source",
+          "type": "text",
+          "editableKind": "native-text",
+          "runs": [
+            {
+              "text": "示例流程，连线绑定节点 ID；不使用流程图截图。"
+            }
+          ],
+          "fontFamily": "Microsoft YaHei",
+          "fontSizePt": 18,
+          "color": "#16253A",
+          "align": "left"
+        }
+      ],
+      "intentionalOverlapPairs": [
+        [
+          "node-1",
+          "label-1"
+        ],
+        [
+          "node-2",
+          "label-2"
+        ],
+        [
+          "node-3",
+          "label-3"
+        ]
+      ]
+    }
+  ],
+  "ledgerRef": {
+    "id": "native-demo-ledger",
+    "revision": 1,
+    "sha256": "0e8fe50e117e1e39f35d372a1443f538e4219aa169674d35d425e7f938ad8e19"
+  }
+}

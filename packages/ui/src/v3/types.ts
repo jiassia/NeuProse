@@ -12,6 +12,8 @@ import type {
   AgentConversationView,
   AgentEditTarget,
   AgentWorkspaceProjection,
+  AgentUiCommand,
+  AgentTaskProjection,
 } from '../../../../packages/agent-runtime/src/ui-contracts'
 
 export type DocumentKind = 'docs' | 'slides' | 'sheets' | 'markdown' | 'pdf' | 'latex'
@@ -33,11 +35,19 @@ export interface WorkspaceNavigation {
   readonly pending: boolean
   readonly onSelect: (view: AgentConversationView, projectWorkspaceId?: string) => void
   readonly onCreate: () => void
+  readonly onPickSourcePaths?: (workspaceId: string) => Promise<string[]>
+  readonly onCreateSourceChat?: (workspaceId: string, paths: string[], title: string) => Promise<void>
+  readonly onSaveBrief?: (projectWorkspaceId: string, brief: string, previous: string) => void
+  readonly onStyle?: (command: Extract<AgentUiCommand, { type: 'workspace.style' }>) => void
+  readonly factSources?: readonly { name: string; version: string; anchor: string }[]
+  readonly onReview?: (command: Pick<Extract<AgentUiCommand, { type: 'workspace.review' }>, 'id' | 'revision' | 'action' | 'replacement'>) => void
+  readonly onFact?: (command: Extract<AgentUiCommand, { type: 'workspace.fact' }>) => void
   readonly onRelink: (projectWorkspaceId: string) => void
   readonly onAttachConversation?: ((projectWorkspaceId: string) => void) | undefined
 }
 
 export interface ConversationRecord {
+  readonly sourceSelection?: { projectWorkspaceId: string; paths: string[] }
   readonly conversationId: string
   readonly documentId: string
   readonly title: string
@@ -53,6 +63,7 @@ export type ContextReferenceSourceKind =
   | 'shared-preference'
 
 export interface ContextReference {
+  readonly attachment?: { name: string; size: number; image: boolean; runId?: string }
   readonly referenceId: string
   readonly ownerAccountScope?: string | undefined
   readonly sourceKind: ContextReferenceSourceKind
@@ -123,6 +134,8 @@ export interface ChangeImpact {
 
 export interface TaskCardState {
   readonly goal: string
+  readonly undoRunId?: string | undefined
+  readonly documentResult?: React.ReactNode
   readonly currentStep?: string | undefined
   readonly status: TaskStatus
   readonly statusText?: string | undefined
@@ -268,6 +281,7 @@ export interface QuotedMessageItem {
 }
 
 export interface AiV3PanelProps {
+  readonly runUsage?: readonly AgentUsageProjection[] | undefined
 
   /** A bounded text-only conversation with no tool, skill, or extension actions. */
   readonly chatOnly?: boolean | undefined
@@ -327,6 +341,7 @@ export interface AiV3PanelProps {
 
   readonly onRemoveReference?: ((referenceId: string) => void) | undefined
   readonly onViewReference?: ((referenceId: string) => void) | undefined
+  readonly onLoadReferenceImage?: ((referenceId: string) => Promise<string | undefined>) | undefined
 
   readonly messages: readonly AiV3Message[]
 
@@ -357,7 +372,7 @@ export interface AiV3PanelProps {
   readonly composerPrompt: string
   readonly onComposerPromptChange: (val: string) => void
 
-  readonly onSend: (text: string) => void
+  readonly onSend: (text: string, taskModel?: 'writing' | 'planning') => void
 
   readonly busy: boolean
   readonly canSend?: boolean | undefined
@@ -404,6 +419,8 @@ export interface AiV3PanelProps {
   readonly topBanner?: ReactNode | undefined
 
   readonly conversationExtra?: ReactNode | undefined
+  readonly onOpenProjectSource?: ((file: { name: string; version: string; anchor: string }) => void) | undefined
+  readonly projectFileTasks?: readonly AgentTaskProjection[] | undefined
 
   readonly bottomBanner?: ReactNode | undefined
 

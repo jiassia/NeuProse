@@ -262,6 +262,7 @@ import {
   IconComments,
 } from './icons'
 interface RibbonProps {
+  wordTemplateSlotRef?: React.Ref<HTMLDivElement>
 
   actionsRef?: React.MutableRefObject<{
     stepFontSize?: (dir: 1 | -1) => void
@@ -797,6 +798,7 @@ function keepDocumentFocus(e: ReactMouseEvent<HTMLDivElement>) {
 }
 
 function RibbonInner({
+  wordTemplateSlotRef,
   actionsRef,
   quickActions,
   trailingActions,
@@ -4671,6 +4673,7 @@ function RibbonInner({
           />
         ) : tab === 'page' ? (
           <>
+            <div ref={wordTemplateSlotRef} className="word-template-slot" />
             <LayoutTab
               editor={editor}
               hasDoc={canEdit}

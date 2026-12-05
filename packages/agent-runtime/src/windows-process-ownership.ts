@@ -1,7 +1,7 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { RuntimeError } from './types'
 
@@ -206,7 +206,14 @@ export class WindowsRuntimeWorkerOwnership {
   async capture(): Promise<void> {
     const inspection = await this.driver({ mode: 'inspect', spec: this.spec, candidates: this.captured })
     const audit = auditRuntimeWorkerProcesses(this.spec, inspection, this.captured)
-    if (audit.rejected.length) throw new Error(`Runtime process ownership could not be authenticated: ${audit.rejected.map(row => `${row.pid}:${row.reason}`).join(',')}`)
+    if (audit.rejected.length) {
+      const reasons = audit.rejected.map(({ pid, reason }) => {
+        const row = inspection.processes.find(process => process.pid === pid)
+        if (!row) return `${pid}:${reason}`
+        return `${pid}:${reason} (${basename(row.executable)}, parent ${row.parentPid})`
+      })
+      throw new Error(`Runtime process ownership could not be authenticated: ${reasons.join(',')}`)
+    }
     this.captured = audit.owned
   }
   async terminateRemaining(): Promise<void> {

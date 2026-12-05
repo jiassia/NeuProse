@@ -202,6 +202,17 @@ try {
       }
       if ([string]::IsNullOrWhiteSpace($commandLine)) { throw 'No command-line identity is available' }
       $arguments = [NeuproseRuntimeProcessNative]::Arguments($commandLine)
+      # Windows can start its console host with temporary arguments before it
+      # attaches to the console. Read the settled identity from the same handle.
+      if ($nativeImage -ieq $systemConsole -and @($arguments).Count -eq 3) {
+        foreach ($delay in @(40,120,240)) {
+          Start-Sleep -Milliseconds $delay
+          $settled = [NeuproseRuntimeProcessNative]::CommandLine($nativeHandle)
+          if ([string]::IsNullOrWhiteSpace($settled)) { break }
+          $arguments = [NeuproseRuntimeProcessNative]::Arguments($settled)
+          if (@($arguments).Count -ne 3) { break }
+        }
+      }
       $record = @{pid=$selectedProcessId;parentPid=$nativeParentPid;executable=$nativeImage;arguments=@($arguments);creationFileTime=$creationTicks.ToString();running=($waitState -eq 258)}
       $records.Add($record)
       if ($request.mode -eq 'terminate') {

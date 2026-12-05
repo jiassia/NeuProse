@@ -30,7 +30,7 @@ export function completionStatus(settings: AiSettings): LatexCompletionStatus {
     return { enabled: selection.enabled, ready: false, configKey, message: 'account-route-unsupported' }
   if (target.provider === 'custom' && !target.config.baseUrl?.trim())
     return { enabled: selection.enabled, ready: false, configKey, message: 'connection-unavailable' }
-  if (target.provider !== 'codex' && target.provider !== 'custom' && !credential?.apiKey?.trim())
+  if (target.provider !== 'custom' && !credential?.apiKey?.trim())
     return { enabled: selection.enabled, ready: false, configKey, message: 'connection-unavailable' }
   if (!completionCapability(target, selection).valid)
     return { enabled: selection.enabled, ready: false, configKey, message: 'thinking-unsupported' }

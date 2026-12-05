@@ -29,6 +29,7 @@ export interface DocDirtyState {
   dirtyRef: { current: boolean }
   sectionDirty: boolean
   sectionsDirty: readonly number[]
+  sections?: readonly SectionInfo[]
   trailingStartType: unknown
   pageColorDirty: boolean
   headerDirty: boolean
@@ -63,6 +64,7 @@ export function isDocDirty(s: DocDirtyState): boolean {
     s.dirtyRef.current ||
     s.sectionDirty ||
     s.sectionsDirty.length > 0 ||
+    s.sections?.some(section => section.lineNumberingOverride !== undefined) === true ||
     s.trailingStartType !== null ||
     s.pageColorDirty ||
     s.headerDirty ||

@@ -4,12 +4,13 @@ export interface ConversationScope {
   // The original conversation identity survives a change of edit target.
   conversationDocumentId?: string; conversationWorkspaceId?: string;
   projectWorkspaceId?: string;
+  projectLocationVersion?: string;
   // Captured at admission. A null path identifies an untitled target.
   editTargetPath?: string | null;
 }
 export interface ResolvedScope extends ConversationScope { documentKind: DocumentKind; sessionId?: string; segmentId: string; admissionAllowed?:boolean }
 export type EntryChannel = 'sidebar' | 'menu' | 'shortcut' | 'cli' | 'mcp' | 'workflow'
-export interface RuntimeRunOptions { presentationMode?: 'auto' | 'image-guided' | 'native'; skillIds?: string[];   budgetGroupId?: string;   focusToken?:string }
+export interface RuntimeRunOptions { presentationMode?: 'auto' | 'image-guided' | 'native'; skillIds?: string[];   budgetGroupId?: string;   focusToken?:string; taskModel?: 'writing' | 'planning' }
 export type RunStatus = 'queued' | 'running' | 'waiting_tool' | 'waiting_user' | 'verifying' | 'completed' | 'partial' | 'cancelling' | 'cancelled' | 'interrupted' | 'failed' | 'unknown'
 export interface RuntimeRun {
   runId: string; scope: ConversationScope; requestId: string; requestDigest: string;
@@ -82,7 +83,7 @@ export interface RuntimeCompletionReport {
 
   continuation?:{prompt:string};
 }
-export interface RuntimeStartInput { scope: ConversationScope; requestId: string; prompt: string; entryChannel: EntryChannel; expectedGeneration?: number; options?: RuntimeRunOptions; scopeQuote?: AgentSelectionQuote }
+export interface RuntimeStartInput { scope: ConversationScope; requestId: string; prompt: string; userPrompt?: string; entryChannel: EntryChannel; expectedGeneration?: number; options?: RuntimeRunOptions; scopeQuote?: AgentSelectionQuote }
 export interface RuntimeInteractionProjection {interactionId:string;runId:string;sessionId?:string;kind:'question'|'approval';prompt:string;options?:string[];questions?:AgentInteractionQuestion[];allowTask?:boolean;expiresAt:string}
 export type RuntimeToolArgumentProjection = AgentToolArgumentProjection
 export type RuntimeToolArgumentEvent = Omit<AgentToolArgumentProjection,'argumentsText'|'status'|'truncated'> & AgentToolArgumentUpdate
@@ -114,13 +115,14 @@ export function sameConversationScope(a: ConversationScope, b: ConversationScope
   return scopeKey(a) === scopeKey(b) && conversationWorkspaceKey(a) === conversationWorkspaceKey(b)
 }
 export function sameRunScope(a: ConversationScope, b: ConversationScope): boolean {
-  return sameConversationScope(a, b) && a.documentId === b.documentId && a.workspaceId === b.workspaceId && a.editTargetPath === b.editTargetPath
+  return sameConversationScope(a, b) && a.documentId === b.documentId && a.workspaceId === b.workspaceId && a.editTargetPath === b.editTargetPath &&
+    a.projectWorkspaceId === b.projectWorkspaceId && a.projectLocationVersion === b.projectLocationVersion
 }
 export function assertScope(input: ConversationScope): void {
   for (const key of ['accountScope', 'documentId', 'workspaceId', 'conversationId'] as const) {
     if (typeof input?.[key] !== 'string' || input[key].length === 0 || input[key].length > 512) throw new RuntimeError('INVALID_ARGUMENT', `Invalid ${key}`)
   }
-  for (const key of ['conversationDocumentId', 'conversationWorkspaceId', 'projectWorkspaceId'] as const) {
+  for (const key of ['conversationDocumentId', 'conversationWorkspaceId', 'projectWorkspaceId', 'projectLocationVersion'] as const) {
     const value = input[key]
     if (value !== undefined && (typeof value !== 'string' || value.length === 0 || value.length > 512)) throw new RuntimeError('INVALID_ARGUMENT', `Invalid ${key}`)
   }

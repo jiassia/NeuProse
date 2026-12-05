@@ -1,4 +1,4 @@
-import type { Text } from '@codemirror/state'
+import { Text } from '@codemirror/state'
 import { LATEX_VERBATIM_ENVIRONMENTS } from './vocabulary'
 
 const inline = {
@@ -177,6 +177,24 @@ function getScan(doc: Text): Scan | null {
   }
   cache.set(doc, scan)
   return scan
+}
+
+/** Bare letters have no intrinsic project-wide binding. Only list literal uses in simple, delimited formulae. */
+export function bareMathUses(text: string, caret: number) {
+  if (text.length > LIMIT) return []
+  const doc = Text.of(text.split('\n'))
+  const math = getScan(doc)?.wrappers.filter(w => (w.action === 'inlineMath' || w.action === 'displayMath') &&
+    !/[\\%{}]/.test(text.slice(w.bodyFrom, w.bodyTo))) ?? []
+  const region = math.find(w => caret >= w.bodyFrom && caret <= w.bodyTo)
+  if (!region) return []
+  const pos = /[a-zA-Z]/.test(text[caret] ?? '') ? caret : caret - 1
+  const letter = text[pos]
+  if (!letter || !/^[a-zA-Z]$/.test(letter) || pos < region.bodyFrom || pos >= region.bodyTo || /[a-zA-Z]/.test(text[pos - 1] ?? '') || /[a-zA-Z]/.test(text[pos + 1] ?? '')) return []
+  return math.flatMap(w => {
+    const expression = text.slice(w.bodyFrom, w.bodyTo)
+    return [...expression.matchAll(/[a-zA-Z]+/g)].some(m => m[0] === letter)
+      ? [{ line: doc.lineAt(w.bodyFrom).number, expression, from: w.bodyFrom }] : []
+  }).slice(0, 120)
 }
 
 const family = (a: LatexFormatAction) => a === 'body' || Object.hasOwn(headings, a) ? 'heading' :

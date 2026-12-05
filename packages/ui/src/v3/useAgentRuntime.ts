@@ -17,7 +17,7 @@ import type {
   AgentSelectionQuote,
   AgentToolArgumentProjection,
 } from '../../../../packages/agent-runtime/src/ui-contracts'
-import { prepareAgentSelectionQuote } from '../../../../packages/agent-runtime/src/ui-contracts'
+import { prepareAgentSelectionQuote, projectCitationScheme, workspaceFactSourceKey } from '../../../../packages/agent-runtime/src/ui-contracts'
 import type {
   AiV3PanelProps,
   QuotedMessageItem,
@@ -46,16 +46,26 @@ export interface UseAgentRuntimeOptions {
   captureFocus?: () => string | undefined
   captureUnquotedFocus?: boolean
   beforeRun?: () => void | Promise<void>
+  prepareChatPrompt?: (input: { text: string; requestId: string; steering: boolean; quoted: boolean }) =>
+    { prompt: string; onStartError(): void } | undefined
   onRunDone?: () => void
 
   onActiveRunChange?: (active: boolean) => void
   onUndo?: () => void
+  undoDocumentRun?: (runId: string) => boolean
+  renderWordTemplateResult?: (draft: string) => React.ReactNode
   lang?: Lang | undefined
 
   onToolArgumentStreams?: (
     streams: readonly AgentToolArgumentProjection[],
     snapshot: AgentRuntimeSnapshot | null,
   ) => void
+}
+
+export interface BackgroundDocumentWorkflow {
+  documentId: string
+  conversationId: string
+  runId: string
 }
 
 interface OptimisticSend {
@@ -114,6 +124,7 @@ function statusOf(task: AgentRuntimeSnapshot['tasks'][number], stopping: boolean
 export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
   const bridge = typeof window === 'undefined' ? undefined : window.agentRuntime
   const [snapshot, setSnapshot] = useState<AgentRuntimeSnapshot | null>(null)
+  const [undoneDocumentRuns, setUndoneDocumentRuns] = useState<ReadonlySet<string>>(() => new Set())
   const snapshotRef = useRef<AgentRuntimeSnapshot | null>(null)
   const selected = useRef<{ documentId?: string; conversationId?: string }>({})
   const generation = useRef(0)
@@ -146,6 +157,7 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
         scope: string
         text: string
         skills: string
+        taskModel: 'writing' | 'planning'
         quoteKey: string
         editTargetDocumentId?: string
         requestId: string
@@ -227,8 +239,9 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
       setConsumedContentKey(undefined)
     }
   }, [currentContentKey, consumedContentKey])
+  const sourceRestricted = Boolean(snapshot?.conversations.find(item => item.conversationId === snapshot.selectedConversationId)?.sourceSelection)
   const visibleSelectionQuote =
-    selectionQuote && currentContentKey !== consumedContentKey ? selectionQuote : undefined
+    !sourceRestricted && selectionQuote && currentContentKey !== consumedContentKey ? selectionQuote : undefined
 
   const rememberDraft = useCallback((text: string) => {
     promptRef.current = text
@@ -737,7 +750,7 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
   }, [invoke, olderHistory])
 
   const send = useCallback(
-    async (text: string) => {
+    async (text: string, taskModel: 'writing' | 'planning' = 'writing') => {
       const current = snapshotRef.current
       const conversationId = current?.selectedConversationId
       if (
@@ -776,6 +789,7 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
           submission.scope !== scope ||
           submission.text !== outboundText ||
           submission.skills !== skillKey ||
+          submission.taskModel !== taskModel ||
           submission.editTargetDocumentId !== editTargetDocumentId ||
           submission.quoteKey !== quoteKey)
       ) {
@@ -795,6 +809,7 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
           scope,
           text: outboundText,
           skills: skillKey,
+          taskModel,
           quoteKey,
           requestId: id(),
           ...(editTargetDocumentId ? { editTargetDocumentId } : {}),
@@ -846,6 +861,7 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
         }
         if (lastSubmission.current?.requestId === optimisticId) lastSubmission.current = undefined
       }
+      let preparedPrompt: ReturnType<NonNullable<UseAgentRuntimeOptions['prepareChatPrompt']>>
       try {
         await afterNextPaint()
         if (currentGeneration !== generation.current) {
@@ -869,6 +885,9 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
           lastSubmission.current = undefined
           return
         }
+        preparedPrompt = options.prepareChatPrompt?.({
+          text, requestId: optimisticId, steering: Boolean(root), quoted: Boolean(quote || activeQuotedMessage),
+        })
         const reply = await invoke(
           root
             ? {
@@ -883,11 +902,12 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
                 type: 'run.start',
                 conversationId,
                 requestId: submission!.requestId,
-                prompt: outboundText,
+                prompt: preparedPrompt?.prompt ?? outboundText,
                 ...(editTargetDocumentId ? { editTargetDocumentId } : {}),
                 ...(submission?.focusToken ? { focusToken: submission.focusToken } : {}),
                 ...(submission?.scopeQuote ? { scopeQuote: submission.scopeQuote } : {}),
                 ...(attachedSkillIds.length ? { skillIds: [...attachedSkillIds] } : {}),
+                ...(submission?.taskModel === 'planning' ? { taskModel: 'planning' as const } : {}),
               },
         )
         if (currentGeneration !== generation.current) {
@@ -923,6 +943,7 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
           onDismissQuoteRef.current?.()
         }
       } catch (error) {
+        preparedPrompt?.onStartError()
         setOptimisticSends((previous) => previous.filter((item) => item.requestId !== optimisticId))
         if (!root && options.captureUnquotedFocus && !quote && error && typeof error === 'object' &&
           'code' in error && 'sideEffect' in error && error.sideEffect === 'none' &&
@@ -960,6 +981,7 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
       options.captureFocus,
       options.captureUnquotedFocus,
       options.beforeRun,
+      options.prepareChatPrompt,
       options.scopeQuote?.selectionKey,
       options.scopeQuote?.focusToken,
       visibleSelectionQuote,
@@ -967,6 +989,62 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
       switching,
     ],
   )
+
+  const startDocumentWorkflow = useCallback(async (prompt: string, requestId: string) => {
+    const current = snapshotRef.current
+    const conversationId = current?.selectedConversationId
+    if (!current || !conversationId || switching || current.runtime.state !== 'ready' ||
+      current.document.revision === 'unknown' || current.tasks.some(task => active(task.status)) ||
+      (current.editTarget && current.editTarget.documentId !== current.document.documentId))
+      throw new Error('请在当前文档中等待 Agent 就绪后开始。')
+    const scope = keyOf(current.document.documentId, conversationId)
+    if (sendPending.current.has(scope)) throw new Error('当前文档已有待发送的任务。')
+    sendPending.current.add(scope)
+    try {
+      const reply = await invoke({ type: 'run.start', conversationId, requestId, prompt })
+      if (!reply?.runId) throw new Error('没有收到排版任务启动回执。')
+      return reply.runId
+    } finally {
+      sendPending.current.delete(scope)
+    }
+  }, [invoke, switching])
+
+  const beginBackgroundWorkflow = useCallback(async (prompt: string, requestId: string, title: string) => {
+    const current = snapshotRef.current
+    const documentId = current?.document.documentId
+    if (!bridge || !current || !documentId || current.runtime.state !== 'ready' ||
+      current.document.revision === 'unknown' || current.tasks.some(task => active(task.status)) ||
+      (current.editTarget && current.editTarget.documentId !== documentId))
+      throw new Error('Agent 尚未就绪，或当前文档已有任务。')
+    const created = await bridge.invoke({ type: 'conversations.create', creationKey: requestId, title, background: true })
+    if (!created.ok) throw new Error(created.error.message)
+    if (!created.conversationId || snapshotRef.current?.document.documentId !== documentId)
+      throw new Error('文档已切换，请在目标文档重新开始。')
+    const conversationId = created.conversationId
+    const reply = await bridge.invoke({ type: 'run.start', conversationId, requestId, prompt, editTargetDocumentId: documentId })
+    if (!reply.ok) throw new Error(reply.error.message)
+    if (!reply.runId) throw new Error('没有收到任务启动回执。')
+    return { conversationId, runId: reply.runId, documentId }
+  }, [bridge])
+
+  const readBackgroundWorkflow = useCallback(async (run: BackgroundDocumentWorkflow) => {
+    if (!bridge || snapshotRef.current?.document.documentId !== run.documentId) return
+    const reply = await bridge.invoke({ type: 'run.status', conversationId: run.conversationId, runId: run.runId })
+    if (!reply.ok) throw new Error(reply.error.message)
+    if (snapshotRef.current?.document.documentId === run.documentId) return reply.workflowTask
+  }, [bridge])
+
+  const stopBackgroundWorkflow = useCallback(async (run: BackgroundDocumentWorkflow) => {
+    if (!bridge || snapshotRef.current?.document.documentId !== run.documentId) throw new Error('文档已切换。')
+    const reply = await bridge.invoke({ type: 'run.stop', conversationId: run.conversationId, runId: run.runId })
+    if (!reply.ok) throw new Error(reply.error.message)
+  }, [bridge])
+
+  const steerDocumentWorkflow = useCallback(async (runId: string, message: string) => {
+    const conversationId = snapshotRef.current?.selectedConversationId
+    if (!conversationId) throw new Error('当前 Agent 会话已关闭。')
+    await invoke({ type: 'run.steer', conversationId, runId, message })
+  }, [invoke])
 
   const stop = useCallback(async () => {
     const current = snapshotRef.current
@@ -1236,7 +1314,10 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
       : root.quality?.checked.includes('visual-review') ? true : undefined
     return {
       goal: root.title,
-      currentStep: root.detail,
+      currentStep: activeRoot && root.wordReview
+        ? `已复核页面 ${root.wordReview.reviewed}/${root.wordReview.total}` : root.detail,
+      undoRunId: !activeRoot && root.wordFormatMutated ? root.runId : undefined,
+      documentResult: root.wordChatTemplateDraft ? options.renderWordTemplateResult?.(root.wordChatTemplateDraft) : undefined,
       status: taskStatus,
       subagents: snapshot.tasks
         .filter((item) => item.taskId !== root.taskId && descendantIds.has(item.taskId))
@@ -1254,7 +1335,7 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
       stillDirty: root.stillDirty,
       receiptId: root.receiptIds[0],
     }
-  }, [snapshot, stopping, scopeOptimisticSends.length, projectSubagent])
+  }, [snapshot, stopping, scopeOptimisticSends.length, projectSubagent, options.renderWordTemplateResult])
 
   const messageSnapshot =
     snapshot && olderHistory
@@ -1382,6 +1463,13 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
     (item) => item.conversationId === snapshot.selectedConversationId,
   )
 
+  const loadReferenceImage = useCallback(async (referenceId: string) => {
+    const conversationId = snapshotRef.current?.selectedConversationId
+    if (!conversationId) return
+    const reply = await invoke({ type: 'resources.preview', conversationId, referenceId }, { apply: false })
+    if (snapshotRef.current?.selectedConversationId === conversationId)
+      return reply?.resourcePreview?.dataUrl
+  }, [invoke])
   const panelProps: AiV3PanelProps = {
     document: snapshot
       ? { ...snapshot.document }
@@ -1391,6 +1479,9 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
       ...item,
       documentId: snapshot?.document.documentId ?? '',
     })),
+    onOpenProjectSource: snapshot?.projectWorkspaceId && snapshot.selectedConversationId
+      ? file => { void action({ type: 'workspace.openSource', projectWorkspaceId: snapshot.projectWorkspaceId!,
+          conversationId: snapshot.selectedConversationId!, sourceKey: workspaceFactSourceKey(file) }) } : undefined,
     activeConversationId: snapshot?.selectedConversationId ?? '',
     onSelectConversation: selectConversation,
     onCreateConversation: () =>
@@ -1402,6 +1493,20 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
       pending: switching,
       onSelect: selectWorkspaceView,
       onCreate: () => void changeConversation({ type: 'workspace.create' }),
+      onPickSourcePaths: async projectWorkspaceId => {
+        const reply = await action({ type: 'workspace.pickSources', projectWorkspaceId })
+        return reply?.selectedSourcePaths ?? []
+      },
+      onCreateSourceChat: (projectWorkspaceId, sourcePaths, title) =>
+        changeConversation({ type: 'conversations.create', creationKey: id(), title, projectWorkspaceId, sourcePaths }),
+      onSaveBrief: (projectWorkspaceId, brief, previous) => void action({ type: 'workspace.brief', projectWorkspaceId, brief, previous }),
+      onStyle: command => void action(command),
+      factSources: snapshot.tasks.flatMap(task => (task.projectFiles ?? []).filter(file => !file.saved)),
+      onFact: command => void action(command),
+      onReview: command => {
+        if (snapshot.selectedConversationId && snapshot.projectWorkspaceId)
+          void action({ type: 'workspace.review', projectWorkspaceId: snapshot.projectWorkspaceId, conversationId: snapshot.selectedConversationId, ...command })
+      },
       onRelink: (projectWorkspaceId) => void changeConversation({ type: 'workspace.relink', projectWorkspaceId }),
       ...(activeConversation && !activeConversation.projectWorkspaceId ? {
         onAttachConversation: (projectWorkspaceId: string) => void changeConversation({
@@ -1451,13 +1556,20 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
           if (reply?.resourcePreview) setResourcePreview(reply.resourcePreview)
         })
     },
+    onLoadReferenceImage: loadReferenceImage,
     messages,
     task,
+    runUsage: snapshot?.usage,
     allSubagents,
     onStopTask: stop,
     onStopSubtask: stopSubtask,
     onLoadSubtaskTranscript: loadSubtaskTranscript,
-    onUndoLastAction: options.onUndo,
+    onUndoLastAction: task?.undoRunId && options.undoDocumentRun && !undoneDocumentRuns.has(task.undoRunId)
+      ? () => {
+        const runId = task.undoRunId!
+        if (options.undoDocumentRun?.(runId)) setUndoneDocumentRuns(previous => new Set([...previous, runId]))
+      }
+      : options.onUndo,
     skillsCatalog: (skillPage?.items ?? snapshot?.skills ?? []).map((skill) => ({
       ...skill,
       source: 'runtime',
@@ -1511,11 +1623,11 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
         void synchronize(true)
       })
     },
-    onPickAttachments: () => {
+    onPickAttachments: sourceRestricted ? undefined : () => {
       const conversationId = snapshotRef.current?.selectedConversationId
       if (conversationId) void action({ type: 'resources.pick', conversationId })
     },
-    onPickDirectory: () => {
+    onPickDirectory: sourceRestricted ? undefined : () => {
       const conversationId = snapshotRef.current?.selectedConversationId
       if (conversationId)
         void action({ type: 'resources.pick', conversationId, selection: 'directory' })
@@ -1533,7 +1645,13 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
     className: options.className,
     onOpenModelSettings: options.onOpenModelSettings,
     renderModelPicker: options.renderModelPicker,
-    navs: options.navs,
+    navs: snapshot?.projectWorkspaceId && snapshot.selectedConversationId
+      ? [...(options.navs ?? []), { scheme: projectCitationScheme, onNavigate: (href: string) => {
+        let sourceKey: string
+        try { sourceKey = decodeURIComponent(href.slice(projectCitationScheme.length)) } catch { return }
+        void action({ type: 'workspace.openSource', projectWorkspaceId: snapshot.projectWorkspaceId!,
+          conversationId: snapshot.selectedConversationId!, sourceKey })
+      } }] : options.navs,
     onExtensionsChanged: () => {
       void querySkills(catalogFilters.current.skillQuery)
       void synchronize(true)
@@ -1674,6 +1792,11 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
 
   return {
     snapshot,
+    startDocumentWorkflow,
+    beginBackgroundWorkflow,
+    readBackgroundWorkflow,
+    stopBackgroundWorkflow,
+    steerDocumentWorkflow,
     argumentStreams: streams.current.arguments(),
     panelProps,
     answerInteraction,

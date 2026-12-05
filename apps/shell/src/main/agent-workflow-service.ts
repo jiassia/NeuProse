@@ -37,7 +37,7 @@ export interface AgentWorkflowOptions {
 
   resourceDirectory: string
   router(): WorkflowRouter
-  readSource(scope: ConversationScope): PresentationSourceSnapshot | Promise<PresentationSourceSnapshot>
+  readSource(scope: ConversationScope, runId: string): PresentationSourceSnapshot | Promise<PresentationSourceSnapshot>
 
   createTarget(input: {
     kind: DocumentKind
@@ -168,7 +168,7 @@ export function createAgentWorkflowService(options: AgentWorkflowOptions) {
     if (pending) return pending
     const promise = (async () => {
       const input = options.ledger.getInput(context.scope, context.runId)
-      const source = clean(await options.readSource(context.scope))
+      const source = clean(await options.readSource(context.scope, context.runId))
       if (source.complete !== true || typeof source.text !== 'string') throw new RuntimeError('DATA_INVALID', 'Workflow source must be a complete live snapshot')
       if (source.binding.documentId !== context.documentId || source.binding.workspaceId !== context.workspaceId) throw new RuntimeError('CAPABILITY_DENIED', 'Workflow source snapshot belongs to another document')
       const serialized = JSON.stringify(source)
@@ -271,6 +271,11 @@ export function createAgentWorkflowService(options: AgentWorkflowOptions) {
         if (pinned.targets.length >= (options.maxTargets ?? 3)) throw new RuntimeError('BUDGET_EXCEEDED', 'Workflow target budget is exhausted')
         const metadata = options.index.ensureWorkflowTarget(context.scope, { workflowId: pinned.workflowId, targetCreationKey: creationKey, targetKind, title, sourceResourceIds: [pinned.sourceResourceId], userIntentEvidenceRef: `host-request:${run.runId}` })
         const targetScope: ConversationScope = { ...metadata.target, workspaceId: metadata.targetWorkspaceId }
+        if (context.scope.projectWorkspaceId) {
+          options.index.associateConversation({ scope: targetScope, documentId: targetScope.documentId, projectWorkspaceId: context.scope.projectWorkspaceId })
+          targetScope.projectWorkspaceId = context.scope.projectWorkspaceId
+          if (context.scope.projectLocationVersion) targetScope.projectLocationVersion = context.scope.projectLocationVersion
+        }
         const existingRef = options.index.listReferences(targetScope).find(ref => ref.source.resourceId === pinned.sourceResourceId && ref.source.contentHash === pinned.sourceHash && ref.status === 'active')
         const reference = existingRef ?? options.index.attachReference(targetScope, { source: { kind: 'document-snapshot', resourceId: pinned.sourceResourceId, contentHash: pinned.sourceHash, version: pinned.source.revision }, purpose: 'Generate the explicitly requested target from the pinned source', scopeDescription: 'Complete source snapshot; read-only; source editor closure does not change this snapshot', providerDisclosure: 'allowed-by-task-policy' })
         target = { targetId: `workflow-target:${sha(creationId)}`, creationKey, requestDigest: digest, targetKind, title, targetScope, targetRequestId: `workflow-request:${sha(creationId)}`, referenceId: reference.referenceId, phase: 'admitted', state: 'created', receiptIds: [] }

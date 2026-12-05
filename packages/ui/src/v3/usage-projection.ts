@@ -1,5 +1,6 @@
 import type {
   AgentTokenUsage,
+  AgentUsageModel,
   AgentUsageProjection,
 } from '../../../../packages/agent-runtime/src/ui-contracts'
 
@@ -15,6 +16,7 @@ export const usageFields: readonly [keyof AgentTokenUsage, string][] = [
 export function aggregateUsage(reports?: readonly AgentUsageProjection[]) {
   if (!reports?.length) return undefined
   const groups = new Map(reports.map((report) => [report.budgetGroupId, report]))
+  const models = new Map<string, AgentUsageModel>()
   const summary = {
     modelRequests: 0,
     reportedRequests: 0,
@@ -28,6 +30,11 @@ export function aggregateUsage(reports?: readonly AgentUsageProjection[]) {
     summary.reportedRequests += group.reportedRequests
     summary.unknownRequests += group.unknownRequests
     summary.pendingRequests += group.pendingRequests
+    for (const model of group.models ?? []) {
+      const key = JSON.stringify([model.connection, model.id, model.vision])
+      const previous = models.get(key)
+      models.set(key, { ...model, requests: model.requests + (previous?.requests ?? 0) })
+    }
     for (const [field] of usageFields) {
       const value = group.reported[field]
       if (value !== undefined) summary.reported[field] = (summary.reported[field] ?? 0) + value
@@ -37,5 +44,9 @@ export function aggregateUsage(reports?: readonly AgentUsageProjection[]) {
           (summary.fieldReportedRequests[field] ?? 0) + coverage
     }
   }
-  return summary
+  return {
+    ...summary,
+    models: [...models.values()],
+    unknownModelRequests: Math.max(0, summary.modelRequests - [...models.values()].reduce((total, model) => total + model.requests, 0)),
+  }
 }

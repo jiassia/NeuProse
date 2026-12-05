@@ -32,6 +32,7 @@ export const PDF_CHANNELS = {
   extractPages: 'pdf:extract-pages',
   insertPdf: 'pdf:insert-pdf',
   compareReadPdf: 'pdf:compare-read-pdf',
+  ocrReview: 'pdf:ocr-review',
   compareReadOpen: 'pdf:compare-read-open',
   reduceFileSize: 'pdf:reduce-file-size',
   insertBlankPage: 'pdf:insert-blank-page',
@@ -401,6 +402,7 @@ export interface RedactionInput {
 }
 
 export interface PdfOcrLine {
+  confidenceReliable?: boolean
   text: string
   confidence: number
   box: [number, number, number, number]
@@ -725,7 +727,28 @@ export interface ImageSearchResponse {
   error?: string
 }
 
+export interface PdfOcrReview {
+  status: 'none' | 'stale' | 'confirmed'
+  pages: Record<string, string>
+  revision: string
+  regions?: PdfReviewedRegion[]
+}
+export interface PdfReviewedRegion {
+  id: string
+  page: number
+  rect: [number, number, number, number]
+  text: string
+  recognition?: {
+    status: 'recognized' | 'empty' | 'unavailable'
+    lines: { text: string; rect: [number, number, number, number]; uncertain: boolean }[]
+  }
+}
+export type PdfOcrReviewChange = { expectedRevision: string } & (
+  { page: number; text: string | null } | { id: string; region: PdfReviewedRegion | null }
+)
+
 export interface PdfApi {
+  ocrReview(path: string, sha: string, change?: PdfOcrReviewChange): Promise<PdfOcrReview>
 
   consumePending(): Promise<string | null>
 

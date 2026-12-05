@@ -1,0 +1,57 @@
+import type zh from './zh'
+
+export default {
+  ocrReviewPartial: "Gedeeltelijk gelezen. Deze scan bevat nog geen betrouwbare tekst.",
+  extractRunOcr: "Geselecteerd gebied herkennen",
+  extractUncertainOcr: "Controleer sommige OCR-resultaten aan de hand van de originele afbeelding.",
+  extractOcrFailed: "Geen betrouwbare tekst herkend. Schrijf de tekst uit de geselecteerde afbeelding over.",
+  extractConfirmRegion: "Opslaan voor zoeken",
+  ocrReviewTitle: 'Pagin tekst controleren',
+  ocrReviewOriginal: 'Uitgelezen tekst',
+  ocrReviewEmpty: 'Geen tekst. Schrijf de originele pagina over.',
+  ocrReviewStale: 'Het bestand is gewijzigd. Controleer de pagina opnieuw.',
+  ocrReviewSave: 'Leestekst lokaal opslaan',
+  ocrReviewRemove: 'Correctie verwijderen',
+  compareReviewCount: 'Te controleren pagina’s: {count}',
+  compareNoLayer: 'Geen vergelijkbare tekst',
+  compareMovedPage: 'Paginavolgorde gewijzigd',
+  compareReviewed: 'Gecontroleerd',
+  compareExportList: 'Controlelijst exporteren',
+  extractTitle: 'Extraheren en controleren',
+  extractTable: 'Tabelcontrole',
+  extractFeedback: 'Gescande opmerkingen',
+  extractSaved:
+    'Sla de PDF op om verder te gaan. Deze functie ondersteunt onversleutelde PDF-bestanden.',
+  extractRows: 'Rijen',
+  extractColumns: 'Kolommen',
+  extractLocate: 'Brongebied tonen',
+  extractChoose: 'Gebied selecteren',
+  extractRead: 'Cellen lezen',
+  extractDrag: 'Sleep een kader op de PDF-pagina.',
+  extractTextSource:
+    'De waarden komen uit de tekstlaag. Vergelijk elke cel met de oorspronkelijke pagina.',
+  extractOcrSource:
+    'De waarden komen uit tekstherkenning. Vergelijk elke cel met de oorspronkelijke pagina.',
+  extractManualSource:
+    'In dit gebied is geen tekst beschikbaar. Vul de tabel in aan de hand van de pagina.',
+  extractCell: 'R{row}K{column}',
+  extractConfirmCell: '{cell} bevestigen',
+  extractTotals: 'De totalen op de laatste rij wijken af in de kolommen {columns}.',
+  extractExportHelp:
+    'Bevestig alle cellen vóór het exporteren. Percentages worden als decimale breuken opgeslagen.',
+  extractExportTable: 'Gecontroleerde CSV exporteren',
+  extractItem: 'Opmerking {index} · Pagina {page}',
+  extractEvidence: 'Uitsnede van de gescande opmerking',
+  extractRemoveFeedback: 'Item verwijderen',
+  extractUnreadable: 'Onleesbaar',
+  extractTranscript: 'Handmatige transcriptie',
+  extractTarget: 'Manuscriptbestand en alinea',
+  extractStatus: 'Beoordelingsstatus',
+  extractPending: 'In afwachting',
+  extractModified: 'Gewijzigd',
+  extractResponded: 'Beantwoord',
+  extractRetained: 'Origineel behouden',
+  extractExportFeedback: 'Opmerkingen exporteren als JSON',
+  extractImageLimit:
+    'De limiet voor afbeeldingen is bereikt. Exporteer of verwijder eerst geselecteerde items.',
+} satisfies Record<keyof typeof zh, string>

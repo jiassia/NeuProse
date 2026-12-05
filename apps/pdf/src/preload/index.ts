@@ -34,6 +34,7 @@ const api: PdfApi = {
   pagePreviewPng: (request) => ipcRenderer.invoke(PDF_CHANNELS.pagePreviewPng, request),
   extractPages: (request) => ipcRenderer.invoke(PDF_CHANNELS.extractPages, request),
   insertPdf: (request) => ipcRenderer.invoke(PDF_CHANNELS.insertPdf, request),
+  ocrReview: (path, sha, change) => ipcRenderer.invoke(PDF_CHANNELS.ocrReview, path, sha, change),
   compareReadPdf: () => ipcRenderer.invoke(PDF_CHANNELS.compareReadPdf),
   compareReadOpen: (path: string, password?: string) =>
     ipcRenderer.invoke(PDF_CHANNELS.compareReadOpen, path, password),

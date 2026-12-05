@@ -1,3 +1,5 @@
+import { speakingPlan } from '../../shared/speaking-plan'
+import { formatClock } from '../slideshow-utils'
 import { V2Icon } from '@neuprose/ui'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RenderSlide } from '@neuprose/pptx-render'
@@ -93,6 +95,9 @@ export function PresenterView({
   }, [])
 
   const [noteSize, setNoteSize] = useState(15)
+  const [minutes, setMinutes] = useState('')
+  const plan = useMemo(() => speakingPlan(order.map(index => ({ slideId: String(index + 1), notes: allNotes[index] ?? '' })), Number(minutes) || null),
+    [order, allNotes, minutes])
 
   const [tool, setTool] = useState<'none' | 'pen' | 'laser'>('none')
   const [strokes, setStrokes] = useState<InkStroke[]>([])
@@ -246,6 +251,7 @@ export function PresenterView({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable=true]')) return
       const r = reduceShowKey(showKeysRef.current, e.key)
       if (!r) return
       e.preventDefault()
@@ -549,6 +555,14 @@ export function PresenterView({
             )}
           </div>
           <div className="pv-section-label">{t('panePresenterNotes')}</div>
+          <details className="pv-speaking-plan">
+            <summary>{t('appSpeakingTotal', { time: formatClock(plan.seconds * 1000) })}</summary>
+            <div>{t('appSpeakingRate')}</div>
+            {plan.missing > 0 && <div>{t('appSpeakingMissing', { count: plan.missing })}</div>}
+            <label>{t('appSpeakingTarget')} <input type="number" min="1" step="1" value={minutes}
+              onChange={event => setMinutes(event.target.value)} /></label>
+            {plan.over > 0 && <div>{t('appSpeakingOver', { time: formatClock(plan.over * 1000), n: plan.longest ?? '' })}</div>}
+          </details>
           <div className="pv-notes" style={{ fontSize: noteSize }}>
             {notes.trim() ? notes : t('panePresenterNoNotes')}
           </div>

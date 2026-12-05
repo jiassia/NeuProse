@@ -316,7 +316,7 @@ export function ptabDisplayStops(pNode: XNode): import('./types').TabStop[] {
 }
 
 export const SIMPLE_INLINE_FIELD_RE =
-  /^\s*(DATE|TIME|CREATEDATE|SAVEDATE|NUMPAGES|FILENAME|AUTHOR|PAGEREF|PAGE)\b/
+  /^\s*(?:(?:DATE|TIME|CREATEDATE|SAVEDATE|NUMPAGES|FILENAME|AUTHOR|PAGEREF|PAGE)\b|SEQ\s+(?:"(?:Figure|Fig\.?|Table|图|表)"|(?:Figure|Fig\.?|Table|图|表))(?=\s|$))/iu
 
 export const MERGEFIELD_INSTR_RE = /^\s*MERGEFIELD\s+(?:"([^"]*)"|(\S+))/
 
@@ -396,6 +396,11 @@ export function onlyXeFields(xml: string): boolean {
   const instrs = fieldInstructions(xml)
   if (instrs.length === 0 && simple.length === 0) return false
   if (!fieldCharsBalanced(xml)) return false
+  // Normalize caption fields only in text paragraphs. Mixed drawing, field
+  // and formula blocks must stay opaque to preserve their layout.
+  if (/<(?:w:(?:drawing|pict|object)|m:oMath(?:Para)?)[\s>]/.test(xml) &&
+      [...simple, ...instrs].some((instruction) => /^\s*SEQ\s/i.test(instruction ?? '')))
+    return false
 
   if (instrs.some((text) => text.trim() === '') && fieldsNested(xml)) return false
   const simpleOk = simple.every((raw) => {

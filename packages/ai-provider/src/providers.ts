@@ -500,6 +500,7 @@ function trimConfigs(providers: Record<string, unknown>): AiSettings['providers'
       ...config,
       apiKey: str(config.apiKey),
       model: str(config.model),
+      ...(config.planningModel !== undefined ? { planningModel: str(config.planningModel).slice(0, 256) } : {}),
       ...(config.baseUrl !== undefined ? { baseUrl: str(config.baseUrl) } : {}),
       ...(config.cliPath !== undefined ? { cliPath: str(config.cliPath) } : {}),
       ...(profile ? { profile } : {}),
@@ -513,9 +514,18 @@ function migrateRetiredModels(providers: AiSettings['providers']): AiSettings['p
   for (const [id, replacements] of Object.entries(RETIRED_MODELS)) {
     const config = migrated[id as AiProviderId]
     const replacement = config?.model ? replacements[config.model] : undefined
-    if (replacement) migrated[id as AiProviderId] = { ...config, model: replacement }
+    const planningReplacement = config?.planningModel ? replacements[config.planningModel] : undefined
+    if (replacement || planningReplacement) migrated[id as AiProviderId] = { ...config, model: replacement ?? config.model,
+      ...(planningReplacement ? { planningModel: planningReplacement } : {}) }
   }
   return migrated
+}
+
+export function aiSettingsForAgentTask(settings: AiSettings, purpose?: 'writing' | 'planning'): AiSettings {
+  const current = settings.providers[settings.provider]
+  const model = purpose === 'planning' ? current?.planningModel?.trim() : undefined
+  if (!model) return settings
+  return { ...settings, providers: { ...settings.providers, [settings.provider]: { ...current, model } } }
 }
 
 export function resolveAiSettings(stored: unknown, defaults: AiSettings): AiSettings {
@@ -540,7 +550,7 @@ export function resolveAiSettings(stored: unknown, defaults: AiSettings): AiSett
     customEndpoints: settings.customEndpoints,
     customEndpoint: settings.customEndpoint,
     providers: resolvedProviders,
-    completion: normalizeCompletionSettings(settings.completion),
+    completion: normalizeCompletionSettings(settings.completion, resolvedProviders),
     inlineCompletion: normalizeInlineCompletionSettings(settings.inlineCompletion),
     ...(modelLimits ? { modelLimits } : {}),
     media: resolveAiMediaSettings(settings.media ?? defaults.media),

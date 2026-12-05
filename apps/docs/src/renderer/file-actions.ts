@@ -1,5 +1,6 @@
 import type { Editor } from '@tiptap/core'
 import { history } from '@tiptap/pm/history'
+import { DOCS_FORMAT_SAVE_REBASE, acknowledgeFormatTaskSave, formatTaskNeedsManualSave } from './ai/format-task'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { Selection } from '@tiptap/pm/state'
 import type { Transaction } from '@tiptap/pm/state'
@@ -393,8 +394,10 @@ function phasedHostFor(ctx: FileActionContext): PhasedContentHost {
 
 function focusDocumentStart(editor: Editor): void {
   const startedAt = performance.now()
+  const openingSelection = editor.state.selection
   const attempt = (): void => {
-    if (editor.isDestroyed) return
+    // A citation jump or a user click can arrive while the tab is becoming visible.
+    if (editor.isDestroyed || !editor.state.selection.eq(openingSelection)) return
     const active = document.activeElement
     if (active && active !== document.body) return
     const dom = editor.view.dom as HTMLElement
@@ -816,6 +819,8 @@ export async function buildDocBytes(
     pageCount: ctx.pageCount,
     newPictures: Object.keys(plan.newPictures).length > 0 ? plan.newPictures : undefined,
     trailingSectPrChange: plan.trailingSectPrChange,
+    sectionLineNumbering: ctx.sections.some(s => s.lineNumberingOverride !== undefined)
+      ? ctx.sections.map(s => s.lineNumberingOverride) : undefined,
     section: ctx.sectionDirty && ctx.section ? ctx.section : undefined,
     sectionStartType: ctx.trailingStartType ?? undefined,
     pgNumType: ctx.pgNumEdit ?? undefined,
@@ -1090,7 +1095,7 @@ export function acknowledgeDocSaveSnapshot(
         applyRebaseInPlace(tr, curDoc.child(i), rebasedNode.child(i), offsets[i]!)
       }
       if (tr.docChanged) {
-        tr.setMeta('addToHistory', false).setMeta(TRACK_IGNORE, true)
+        tr.setMeta('addToHistory', false).setMeta(TRACK_IGNORE, true).setMeta(DOCS_FORMAT_SAVE_REBASE, true)
         editor.view.dispatch(tr)
       }
     }
@@ -1200,7 +1205,10 @@ export function acknowledgeDocSaveSnapshot(
   ctx.setStatus(
     auto ? t('appAutoSavedAt', { time: new Date().toLocaleTimeString() }) : t('appSaved'),
   )
-  if (!auto && options.notify !== false) showToast(t('appSaved'))
+  if (!auto) {
+    acknowledgeFormatTaskSave(editor)
+    if (options.notify !== false) showToast(t('appSaved'))
+  }
 }
 
 async function saveOnce(
@@ -1211,7 +1219,7 @@ async function saveOnce(
   explicitTarget?: ExplicitSaveTarget,
 ): Promise<boolean> {
   const { doc, editor } = ctx
-  if (!doc || !editor) return false
+  if (!doc || !editor || (auto && formatTaskNeedsManualSave(editor))) return false
   ctx.saveInFlightRef.current = true
   if (!saveAs) ctx.saveIncompleteRef.current = false
   try {
@@ -1226,7 +1234,7 @@ async function saveOnce(
     const fontSettingsVersion = ctx.fontSettingsVersionRef?.current
     const docSnapshot = editor.state.doc
     const bytes = await buildDocBytes(ctx)
-    if (!bytes || docGeneration !== generation) return false
+    if (!bytes || docGeneration !== generation || (auto && formatTaskNeedsManualSave(editor))) return false
     const buffer = bytes.buffer.slice(
       bytes.byteOffset,
       bytes.byteOffset + bytes.byteLength,

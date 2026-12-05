@@ -214,8 +214,15 @@ export function notePropsFromXml(
   return Object.keys(out).length > 0 ? out : undefined
 }
 
+const LINE_NUMBER_TAG = /<w:lnNumType(?=[\s/>])[^>]*(?:\/>|>[\s\S]*?<\/w:lnNumType>)/
+export const CONTINUOUS_LINE_NUMBERING_XML = '<w:lnNumType w:countBy="1" w:start="0" w:restart="continuous"/>'
+
+export function lineNumberingXmlOf(xml: string): string | null {
+  return LINE_NUMBER_TAG.exec(xml.split(/<w:sectPrChange(?=[\s/>])/, 1)[0]!)?.[0] ?? null
+}
+
 export function lineNumberingOf(xml: string): LineNumbering | undefined {
-  const tag = /<w:lnNumType\b[^>]*\/?>/.exec(xml)?.[0]
+  const tag = lineNumberingXmlOf(xml)
   if (!tag) return undefined
   const restart = strAttr(tag, 'w:restart')
   const distance = intAttr(tag, 'w:distance', -1)
@@ -226,6 +233,39 @@ export function lineNumberingOf(xml: string): LineNumbering | undefined {
     ...(distance >= 0 ? { distance } : {}),
     restart: restart === 'continuous' || restart === 'newSection' ? restart : 'newPage',
   }
+}
+
+export function applyLineNumberingOverrides(xml: string, overrides: ReadonlyArray<string | null | undefined>): string {
+  const tags = /<\/?w:sectPr(?=[\s/>])[^>]*>/g
+  const segments: Array<{ start: number; end: number }> = []
+  let depth = 0
+  let start = 0
+  for (const match of xml.matchAll(tags)) {
+    if (match[0].startsWith('</')) {
+      if (--depth === 0) segments.push({ start, end: match.index + match[0].length })
+    } else if (match[0].endsWith('/>')) {
+      if (depth === 0) segments.push({ start: match.index, end: match.index + match[0].length })
+    } else if (depth++ === 0) start = match.index
+  }
+  if (!segments.length && overrides.length === 1) {
+    const tag = overrides[0]
+    return tag ? xml.replace('</w:body>', () => `<w:sectPr>${tag}</w:sectPr></w:body>`) : xml
+  }
+  if (depth || segments.length !== overrides.length)
+    throw new Error('Word section boundaries changed before saving line numbering.')
+  for (let index = segments.length - 1; index >= 0; index--) {
+    const tag = overrides[index]
+    if (tag === undefined) continue
+    const { start, end } = segments[index]!
+    const raw = xml.slice(start, end)
+    const old = lineNumberingXmlOf(raw)
+    const next = old ? raw.replace(old, () => tag ?? '') : tag
+      ? (raw.endsWith('/>') ? injectIntoSectPr(raw, tag) :
+        insertBefore(raw, tag, /<w:(?:pgNumType|cols|formProt|vAlign|noEndnote|titlePg|textDirection|bidi|rtlGutter|docGrid|printerSettings|sectPrChange)[\s/>]/))
+      : raw
+    xml = xml.slice(0, start) + next + xml.slice(end)
+  }
+  return xml
 }
 
 function textDirectionOf(xml: string): string | undefined {

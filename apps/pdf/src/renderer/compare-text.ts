@@ -9,8 +9,13 @@ export interface DiffLine {
   index: number
 }
 
+export type PageChange = 'same' | 'changed' | 'added' | 'removed' | 'moved' | 'unreadable'
+
 export interface PageDiff {
-  pageIndex: number
+  originalPage: number | null
+  revisedPage: number | null
+  change: PageChange
+  needsVisualReview: boolean
   added: DiffLine[]
   removed: DiffLine[]
   addedCount: number
@@ -86,63 +91,77 @@ export function diffLines(a: string[], b: string[]): { added: DiffLine[]; remove
   return { added, removed }
 }
 
+// Match identical extracted text independently of line wraps and page numbers.
+// The longest increasing subsequence supplies stable anchors around insertions
+// and deletions. Exact pairs outside that order represent reordered content.
+function orderedAnchors(matches: readonly number[]): number[] {
+  const tails: number[] = [], previous = new Int32Array(matches.length).fill(-1)
+  for (let index = 0; index < matches.length; index++) {
+    const value = matches[index]!
+    if (value < 0) continue
+    let lo = 0, hi = tails.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (matches[tails[mid]!]! < value) lo = mid + 1
+      else hi = mid
+    }
+    if (lo) previous[index] = tails[lo - 1]!
+    tails[lo] = index
+  }
+  const result: number[] = []
+  for (let i = tails.at(-1) ?? -1; i >= 0; i = previous[i]!) result.push(i)
+  return result.reverse()
+}
+
 export function compareDocuments(left: PageText[], right: PageText[]): CompareResult {
+  const before = left.map(page => normalizePageText(page.text))
+  const after = right.map(page => normalizePageText(page.text))
+  const available = new Map<string, number[]>()
+  for (let j = after.length - 1; j >= 0; j--) {
+    const key = after[j]!.join(' ')
+    if (!key) continue
+    const bucket = available.get(key) ?? []
+    bucket.push(j)
+    available.set(key, bucket)
+  }
+  const matches = before.map(lines => available.get(lines.join(' '))?.pop() ?? -1)
+  const claimed = new Set(matches.filter(index => index >= 0))
+  const anchors = orderedAnchors(matches)
+  const stable = new Set(anchors)
   const pages: PageDiff[] = []
-  const count = Math.max(left.length, right.length)
-  for (let i = 0; i < count; i++) {
-    const a = left[i]
-    const b = right[i]
-    if (!a) {
-      const lines = normalizePageText(b!.text)
-      pages.push({
-        pageIndex: i,
-        added: lines.map((line, index) => ({ line, index })),
-        removed: [],
-        addedCount: lines.length,
-        removedCount: 0,
-      })
-      continue
-    }
-    if (!b) {
-      const lines = normalizePageText(a.text)
-      pages.push({
-        pageIndex: i,
-        added: [],
-        removed: lines.map((line, index) => ({ line, index })),
-        addedCount: 0,
-        removedCount: lines.length,
-      })
-      continue
-    }
-    const na = normalizePageText(a.text)
-    const nb = normalizePageText(b.text)
-    if (na.length > MAX_DIFF_LINES || nb.length > MAX_DIFF_LINES) {
-      const identical = na.length === nb.length && na.every((line, k) => line === nb[k])
-      if (identical) {
-        pages.push({ pageIndex: i, added: [], removed: [], addedCount: 0, removedCount: 0 })
+  function compare(i: number | null, j: number | null, exact = false) {
+    const a = i !== null ? before[i]! : [], b = j !== null ? after[j]! : []
+    const needsVisualReview = (i !== null && !a.length) || (j !== null && !b.length)
+    const change: PageChange = i === null ? 'added' : j === null ? 'removed' : needsVisualReview ? 'unreadable'
+      : exact ? (stable.has(i) ? 'same' : 'moved') : 'changed'
+    const diff: PageDiff = { originalPage: i !== null ? left[i]!.pageIndex + 1 : null,
+      revisedPage: j !== null ? right[j]!.pageIndex + 1 : null, change, needsVisualReview,
+      added: [], removed: [], addedCount: 0, removedCount: 0 }
+    if (!exact && !needsVisualReview) {
+      if (a.length > MAX_DIFF_LINES || b.length > MAX_DIFF_LINES) {
+        diff.truncated = true
+        diff.removedCount = a.length
+        diff.addedCount = b.length
       } else {
-        pages.push({
-          pageIndex: i,
-          added: [],
-          removed: [],
-          addedCount: nb.length,
-          removedCount: na.length,
-          truncated: true,
-        })
+        const { added, removed } = diffLines(a, b)
+        Object.assign(diff, { added, removed, addedCount: added.length, removedCount: removed.length })
       }
-      continue
     }
-    const { added, removed } = diffLines(na, nb)
-    pages.push({
-      pageIndex: i,
-      added,
-      removed,
-      addedCount: added.length,
-      removedCount: removed.length,
-    })
+    pages.push(diff)
   }
-  return {
-    pages,
-    equal: pages.every((p) => p.addedCount === 0 && p.removedCount === 0),
+  for (let i = 0; i < matches.length; i++) {
+    if (matches[i]! >= 0) compare(i, matches[i]!, true)
   }
+  let oldStart = 0, newStart = 0
+  for (const oldEnd of [...anchors, left.length]) {
+    const newEnd = matches[oldEnd] ?? right.length
+    const oldGap: number[] = [], newGap: number[] = []
+    for (let i = oldStart; i < oldEnd; i++) if (matches[i] === -1) oldGap.push(i)
+    for (let j = newStart; j < newEnd; j++) if (!claimed.has(j)) newGap.push(j)
+    for (let k = 0; k < Math.max(oldGap.length, newGap.length); k++) compare(oldGap[k] ?? null, newGap[k] ?? null)
+    oldStart = oldEnd + 1
+    newStart = newEnd + 1
+  }
+  pages.sort((a, b) => (a.revisedPage ?? a.originalPage!) - (b.revisedPage ?? b.originalPage!))
+  return { pages, equal: pages.length > 0 && pages.every(page => page.change === 'same') }
 }

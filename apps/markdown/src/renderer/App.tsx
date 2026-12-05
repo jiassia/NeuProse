@@ -20,7 +20,7 @@ import {
   runHeadlessRendererExport,
 } from '@neuprose/electron-utils/headless-export'
 import { EditorContent, useEditor } from '@tiptap/react'
-import { FindPanel, type FindFocusRequest, type FindPanelStrings } from '@neuprose/ui'
+import { FindPanel, openAuthoredCitation, type FindFocusRequest, type FindPanelStrings } from '@neuprose/ui'
 import type { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { closeHistory } from '@tiptap/pm/history'
@@ -38,7 +38,7 @@ import {
 import { buildSourceMap, spliceMarkdown, type SourceMap } from './markdown/sourceSplice'
 import { applySourceText } from './markdown/sourceView'
 import { markdownCompletionContext, normalizeMarkdownCompletion } from './markdown/inlineCompletion'
-import { applyVisualSourceInsertion, mapVisualSourcePosition, type VisualSourcePosition } from './markdown/inlineVisualSource'
+import { applyVisualSourceInsertion, mapVisualSourcePosition, preserveVisualTypingSource, type VisualSourcePosition } from './markdown/inlineVisualSource'
 import { isSourceMode, textModeForPath, type TextMode } from '../shared/text-mode'
 import { renameAction } from '../shared/rename-mode'
 import { readSourceText, writeSourceText, type SourceTextFormat } from '../shared/source-text'
@@ -53,6 +53,7 @@ import { wikiFragmentPosition, wikiTargetOf } from './editor/wikilink'
 import type { WikiSuggestController, WikiSuggestState } from './editor/wikiSuggest'
 import { invalidateWikiHeads } from './editor/wikiSuggest'
 import { dirOf, setImageBaseDir, VIEW_IMAGE_EVENT } from './editor/localImage'
+import { ResourceCheckDialog } from './components/ResourceCheckDialog'
 import { Ribbon } from './components/Ribbon'
 import { deriveAutoFileName } from './auto-file-name'
 import { proposedSaveName } from './file-naming'
@@ -62,6 +63,7 @@ import { RedactMenu } from './components/RedactMenu'
 import { EditorContextMenu, insertIntoChatLabel } from './components/EditorContextMenu'
 import { OutlinePane } from './components/OutlinePane'
 import { SourcePane } from './components/SourcePane'
+import { mapViewSelection } from './markdown/view-selection'
 import { SlashMenu, type SlashMenuHandle } from './components/SlashMenu'
 import { WikiSuggestMenu, type WikiSuggestMenuHandle } from './components/WikiSuggestMenu'
 import { BacklinksPane } from './components/BacklinksPane'
@@ -198,6 +200,9 @@ export default function App() {
   const [outlineWidth, setOutlineWidth] = useState(
     () => Number(localStorage.getItem('mdapp.outlineWidth')) || undefined,
   )
+  const [audit, setAudit] = useState<{ source: string; generation: number } | null>(null)
+  const [auditReveal, setAuditReveal] = useState<{ from: number; to: number; source: string; scrollTop?: number; scrollLeft?: number } | null>(null)
+  const sourceBookmark = useRef<(NonNullable<typeof auditReveal> & { visualFrom: number; visualTo: number }) | null>(null)
   const [backlinksOpen, setBacklinksOpen] = useState(false)
   const [tagsOpen, setTagsOpen] = useState(false)
   const [graphOpen, setGraphOpen] = useState(false)
@@ -404,7 +409,16 @@ export default function App() {
     editorProps: { attributes: { class: 'doc-editor', spellcheck: String(spellcheck) } },
 
     onUpdate: ({ editor: updated, transaction }) => {
-      if (transaction.docChanged) restoreCompletionSource(updated)
+      if (transaction.docChanged) {
+        const previousSource = originalSourceRef.current
+        restoreCompletionSource(updated)
+        if (statusRef.current === 'ready' && !sourceViewOpenRef.current &&
+            updated.view.hasFocus() && previousSource === originalSourceRef.current &&
+            previousSource?.doc.eq(transaction.before) && previousSource.envelope.frontmatter === envelopeRef.current.frontmatter) {
+          const text = preserveVisualTypingSource(updated, previousSource.source, transaction)
+          if (text !== null) originalSourceRef.current = captureMarkdownSource(text, envelopeRef.current, updated.state.doc)
+        }
+      }
       if (!transaction.getMeta('uiOnly')) markDirty()
       setOutlineItems(collectOutline(updated))
       setDocStats(statsOf(updated.getText()))
@@ -456,6 +470,8 @@ export default function App() {
       dismissAgentSelection()
       lastEditingSurfaceRef.current = 'visual'
       sourcePaneSelectionRef.current = { from: 0, to: 0 }
+      sourceBookmark.current = null
+      setAuditReveal(null)
       frontmatterSelectionRef.current = { from: 0, to: 0 }
       sourceViewOpenRef.current = false
       filePathRef.current = path
@@ -612,6 +628,12 @@ export default function App() {
     const text = currentFileText()
     if (text === null) return
     setSourceText(text)
+    const source = text.replace(/\r\n?/g, '\n')
+    const current = editorRef.current!
+    const mapped = mapViewSelection(current.state.doc, sourceMapRef.current, source, current.state.selection, 'visual')
+    const saved = sourceBookmark.current
+    const reuse = saved?.source === source && current.state.selection.from === saved.visualFrom && current.state.selection.to === saved.visualTo
+    setAuditReveal(reuse ? saved : { source, ...(mapped ?? { from: 0, to: 0 }) })
 
     setShowFind(false)
     sourceViewOpenRef.current = true
@@ -640,6 +662,19 @@ export default function App() {
   const closeSource = useCallback(() => {
     visualCompletionRef.current?.invalidate()
     flushSource()
+    const field = document.querySelector<HTMLTextAreaElement>('.source-textarea')
+    const current = editorRef.current
+    if (field && current) {
+      const range = { from: field.selectionStart, to: field.selectionEnd }
+      const visual = mapViewSelection(current.state.doc, sourceMapRef.current, field.value, range, 'source')
+      if (visual && (visual.from !== current.state.selection.from || visual.to !== current.state.selection.to)) {
+        current.commands.setTextSelection(visual)
+        requestAnimationFrame(() => { if (!sourceViewOpenRef.current && !current.isDestroyed) current.commands.scrollIntoView() })
+      }
+      sourceBookmark.current = { ...range, source: field.value, scrollTop: field.scrollTop, scrollLeft: field.scrollLeft,
+        visualFrom: current.state.selection.from, visualTo: current.state.selection.to }
+      requestAnimationFrame(() => { if (!sourceViewOpenRef.current && !current.isDestroyed) current.view.focus() })
+    }
     sourceViewOpenRef.current = false
     if (lastEditingSurfaceRef.current === 'source') {
       lastEditingSurfaceRef.current = 'visual'
@@ -647,6 +682,39 @@ export default function App() {
     setAgentSelection(quote => quote?.surface === 'source' ? null : quote)
     setSourceViewOpen(false)
   }, [flushSource])
+
+  useEffect(() => {
+    const surface = window as unknown as Record<string, unknown>
+    surface.__neuproseControl = (request: { cmd: string; target?: { kind?: string; quote?: string } }) => {
+      if (statusRef.current !== 'ready') return { status: 'not_ready' }
+      const plain = isSourceMode(textModeRef.current)
+      const raw = plain ? sourceTextRef.current : pendingSourceRef.current ?? currentFileText()
+      if (raw === null) return { status: 'not_ready' }
+      const text = raw.replace(/\r\n?/g, '\n')
+      if (request.cmd === 'selection') {
+        const area = sourceViewOpenRef.current ? document.querySelector<HTMLTextAreaElement>('.source-textarea') : null
+        const range = plain ? sourceRef.current?.selection() : area ? { from: area.selectionStart, to: area.selectionEnd } : sourcePaneSelectionRef.current
+        if (range && (plain || sourceViewOpenRef.current))
+          return { status: 'ok', result: { text: text.slice(range.from, range.to), ...range } }
+        const state = editorRef.current?.state
+        return { status: 'ok', result: { text: state?.doc.textBetween(state.selection.from, state.selection.to, '\n') ?? '' } }
+      }
+      const quote = request.target?.quote
+      const from = quote ? text.indexOf(quote) : -1
+      if (request.cmd !== 'goto' || request.target?.kind !== 'quote' || !quote || from < 0 || text.indexOf(quote, from + 1) >= 0)
+        return { status: 'error', error: { reason: 'out_of_range', message: 'The passage has no unique location in this document.' } }
+      const to = from + quote.length
+      if (plain) {
+        if (!sourceRef.current?.reveal(from, to)) return { status: 'not_ready' }
+      } else {
+        if (!sourceViewOpenRef.current) openSource()
+        sourcePaneSelectionRef.current = { from, to }
+        setAuditReveal({ from, to, source: text })
+      }
+      return { status: 'ok', result: { text: quote, from, to } }
+    }
+    return () => { delete surface.__neuproseControl }
+  }, [currentFileText, openSource])
 
   const toggleSource = useCallback(() => {
     if (sourceViewOpenRef.current) closeSource()
@@ -1573,6 +1641,10 @@ export default function App() {
         onToggleBacklinks={() => setBacklinksOpen((v) => !v)}
         onToggleTags={() => setTagsOpen((v) => !v)}
         onOpenGraph={() => setGraphOpen(true)}
+        onCheckResources={() => {
+          const source = pendingSourceRef.current ?? currentFileText()
+          if (source !== null) setAudit({ source, generation: documentGenerationRef.current })
+        }}
         onCopyBlockLink={() => editor?.commands.copyBlockLink()}
         spellcheck={spellcheck}
         onToggleSpellcheck={() => setSpellcheck((v) => !v)}
@@ -1591,6 +1663,15 @@ export default function App() {
         }}
       />
       {status === 'loading' && <div className="center-note">{t('loading')}</div>}
+      {audit && audit.generation === documentGenerationRef.current && editor &&
+        <ResourceCheckDialog editor={editor} source={audit.source} onClose={() => setAudit(null)} onLocate={issue => {
+          const current = pendingSourceRef.current ?? currentFileText()
+          if (current === null) { setAudit(null); return }
+          if (current !== audit.source) { setAudit({ source: current, generation: documentGenerationRef.current }); return }
+          setAudit(null)
+          if (!sourceViewOpenRef.current) openSource()
+          setAuditReveal({ from: issue.from, to: issue.to, source: current.replace(/\r\n?/g, '\n') })
+        }} />}
       <div className="app-main" onContextMenu={openSourceQuoteMenu} style={status === 'ready' ? undefined : { display: 'none' }}>
         <div className={`ai-dock${aiOpen ? '' : ' collapsed ai-dock-off'}`}>
           {/* mounted only after the file is loaded so chat history resolves against the real path */}
@@ -1695,11 +1776,17 @@ export default function App() {
                   }}
                 >
                   {fmOpen && <FrontmatterPanel value={fmText} onChange={onFrontmatterChange} onSelectionChange={(from, to) => { frontmatterSelectionRef.current = { from, to }; lastEditingSurfaceRef.current = 'frontmatter' }} />}
-                  <EditorContent editor={editor} onFocusCapture={() => { lastEditingSurfaceRef.current = 'visual' }} />
+                  <EditorContent editor={editor} onFocusCapture={() => { lastEditingSurfaceRef.current = 'visual' }}
+                    onClickCapture={event => {
+                      const link = (event.target as HTMLElement).closest('a[href]')
+                      if (link && (event.ctrlKey || event.metaKey || event.detail === 0) &&
+                          openAuthoredCitation(link.getAttribute('href') ?? '', message => showToast(message, 'error'))) event.preventDefault()
+                    }} />
                 </div>
               </div>
               {sourceViewOpen && (
                 <SourcePane
+                  reveal={auditReveal}
                   value={sourceText}
                   onChange={onSourceChange}
                   documentKey={() => `${documentGenerationRef.current}:${filePathRef.current ?? ''}`}

@@ -1,8 +1,15 @@
 import React, { useState, useMemo, useRef, useEffect, useId } from 'react'
 import { Archive, Check, ChevronDown, Download, Pencil, Plus, Trash2, X } from 'lucide-react'
 import type { ConversationRecord, WorkspaceNavigation } from './types'
+import type { Lang } from '@neuprose/i18n'
+import { tV3Panel } from './i18n/strings-panel'
+import { WorkspaceSourceSelection } from './WorkspaceSourceSelection'
+import { WorkspaceFacts } from './WorkspaceFacts'
+import { WorkspaceWritingStyle } from './WorkspaceWritingStyle'
+import { WorkspaceReviews } from './WorkspaceReviews'
 
 export interface AiV3ConversationMenuProps {
+  readonly lang?: Lang
 
   readonly activeConversationId: string
 
@@ -12,6 +19,7 @@ export interface AiV3ConversationMenuProps {
 
   readonly onCreateConversation: () => void
   readonly workspaceNavigation?: WorkspaceNavigation | undefined
+  readonly onWritingPrompt?: (prompt: string) => void
   readonly onSearch?: ((query: string, includeArchived: boolean) => void) | undefined
 
   readonly onRenameConversation?: ((conversationId: string, newTitle: string) => void) | undefined
@@ -25,11 +33,13 @@ export interface AiV3ConversationMenuProps {
 }
 
 export function AiV3ConversationMenu({
+  lang = 'zh',
   activeConversationId,
   conversations,
   onSelectConversation,
   onCreateConversation,
   workspaceNavigation,
+  onWritingPrompt,
   onSearch,
   onRenameConversation,
   onArchiveConversation,
@@ -200,20 +210,54 @@ export function AiV3ConversationMenu({
                     value={workspaceId ?? ''}
                     title={selectedWorkspace?.directory}
                     disabled={pending}
-                    onChange={(event) => workspaceNavigation.onSelect(workspaceNavigation.view, event.target.value)}
+                    onChange={(event) => workspaceNavigation.onSelect('workspace', event.target.value)}
                   >
                     <option value="" disabled>选择工作区</option>
                     {workspaceNavigation.workspaces.map((item) => (
                       <option key={item.projectWorkspaceId} value={item.projectWorkspaceId} title={item.directory}>
-                        {item.title}
+                        {workspaceNavigation.workspaces.some(other => other !== item && other.title === item.title) ? item.directory : item.title}
                       </option>
                     ))}
                   </select>
                 )}
                 <button type="button" disabled={pending} onClick={workspaceNavigation.onCreate}>
-                  新建工作区
+                  {tV3Panel(lang, 'openProjectFolder')}
                 </button>
               </div>
+              {selectedWorkspace && (
+                <form key={JSON.stringify([workspaceId, selectedWorkspace.brief])} onSubmit={event => {
+                  event.preventDefault()
+                  const brief = new FormData(event.currentTarget).get('brief')
+                  if (typeof brief === 'string') workspaceNavigation.onSaveBrief?.(selectedWorkspace.projectWorkspaceId, brief, selectedWorkspace.brief ?? '')
+                }}>
+                  <label>{tV3Panel(lang, 'folderBrief')}
+                    <textarea name="brief" rows={2} maxLength={6000} defaultValue={selectedWorkspace.brief ?? ''} />
+                  </label>
+                  <button type="submit" disabled={pending}>{tV3Panel(lang, 'saveFolderBrief')}</button>
+                </form>
+              )}
+              {selectedWorkspace && workspaceNavigation.onStyle && <WorkspaceWritingStyle key={selectedWorkspace.projectWorkspaceId}
+                folder={selectedWorkspace} lang={lang} apply={workspaceNavigation.onStyle} />}
+              {selectedWorkspace && workspaceNavigation.view === 'workspace' && onWritingPrompt && (
+                <details className="ai-v3-workspace-facts"><summary>{tV3Panel(lang, 'writingTasks')}</summary>
+                  {(['interviewPrompt', 'outlinePrompt', 'argumentPrompt'] as const).map(key => (
+                    <button type="button" key={key} onClick={() => { closeMenu(); onWritingPrompt(tV3Panel(lang, key)) }}>
+                      {tV3Panel(lang, key)}
+                    </button>
+                  ))}
+                </details>
+              )}
+              {selectedWorkspace && (
+                <WorkspaceReviews key={activeConversationId} items={selectedWorkspace.reviewItems ?? []} onReview={workspaceNavigation.onReview} lang={lang} />
+              )}
+              {selectedWorkspace && workspaceNavigation.view === 'workspace' && workspaceNavigation.onPickSourcePaths && (
+                <WorkspaceSourceSelection key={JSON.stringify([workspaceId, activeConversationId])}
+                  folderId={selectedWorkspace.projectWorkspaceId} current={activeConversation?.sourceSelection?.paths ?? []}
+                  navigation={workspaceNavigation} lang={lang} close={closeMenu} />
+              )}
+              {selectedWorkspace && (
+                <WorkspaceFacts key={selectedWorkspace.projectWorkspaceId} folder={selectedWorkspace} navigation={workspaceNavigation} lang={lang} />
+              )}
               {selectedWorkspace && (
                 <div className="ai-v3-workspace-actions">
                   <button type="button" disabled={pending} onClick={() => workspaceNavigation.onRelink(selectedWorkspace.projectWorkspaceId)}>

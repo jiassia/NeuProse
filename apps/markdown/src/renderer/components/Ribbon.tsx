@@ -13,6 +13,7 @@ import {
   useRibbonCollapse,
   type ClampedMenuBox,
 } from '@neuprose/ui'
+import { resourceStrings } from '../i18n/resource-strings'
 import { useI18n } from '../i18n/locale'
 import { MARKDOWN_THEME_IDS, type MarkdownTheme } from '../../shared/markdown-theme'
 import type { StringKey } from '../i18n/locale'
@@ -79,6 +80,7 @@ interface Props {
   onToggleTags: () => void
   onToggleBacklinks: () => void
   onOpenGraph: () => void
+  onCheckResources?: () => void
 
   onCopyBlockLink: () => void
   spellcheck: boolean
@@ -397,6 +399,7 @@ export function Ribbon({
   onToggleTags,
   onToggleBacklinks,
   onOpenGraph,
+  onCheckResources,
   onCopyBlockLink,
   spellcheck,
   onToggleSpellcheck,
@@ -409,7 +412,7 @@ export function Ribbon({
   redactEnabled,
   onToggleRedact,
 }: Props) {
-  const { t } = useI18n()
+  const { lang, t } = useI18n()
   const collapse = useRibbonCollapse('mdapp.ribbonCollapsed', {
     collapse: t('ribbonCollapse'),
     expand: t('ribbonExpand'),
@@ -857,6 +860,9 @@ export function Ribbon({
               <IconTag size={ICON} />
             </IconBtn>
           )}
+          {!sourceMode && onCheckResources && <IconBtn title={resourceStrings[lang].check} disabled={disabled} onClick={onCheckResources}>
+            <V2Icon name="check" size={ICON} />
+          </IconBtn>}
           {!sourceMode && (
             <IconBtn title={t('graph')} disabled={disabled} onClick={onOpenGraph}>
               <IconGraph size={ICON} />

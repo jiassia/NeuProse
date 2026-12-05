@@ -7,11 +7,12 @@ type DrawerTab = 'problems' | 'log'
 type SeverityFilter = 'all' | LatexDiagnostic['severity']
 
 export function BottomDrawer({ s, open, tab, onTab, onToggle, result, status, detail, stalePreview, staleDiagnostics,
-  canLocate, onJump, onAskAgent, pathOf, height, bodyRef }: {
+  canLocate, onJump, onAskAgent, repairFor, pathOf, height, bodyRef }: {
   s: LxStrings; open: boolean; tab: DrawerTab; onTab: (tab: DrawerTab) => void; onToggle: () => void
   result: LatexCompileResult | null; status: string; detail?: string; stalePreview: boolean; staleDiagnostics: boolean
   canLocate: (diagnostic: LatexDiagnostic) => boolean; onJump: (diagnostic: LatexDiagnostic) => void
   onAskAgent: (diagnostic?: LatexDiagnostic) => void; pathOf: (id: string) => string
+  repairFor?: (diagnostic: LatexDiagnostic) => { preview: string; apply: () => void } | undefined
   height: number; bodyRef?: RefObject<HTMLDivElement | null>
 }) {
   const [filter, setFilter] = useState<SeverityFilter>('all')
@@ -59,12 +60,15 @@ export function BottomDrawer({ s, open, tab, onTab, onToggle, result, status, de
           {visible.length === 0 && <p className="muted-empty">{s.noProblems}</p>}
           {visible.map((item, i) => {
             const location = item.fileId ? `${pathOf(item.fileId)}${item.line ? `:${item.line}${item.column ? `:${item.column}` : ''}` : ''}` : ''
+            const repair = item.severity === 'error' ? repairFor?.(item) : undefined
             return <div key={`${i}:${location}`} className={`latex-problem latex-problem-${item.severity}`}>
               <V2Icon name={item.severity === 'info' ? 'file' : 'warning'} size={15} />
               <button type="button" className="latex-problem-message" disabled={!canLocate(item)}
                 onClick={() => onJump(item)} title={location || undefined}>
                 {location && <strong>{location}</strong>}<span>{item.message}</span>
               </button>
+              {repair && <button type="button" className="rb-btn" onClick={repair.apply}
+                title={s.insertBeforeError}>{s.insertBeforeError} <code>{repair.preview}</code></button>}
               {item.severity === 'error' && <button type="button" className="icon-button" aria-label={s.askAgent} title={s.askAgent} onClick={() => onAskAgent(item)}><V2Icon name="sparkles" size={15} /></button>}
             </div>
           })}

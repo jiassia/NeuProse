@@ -115,3 +115,17 @@
   background: transparent;
 }
 
+.ai-v3-project-files {
+  margin-block: 6px;
+  padding: 8px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  color: var(--as-text);
+  font-size: var(--as-text-compact);
+  overflow-wrap: anywhere;
+}
+.ai-v3-project-files summary { cursor: pointer; }
+.ai-v3-project-files ul { margin: 6px 0 0; padding-inline-start: 16px; }
+.ai-v3-project-files li + li { margin-top: 4px; }
+.ai-v3-project-files small { display: block; }
+

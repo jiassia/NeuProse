@@ -196,6 +196,8 @@ const api: DesktopApi = {
   // 无头沙盒 HTML 转 PDF 缓冲区（供 Agent 视觉审阅复用）
   renderHtmlPdfBuffer: (html: string, paper?: { widthTwips: number; heightTwips: number }) =>
     ipcRenderer.invoke('docs:render-html-pdf-buffer', html, paper),
+  renderNativeWordPreview: (bytes: ArrayBuffer) =>
+    ipcRenderer.invoke('docs:render-native-word-preview', bytes),
   saveMergedPdf: (
     defaultName: string,
     base64Parts: string[],

@@ -59,7 +59,8 @@ export function attachTiptapInlineCompletion(options: TiptapInlineCompletionOpti
       const at = view.domAtPos(snapshot.pos).node
       const element = at.nodeType === 1 ? at as Element : at.parentElement
       if (!element) return null
-      return { ...coords, fontElement: element, clip }
+      // coordsAtPos may return a DOMRect with non-enumerable coordinates.
+      return { left: coords.left, top: coords.top, bottom: coords.bottom, fontElement: element, clip }
     } catch { return null }
   }, () => controller.accept(), () => controller.candidate()?.acceptKey ?? 'Tab')
   controller = createInlineCompletionController(options, {

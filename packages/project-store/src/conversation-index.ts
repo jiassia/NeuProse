@@ -11,10 +11,21 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { basename, isAbsolute, join } from 'node:path'
+import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import { canonicalPathKey } from './store.js'
 
 export type DocumentKind = 'docs' | 'slides' | 'sheets' | 'markdown' | 'pdf' | 'latex'
+export interface WorkspaceFact {
+  passages?: { path: string; offset: number; endOffset?: number | null; paragraphs: number[]; revision: string; version: string }[]
+  storyKind?: 'character' | 'relationship' | 'place' | 'event'
+  storyOrder?: number
+  label: string
+  value: string
+  appliesTo: string
+  exceptions?: string
+  revision: string
+  source?: { path: string; version: string; anchor: string }
+}
 export interface ConversationScope {
   accountScope: string
   documentId: string
@@ -22,11 +33,36 @@ export interface ConversationScope {
   workspaceId?: string
   projectWorkspaceId?: string
 }
+export interface ProjectReviewItem {
+  id: string
+  revision: string
+  conversationId: string
+  runId: string
+  path: string
+  version: string
+  locationVersion: string
+  before: string
+  proposal: string
+  reason: string
+  status: 'pending' | 'applying' | 'accepted' | 'rejected' | 'restoring' | 'restored'
+  replacement?: string
+  resultVersion?: string
+  snapshotId?: string
+  origin?: { path: string; version: string; commentId: string; author: string; text: string; date?: string }
+  restoredFromSnapshotId?: string
+  restoreVersion?: string
+}
 export interface ProjectWorkspace {
   accountScope: string
   projectWorkspaceId: string
   name: string
   directory: string
+  directoryIdentity?: string | undefined
+  locationVersion?: string
+  brief?: string
+  writingStyles?: { revision: string; active: string; profiles: { name: string; rules: string }[] }
+  facts?: WorkspaceFact[]
+  reviewItems?: ProjectReviewItem[]
   createdAt: string
   updatedAt: string
 }
@@ -42,6 +78,7 @@ export interface DocumentIdentity {
   historyLinkCandidateDocumentId?: string
 }
 export interface ConversationMetadata extends ConversationScope {
+  sourceSelection?: { projectWorkspaceId: string; paths: string[] }
   title: string
   status: 'active' | 'archived' | 'deleting' | 'deleted'
   createdAt: string
@@ -186,17 +223,19 @@ function workspaceAt(
 ): ProjectWorkspace | undefined {
   const compare =
     process.platform === 'win32' ? (path: string) => path.toLowerCase() : (path: string) => path
-  return Object.values(state.projectWorkspaces).find(
+  const matches = Object.values(state.projectWorkspaces).filter(
     (workspace) =>
       workspace.accountScope === accountScope &&
       compare(workspace.directory) === compare(directory),
   )
+  const identity = fileIdentityEvidence(directory, true)
+  return matches.find(item => identity && item.directoryIdentity === identity) ?? matches.at(-1)
 }
-function fileIdentityEvidence(location: string | undefined): string | undefined {
+function fileIdentityEvidence(location: string | undefined, directory = false): string | undefined {
   if (!location) return undefined
   try {
     const stat = statSync(location, { bigint: true })
-    if (!stat.isFile() || stat.ino === 0n) return undefined
+    if (!(directory ? stat.isDirectory() : stat.isFile()) || stat.ino === 0n) return undefined
     return JSON.stringify([String(stat.dev), String(stat.ino), String(stat.birthtimeNs)])
   } catch {
     return undefined
@@ -423,18 +462,196 @@ export class ConversationIndex {
     return clone(workspaceOf(this.read(), accountScope, projectWorkspaceId))
   }
 
+  activeWorkspace(accountScope: string): ProjectWorkspace | undefined {
+    const state = this.read()
+    const id = state.selected[key(accountScope, 'active-folder')]
+    return id ? clone(workspaceOf(state, accountScope, id)) : undefined
+  }
+
+  selectWorkspace(accountScope: string, id?: string): void {
+    this.mutate((state) => {
+      const selection = key(accountScope, 'active-folder')
+      if (id) state.selected[selection] = workspaceOf(state, accountScope, id).projectWorkspaceId
+      else delete state.selected[selection]
+    })
+  }
+
+  updateWritingStyle(accountScope: string, id: string, previous: string, action: 'save' | 'activate' | 'remove', name: string, rules?: string): void {
+    if (!['save', 'activate', 'remove'].includes(action) || name.length > 80 || name.includes('\0') ||
+        (action !== 'activate' && !name.trim()) || (action === 'save' && (!rules?.trim() || rules.length > 3000 || rules.includes('\0'))))
+      throw new Error('INVALID_WRITING_STYLE')
+    this.mutate(state => {
+      const folder = workspaceOf(state, accountScope, id)
+      const next = folder.writingStyles ?? { revision: '', active: '', profiles: [] as { name: string; rules: string }[] }
+      if (next.revision !== previous) throw new Error('REVISION_CONFLICT')
+      const index = next.profiles.findIndex(style => style.name === name)
+      if (action === 'save') {
+        if (index < 0 && next.profiles.length >= 12) throw new Error('PAYLOAD_LIMIT')
+        const style = { name, rules: rules! }
+        if (index < 0) next.profiles.push(style)
+        else next.profiles[index] = style
+        next.active = name
+      } else if (action === 'activate') {
+        if (name && index < 0) throw new Error('UNKNOWN_WRITING_STYLE')
+        next.active = name
+      } else {
+        if (index < 0) throw new Error('UNKNOWN_WRITING_STYLE')
+        next.profiles.splice(index, 1)
+        if (next.active === name) next.active = ''
+      }
+      folder.writingStyles = { ...next, revision: randomUUID() }
+      folder.updatedAt = new Date().toISOString()
+    })
+  }
+
+  saveWorkspaceBrief(accountScope: string, id: string, brief: string, previous: string): void {
+    if (typeof brief !== 'string' || brief.length > 6000 || brief.includes('\0')) throw new Error('INVALID_WORKSPACE_BRIEF')
+    this.mutate(state => {
+      const folder = workspaceOf(state, accountScope, id)
+      if ((folder.brief ?? '') !== previous) throw new Error('REVISION_CONFLICT: 写作要求已在另一个窗口更新。')
+      folder.brief = brief
+      folder.updatedAt = new Date().toISOString()
+    })
+  }
+
+  putWorkspaceReview(accountScope: string, workspaceId: string, item: ProjectReviewItem, previous?: string,
+    advanceUnchangedExcerpts?: ReadonlySet<string>): ProjectReviewItem {
+    return this.mutate(state => {
+      const folder = workspaceOf(state, accountScope, workspaceId)
+      const items = folder.reviewItems ??= []
+      const pos = items.findIndex(existing => existing.id === item.id)
+      if (items[pos]?.revision !== previous)
+        throw new Error('REVISION_CONFLICT: 审阅项已更新，请重新查看。')
+      const saved = { ...clone(item), revision: randomUUID() }
+      if (pos < 0) items.push(saved)
+      else items[pos] = saved
+      if (saved.status === 'accepted' && saved.resultVersion && advanceUnchangedExcerpts?.size) {
+        for (const pending of items) {
+          if (pending.status === 'pending' && pending.conversationId === saved.conversationId && pending.path === saved.path &&
+              pending.version === saved.version && advanceUnchangedExcerpts.has(pending.id)) {
+            pending.version = saved.resultVersion
+            pending.revision = randomUUID()
+          }
+        }
+      }
+      return clone(saved)
+    })
+  }
+
+  updateWorkspaceFact(accountScope: string, id: string, label: string, previous: string,
+    change?: Pick<WorkspaceFact, 'value' | 'appliesTo' | 'source' | 'exceptions' | 'storyKind' | 'storyOrder'>): void {
+    if (change?.storyKind && !['character', 'relationship', 'place', 'event'].includes(change.storyKind)) throw new Error('INVALID_WORKSPACE_FACT')
+    if (change?.storyOrder !== undefined && (change.storyKind !== 'event' || !Number.isSafeInteger(change.storyOrder) || change.storyOrder < 1 || change.storyOrder > 1_000_000)) throw new Error('INVALID_WORKSPACE_FACT')
+    if (!label.trim() || label.length > 120 || label.includes('\0') ||
+        (change && (!change.value.trim() || change.value.length > 600 || change.appliesTo.length > 240 ||
+         (change.exceptions?.length ?? 0) > 6000 || [change.value, change.appliesTo, change.exceptions ?? ''].some(text => text.includes('\0'))))) throw new Error('INVALID_WORKSPACE_FACT')
+    this.mutate(state => {
+      const folder = workspaceOf(state, accountScope, id)
+      const facts = folder.facts ??= []
+      const index = facts.findIndex(item => item.label === label)
+      if ((facts[index]?.revision ?? '') !== previous) throw new Error('REVISION_CONFLICT: 事实卡已更新，请重新核对。')
+      if (change) {
+        if (index < 0 && facts.length >= 40) throw new Error('PAYLOAD_LIMIT: 工作区最多保存 40 张事实卡。')
+        const item = { ...clone(change), label, revision: randomUUID(), ...(facts[index]?.passages ? { passages: facts[index]!.passages } : {}) }
+        if (index < 0) facts.push(item)
+        else facts[index] = item
+      } else if (index >= 0) facts.splice(index, 1)
+      folder.updatedAt = new Date().toISOString()
+    })
+  }
+
+  recordFactPassages(accountScope: string, id: string, label: string, passage: NonNullable<WorkspaceFact['passages']>[number]): void {
+    this.mutate(state => {
+      const fact = workspaceOf(state, accountScope, id).facts?.find(item => item.label === label)
+      if (!fact || fact.revision !== passage.revision) throw new Error('REVISION_CONFLICT: 事实卡已更新，请重新核对。')
+      const previous = fact.passages ?? []
+      const kept = previous.flatMap(item => {
+        if (item.path !== passage.path) return [item]
+        if (passage.endOffset === undefined) return item.offset === passage.offset ? [] : [item]
+        const end = passage.endOffset ?? Infinity
+        const paragraphs = item.paragraphs.filter(line => line <= passage.offset || line > end)
+        return paragraphs.length ? [{ ...item, paragraphs, offset: paragraphs[0]! - 1 }] : []
+      })
+      if (passage.paragraphs.length) kept.push(clone(passage))
+      if (kept.length > 160) throw new Error('PAYLOAD_LIMIT: 事实卡关联的稿件范围已达上限。')
+      fact.passages = kept
+    })
+  }
+
+  // Retain the original conversation, segments and message storage. Only associate
+  // unambiguous single-document histories after the user has chosen a folder.
+  linkFolderHistories(workspace: ProjectWorkspace): void {
+    this.mutate((state) => {
+      const { accountScope, projectWorkspaceId, directory } = workspaceOf(state, workspace.accountScope, workspace.projectWorkspaceId)
+      const eligible = new Set<string>()
+      const ambiguous = new Set<string>()
+      const roots = Object.values(state.projectWorkspaces).filter(item => item.accountScope === accountScope)
+      for (const [location, documentId] of Object.entries(state.locations)) {
+        const [account, path] = JSON.parse(location) as [string, string]
+        if (account !== accountScope) continue
+        const canonical = canonicalPathKey(path)
+        const rel = relative(directory, canonical)
+        const multipleRoots = roots.some(other => {
+          if (other.projectWorkspaceId === projectWorkspaceId) return false
+          const fromOther = relative(other.directory, canonical)
+          return fromOther !== '..' && !fromOther.startsWith('..' + sep) && !isAbsolute(fromOther)
+        })
+        const evidence = fileIdentityEvidence(path)
+        if (multipleRoots || !rel || rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel) ||
+            !evidence || state.locationEvidence[location] !== evidence) ambiguous.add(documentId)
+        else eligible.add(documentId)
+      }
+      const sharedThreads = new Set(Object.keys(state.documentConversations).map((entry) => JSON.parse(entry)[2] as string))
+      for (const thread of Object.values(state.conversations)) {
+        if (thread.accountScope !== accountScope || thread.status === 'deleted' || thread.status === 'deleting' ||
+            !eligible.has(thread.documentId) || ambiguous.has(thread.documentId) || sharedThreads.has(thread.conversationId)) continue
+        const owner = key(accountScope, thread.conversationId)
+        if (state.workspaceConversations[owner]) continue
+        state.workspaceDocuments[key(accountScope, projectWorkspaceId, thread.documentId)] = true
+        state.workspaceConversations[owner] = projectWorkspaceId
+      }
+    })
+  }
+
+  taskDirectory(accountScope: string, id: string, version: string | undefined): string {
+    const workspace = this.getWorkspace(accountScope, id)
+    if (!version || version !== workspace.locationVersion ||
+        !this.directoryAvailable(workspace))
+      throw new Error('WORKSPACE_UNAVAILABLE: 工作区目录已移动或无法确认，请重新打开文件夹。')
+    return workspace.directory
+  }
+
+  directoryAvailable(workspace: ProjectWorkspace): boolean {
+    return !!workspace.directoryIdentity && workspace.directoryIdentity === fileIdentityEvidence(workspace.directory, true)
+  }
+
   createWorkspace(input: { accountScope: string; directory: string }): ProjectWorkspace {
     text(input.accountScope, 'ACCOUNT')
     const directory = workspaceDirectory(input.directory)
+    const directoryIdentity = fileIdentityEvidence(directory, true)
     return this.mutate((state) => {
       const existing = workspaceAt(state, input.accountScope, directory)
-      if (existing) return existing
+      if (existing && (!existing.directoryIdentity || existing.directoryIdentity === directoryIdentity)) {
+        existing.directoryIdentity = directoryIdentity
+        existing.locationVersion ??= randomUUID()
+        return existing
+      }
+      const moved = directoryIdentity && Object.values(state.projectWorkspaces).find((item) =>
+        item.accountScope === input.accountScope && item.directoryIdentity === directoryIdentity)
+      if (moved) {
+        moved.directory = directory
+        moved.locationVersion = randomUUID()
+        moved.updatedAt = new Date().toISOString()
+        return moved
+      }
       const now = new Date().toISOString()
       const workspace: ProjectWorkspace = {
         accountScope: input.accountScope,
         projectWorkspaceId: randomUUID(),
         name: basename(directory) || directory,
         directory,
+        directoryIdentity,
+        locationVersion: randomUUID(),
         createdAt: now,
         updatedAt: now,
       }
@@ -454,8 +671,11 @@ export class ConversationIndex {
       const existing = workspaceAt(state, input.accountScope, directory)
       if (existing && existing.projectWorkspaceId !== workspace.projectWorkspaceId)
         throw new Error('PROJECT_WORKSPACE_DIRECTORY_CONFLICT')
-      if (workspace.directory !== directory) {
+      const identity = fileIdentityEvidence(directory, true)
+      if (workspace.directory !== directory || workspace.directoryIdentity !== identity || !workspace.locationVersion) {
         workspace.directory = directory
+        workspace.directoryIdentity = identity
+        workspace.locationVersion = randomUUID()
         workspace.updatedAt = new Date().toISOString()
       }
       return workspace
@@ -559,9 +779,17 @@ export class ConversationIndex {
     parentConversationId?: string
     branchThroughMessageId?: string
     projectWorkspaceId?: string
+    background?: boolean
+    sourcePaths?: string[]
   }): ConversationMetadata {
     text(input.title, 'TITLE')
     text(input.creationKey, 'CREATION_KEY')
+    const sourceSelection = input.sourcePaths && input.projectWorkspaceId
+      ? { projectWorkspaceId: input.projectWorkspaceId, paths: [...new Set(input.sourcePaths)].sort() } : undefined
+    if (input.sourcePaths && (!sourceSelection || !sourceSelection.paths.length || sourceSelection.paths.length > 20 ||
+        input.parentConversationId || sourceSelection.paths.some(path => typeof path !== 'string' || path.length > 4096 ||
+          path.includes('\0') || /[:\\]/.test(path) || path.split('/').some(part => !part || part.startsWith('.') || part.startsWith('~$') || part === 'node_modules'))))
+      throw new Error('INVALID_SOURCE_SELECTION')
     if (input.parentConversationId !== undefined) text(input.parentConversationId, 'PARENT')
     if (input.branchThroughMessageId !== undefined) text(input.branchThroughMessageId, 'MESSAGE')
     return this.mutate((state) => {
@@ -571,6 +799,8 @@ export class ConversationIndex {
       const creation = key(input.accountScope, input.documentId, input.creationKey)
       const requestDigest = digest({
         title: input.title,
+        ...(sourceSelection ? { sourceSelection } : {}),
+        ...(input.background ? { background: true } : {}),
         parent: input.parentConversationId ?? null,
         through: input.branchThroughMessageId ?? null,
         ...(input.projectWorkspaceId !== undefined
@@ -596,6 +826,7 @@ export class ConversationIndex {
         createdAt: now,
         updatedAt: now,
       }
+      if (sourceSelection) conversation.sourceSelection = sourceSelection
       if (input.parentConversationId) conversation.parentConversationId = input.parentConversationId
       if (input.branchThroughMessageId)
         conversation.branchThroughMessageId = input.branchThroughMessageId
@@ -606,14 +837,14 @@ export class ConversationIndex {
         ] = true
         state.workspaceConversations[key(input.accountScope, conversation.conversationId)] =
           input.projectWorkspaceId
-        state.selected[key(input.accountScope, input.documentId, input.projectWorkspaceId)] =
+        if (!input.background) state.selected[key(input.accountScope, 'folder-thread', input.projectWorkspaceId)] =
           conversation.conversationId
       }
       state.creations[creation] = {
         digest: requestDigest,
         conversationId: conversation.conversationId,
       }
-      state.selected[key(input.accountScope, input.documentId)] = conversation.conversationId
+      if (!input.background) state.selected[key(input.accountScope, input.documentId)] = conversation.conversationId
       return conversation
     })
   }
@@ -692,7 +923,8 @@ export class ConversationIndex {
     const selectedConversationId =
       projectWorkspaceId === undefined
         ? currentSelection
-        : (state.selected[key(accountScope, documentId, projectWorkspaceId)] ?? currentSelection)
+        : (state.selected[key(accountScope, 'folder-thread', projectWorkspaceId)] ??
+           state.selected[key(accountScope, documentId, projectWorkspaceId)] ?? currentSelection)
     return {
       items: page,
       ...(page.some((item) => state.workspaceConversations[key(accountScope, item.conversationId)]) ? {
@@ -726,7 +958,7 @@ export class ConversationIndex {
       const selection =
         projectWorkspaceId === undefined
           ? key(accountScope, documentId)
-          : key(accountScope, documentId, projectWorkspaceId)
+          : key(accountScope, 'folder-thread', projectWorkspaceId)
       state.selected[selection] = c.conversationId
     })
   }

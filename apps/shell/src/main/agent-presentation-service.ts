@@ -1,3 +1,5 @@
+import { readSlideSourceExcerpts } from '@neuprose/pipelines/slides'
+import { speakingPlan } from '../../../slides/src/shared/speaking-plan'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   closeSync,
@@ -259,8 +261,10 @@ export interface AgentPresentationServiceOptions {
   ledger: PresentationLedger
   userData: string
   defaultSaveDirectory: string | (() => string)
+  projectDirectory?(scope: ConversationScope): string | undefined
   resolveSource(
     scope: ConversationScope,
+    runId?: string,
   ): Promise<PresentationSourceSnapshot> | PresentationSourceSnapshot
   createTarget(input: {
     sourceScope: ConversationScope
@@ -1648,6 +1652,16 @@ function exhaustedNativeRepairForPlan(
 }
 
 export function createAgentPresentationService(options: AgentPresentationServiceOptions) {
+  function prepareDestinationDirectory(source: SourceRecord) {
+    const directory = dirname(source.destinationPath)
+    if (source.scope.projectWorkspaceId) {
+      const root = options.projectDirectory?.(source.scope)
+      if (!root || resolve(root) !== directory)
+        fail('SAVE_CONFLICT', 'The project folder for this presentation is no longer available.')
+    } else {
+      mkdirSync(directory, { recursive: true })
+    }
+  }
   if (
     options.maxRepairRounds !== undefined &&
     (!Number.isSafeInteger(options.maxRepairRounds) || options.maxRepairRounds < 0)
@@ -2032,7 +2046,7 @@ export function createAgentPresentationService(options: AgentPresentationService
         fail('CAPABILITY_DENIED', 'Source scope changed')
       return previous
     }
-    const source = await options.resolveSource(runtime.scope)
+    const source = await options.resolveSource(runtime.scope, runtime.runId)
     active(runtime.runId)
     if (
       source.complete !== true ||
@@ -2082,11 +2096,11 @@ export function createAgentPresentationService(options: AgentPresentationService
       mode: decision.route,
       ...(decision.degraded || requestedMode === 'auto' ? { reason: decision.reason } : {}),
     }
-    const directory = resolve(
+    const directory = resolve(options.projectDirectory?.(runtime.scope) ?? (
       typeof options.defaultSaveDirectory === 'function'
         ? options.defaultSaveDirectory()
-        : options.defaultSaveDirectory,
-    )
+        : options.defaultSaveDirectory
+    ))
     mkdirSync(artifacts, { recursive: true })
     const destinationResourceId = randomUUID(),
       lockToken = randomUUID()
@@ -4189,6 +4203,7 @@ export function createAgentPresentationService(options: AgentPresentationService
               nativeSlideId: slideDurableId(slide),
               elements: slide.elements,
               notes: getSlideNotes(opened.archive, slide.path),
+              sourceExcerpts: readSlideSourceExcerpts(slide.bodySuffix),
               animations: getSlideAnimations(slide).map((anim, seq) => {
                 const findBySpid = (list: readonly SlideElement[]): SlideElement | undefined => {
                   for (const item of list) {
@@ -4226,11 +4241,15 @@ export function createAgentPresentationService(options: AgentPresentationService
       },
       async ppt_read_notes(input, context, call) {
         const inspected = (await callbacks.ppt_inspect(input, context, call)) as {
-          pages: { slideId: string; notes: unknown }[]
+          pages: { slideId: string; notes: string }[]
         }
         return {
           layer: input.layer,
           pages: inspected.pages.map((page) => ({ slideId: page.slideId, notes: page.notes })),
+          ...(input.targetMinutes === undefined ? {} : {
+            speakingPlan: { ...speakingPlan(inspected.pages, input.targetMinutes), targetMinutes: input.targetMinutes,
+              wordsPerMinute: 130, cjkCharactersPerMinute: 220 },
+          }),
         }
       },
     }
@@ -4394,7 +4413,7 @@ export function createAgentPresentationService(options: AgentPresentationService
         if (resourceId !== source.destinationResourceId)
           fail('CAPABILITY_DENIED', 'Destination resource is not authorized')
         if (!locks.has(resourceId)) {
-          mkdirSync(dirname(source.destinationPath), { recursive: true })
+          prepareDestinationDirectory(source)
           const path = `${source.destinationPath}.neuprose.lock`,
             fd = openSync(path, 'wx', 0o600)
           try {
@@ -4420,6 +4439,7 @@ export function createAgentPresentationService(options: AgentPresentationService
           expectedHash: previous?.fileHash ?? null,
           assertExclusive() {
             active(context.runId)
+            if (source.scope.projectWorkspaceId) prepareDestinationDirectory(source)
             if (
               !locks.has(resourceId) ||
               !existsSync(`${source.destinationPath}.neuprose.lock`) ||
@@ -4739,7 +4759,7 @@ export function createAgentPresentationService(options: AgentPresentationService
             if (previousAttempt && (!samePresentationScope(previousAttempt.scope, context.scope) ||
                 previousAttempt.runId !== context.runId || previousAttempt.state !== 'not_committed'))
               fail('PUBLICATION_UNCERTAIN', 'A previous publication needs host reconciliation before another attempt')
-            mkdirSync(dirname(source.destinationPath), { recursive: true })
+            prepareDestinationDirectory(source)
             const assertCurrent = (stage: string): void => {
               active(context.runId)
               if (context.signal.aborted || targetFor(context.runId, preview.workspaceId).session !== target.session)

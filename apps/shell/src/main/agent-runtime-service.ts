@@ -1,10 +1,12 @@
 import { cancelledStart, waitForRuntime } from '../../../../packages/agent-runtime/src/runtime-start-control'
 import { randomUUID } from 'node:crypto'
-import { basename, normalize } from 'node:path'
+import { basename, normalize, resolve } from 'node:path'
 import type { WebContents } from 'electron'
 import { ConversationIndex, type DocumentIdentity } from '@neuprose/project-store'
 import {
   parseAgentUiCommand,
+  parseProjectCitation,
+  workspaceFactSourceKey,
   prepareAgentSelectionQuote,
   type AgentUiCommand,
   type AgentToolPaletteEntry,
@@ -37,10 +39,14 @@ import {
   type RuntimeToolArgumentEvent,
 } from '../../../../packages/agent-runtime/src/types'
 import type { CommandMode } from '../shared/home-api'
+import type { ContinuityMessage } from './project-continuity'
 import type { SkillCatalog } from './skill-catalog'
 import { formatAgentConversationExport } from './agent-conversation-export'
 import { correlateHistoryMessageRuns } from './agent-message-run-correlation'
 import { HOME_KNOWLEDGE_WORKSPACE_KEY } from './home-agent-workspace'
+import { isInsideRoot } from './folder-tree'
+import { wordTemplateDraftContextMarker } from '../../../docs/src/shared/word-templates'
+import { formatTaskDisplayPrompt } from '../../../docs/src/shared/format-task'
 
 export interface RuntimeDocumentDescriptor {
   kind: DocumentKind
@@ -123,13 +129,20 @@ export interface AgentRuntimeServiceHost {
   runtimeAvailability(): { state: 'ready' | 'starting' | 'unavailable'; detail?: string }
   commandMode?(): CommandMode
   setCommandMode?(mode: CommandMode): void | Promise<void>
-  admittedInput?(scope: ConversationScope, runId: string): { prompt: string; scopeQuote?: AgentSelectionQuote }
+  admittedInput?(scope: ConversationScope, runId: string): { prompt: string; userPrompt?: string; scopeQuote?: AgentSelectionQuote } | undefined
   publish(wc: WebContents, event: ShellRuntimeEvent): void
   putContextResource?(input: {
     sourceScope: ConversationScope
     messages: AgentMessageProjection[]
   }): { resourceId: string; contentHash: string; version: string }
+  continuationHistory?(scope: ConversationScope): AgentMessageProjection[]
+  continuationCitation?(scope: ConversationScope, key: string): { name: string; version: string; anchor: string } | undefined
+  openProjectSource?(path: string, version: string, anchor: string, directory: string): Promise<void>
+  decideProjectReview?(scope: ConversationScope, command: Extract<AgentUiCommand, { type: 'workspace.review' }>): Promise<void>
+  pickSourcePaths?(wc: WebContents, directory: string): Promise<string[]>
   pickWorkspaceDirectory?(wc: WebContents): Promise<string | undefined>
+  sharesWindow?(first: WebContents, second: WebContents): boolean
+  attachmentPresentation?(scope: ConversationScope, ref: ReturnType<ConversationIndex['listReferences']>[number]): NonNullable<AgentRuntimeSnapshot['references']>[number]['attachment']
   pickResources?(
     wc: WebContents,
     scope: ConversationScope,
@@ -238,6 +251,25 @@ interface ClientBinding {
   lostStreamRuns?: Set<string>
 }
 const ACCOUNT = 'local'
+const savedProjectFiles = new Set([
+  'folder_export_slide_sources',
+  'folder_create_format_copy',
+  'folder_merge_word_reviews', 'folder_create_text', 'folder_create_interview_notes', 'folder_create_workflow',
+  'folder_save_workflow_step', 'folder_save_evidence_list', 'folder_create_source_basket', 'folder_save_excerpt', 'folder_reuse_excerpt', 'folder_create_table_report',
+  'folder_create_periodic_table_report',
+  'folder_create_delivery', 'folder_create_presentation_variant', 'folder_save_outline_options', 'files_commit', 'pdf_extract_pages',
+])
+const singleProjectSources = new Set([
+  'folder_preview_format_copy',
+  'folder_read', 'folder_table_summary', 'folder_check_facts', 'folder_read_selected', 'folder_presentation_outline', 'folder_review_draft',
+])
+const multipleProjectSources = new Set([
+  'folder_check_slide_sources', 'folder_export_slide_sources',
+  'folder_create_format_copy',
+  'folder_compare_tables', 'folder_search', 'folder_merge_word_reviews', 'folder_check_claim', 'folder_save_evidence_list',
+  'folder_recheck_evidence_list', 'folder_recheck_table_report', 'folder_create_source_basket', 'folder_save_excerpt', 'folder_reuse_excerpt', 'folder_save_outline_options',
+  'folder_create_periodic_table_report',
+])
 const terminal = new Set(['completed', 'partial', 'cancelled', 'interrupted', 'failed'])
 function projectedRunStatus(status: string): AgentTaskProjection['status'] | undefined {
   if (status === 'cancelling') return 'fencing'
@@ -486,6 +518,13 @@ export class AgentRuntimeService {
     this.host.bind(wc, document, client.epoch)
     this.clients.set(wc.id, client)
     const memberships = this.host.index.listDocumentWorkspaces(ACCOUNT, document.documentId)
+    const activeFolder = this.host.index.activeWorkspace(ACCOUNT)
+    if (!copySource && activeFolder && (isHomeWorkspace || (client.path && isInsideRoot(activeFolder.directory, client.path)))) {
+      this.enterFolder(client, activeFolder.projectWorkspaceId)
+      this.host.attachLegacy?.(wc, document, descriptor.filePath, client.selectedConversationId)
+      this.observeClientContents(wc)
+      return client
+    }
     if (memberships.length === 1) client.projectWorkspaceId = memberships[0]!.projectWorkspaceId
     if (copySource) this.continueInCopy(copySource, client)
     const listed = this.host.index.listConversations({
@@ -544,6 +583,94 @@ export class AgentRuntimeService {
     }
   }
 
+  async continuityOwner(wc: WebContents) {
+    if (this.host.describe(wc)?.kind !== 'workspace') throw new Error('Open the Home project folder view.')
+    const { document } = await this.client(wc)
+    return { accountScope: ACCOUNT, documentId: document.documentId, workspaceId: document.workspaceId }
+  }
+
+  async activateContinuity(wc: WebContents, projectWorkspaceId: string, conversationId: string): Promise<void> {
+    const owner = await this.continuityOwner(wc)
+    const client = this.clients.get(wc.id)
+    if (!client || wc.isDestroyed()) throw new Error('Open the Home project folder view.')
+    const scope = { ...owner, projectWorkspaceId, conversationId }
+    if (!this.host.continuationHistory?.(scope).length) throw new Error('The continued conversation is unavailable.')
+    const workspace = this.host.index.getWorkspace(owner.accountScope, projectWorkspaceId)
+    this.host.index.taskDirectory(owner.accountScope, projectWorkspaceId, workspace.locationVersion)
+    this.host.index.selectConversation(scope)
+    this.enterFolder(client, projectWorkspaceId)
+    this.host.index.selectWorkspace(owner.accountScope, projectWorkspaceId)
+    this.syncFolderTabs(client)
+    this.queueRefresh(client, true)
+  }
+
+  async continuityHistory(owner: Awaited<ReturnType<AgentRuntimeService['continuityOwner']>>, projectWorkspaceId: string, conversationId: string, cancelled: () => boolean) {
+    const folderScope = { ...owner, projectWorkspaceId, conversationId }
+    const conversation = this.host.index.getConversation(folderScope)
+    if (conversation.status !== 'active' && conversation.status !== 'archived')
+      throw new Error('The selected conversation is unavailable.')
+    const scope = this.withConversationOwner(folderScope, conversation)
+    const runtime = this.host.runtime()
+    const runs = runtime.replay(scope).runs
+    const saved: ContinuityMessage[] = []
+    let cursor: string | undefined, bytes = 0
+    const append = (messages: AgentMessageProjection[]) => {
+      for (const message of messages) {
+        if (!message.completed || (message.role !== 'user' && message.role !== 'assistant') || !message.text.trim()) continue
+        const text = message.role === 'user' ? formatTaskDisplayPrompt(message.text).split(/\n+(?:\[Workspace writing brief · defaults for this request\]|Project folder: ")/, 1)[0]! : message.text
+        if (!text.trim()) continue
+        saved.push({ role: message.role, text })
+        bytes += Buffer.byteLength(text)
+        if (saved.length > 2000 || bytes > 4 * 1024 * 1024) throw new Error('The selected conversation exceeds the continuation budget.')
+      }
+    }
+    append(this.host.continuationHistory?.(scope) ?? [])
+    for (let pageNumber = 0; ; pageNumber++) {
+      if (cancelled()) throw new Error('Continuation export cancelled.')
+      if (pageNumber >= 500) throw new Error('The selected conversation exceeds the continuation budget.')
+      const page = (await runtime.history(scope, { cursor, limit: 200 })) as RuntimeHistoryPage
+      append(this.displayFolderPrompts(scope, page.messages ?? [], runs))
+      if (!page.nextCursor) break
+      if (page.nextCursor === cursor) throw new Error('The selected conversation history changed.')
+      cursor = page.nextCursor
+    }
+    return { conversation, messages: saved }
+  }
+
+  private enterFolder(client: ClientBinding, id: string): void {
+    const view = { accountScope: ACCOUNT, documentId: client.document.documentId, projectWorkspaceId: id }
+    this.host.index.associateDocumentWorkspace(view)
+    const page = this.host.index.listConversations({ ...view, limit: 200 })
+    let remembered = page.items.find(item => item.conversationId === page.selectedConversationId)
+    let cursor = page.nextCursor
+    while (page.selectedConversationId && !remembered && cursor) {
+      const more = this.host.index.listConversations({ ...view, limit: 200, cursor })
+      remembered = more.items.find(item => item.conversationId === page.selectedConversationId)
+      cursor = more.nextCursor
+    }
+    const selected = (remembered?.status === 'active' ? remembered : undefined)
+      ?? page.items.find(item => item.status === 'active')
+      ?? this.host.index.createConversation({ ...view, creationKey: randomUUID(), title: '新会话' })
+    client.projectWorkspaceId = id
+    client.conversationView = 'workspace'
+    if (client.selectedConversationId !== selected.conversationId) client.replacesConversationId = client.selectedConversationId
+    client.selectedConversationId = selected.conversationId
+    this.host.index.selectConversation({ ...view, conversationId: selected.conversationId })
+    this.watch(client, selected.conversationId)
+  }
+
+  private syncFolderTabs(client: ClientBinding): void {
+    const id = client.projectWorkspaceId
+    if (!id || client.conversationView !== 'workspace') return
+    const folder = this.host.index.getWorkspace(ACCOUNT, id)
+    for (const peer of this.clients.values()) {
+      if (peer === client || peer.wc.isDestroyed() || !this.host.sharesWindow?.(client.wc, peer.wc)) continue
+      if (this.runtimeDocumentKind(peer.document) !== 'workspace' && !(peer.path && isInsideRoot(folder.directory, peer.path))) continue
+      this.enterFolder(peer, id)
+      this.queueRefresh(peer, true)
+    }
+  }
+
   private withConversationOwner(
     scope: ConversationScope,
     owner: ReturnType<ConversationIndex['getConversation']>,
@@ -563,7 +690,11 @@ export class AgentRuntimeService {
   private editScope(client: ClientBinding, scope: ConversationScope, expected?: string): ConversationScope {
     if (expected && expected !== client.document.documentId)
       throw new Error('EDIT_TARGET_CHANGED: 当前文件已切换，请确认本轮编辑目标后重新发送。')
-    return { ...scope, editTargetPath: client.path ?? null }
+    const projectWorkspaceId = this.host.index.conversationProjectWorkspaceId(scope)
+    if (client.conversationView === 'workspace' && projectWorkspaceId !== client.projectWorkspaceId)
+      throw new Error('EDIT_TARGET_CHANGED: 当前会话已切换，请重新发送。')
+    const version = projectWorkspaceId ? this.host.index.getWorkspace(ACCOUNT, projectWorkspaceId).locationVersion : undefined
+    return { ...scope, ...(projectWorkspaceId ? { projectWorkspaceId } : {}), ...(version ? { projectLocationVersion: version } : {}), editTargetPath: client.path ?? null }
   }
 
   hasActiveEditorRun(wc: WebContents): boolean {
@@ -1251,6 +1382,24 @@ export class AgentRuntimeService {
     return runErr || transportError ? '任务运行失败，请重试。' : undefined
   }
 
+  private displayFolderPrompts(scope: ConversationScope, messages: AgentMessageProjection[], runs: RuntimeRun[]) {
+    const byId = new Map<string, RuntimeRun>()
+    for (const run of runs) {
+      if (!run.scope.projectWorkspaceId) continue
+      byId.set(run.runId, run)
+      if (run.upstreamMessageId) byId.set(run.upstreamMessageId, run)
+    }
+    if (!byId.size) return messages
+    return messages.map(message => {
+      if (message.role !== 'user') return message
+      const run = byId.get(message.messageId) ?? byId.get(message.runId ?? '')
+      if (!run) return message
+      const input = this.host.admittedInput?.(scope, run.runId)
+      if (!input || (message.messageId !== run.upstreamMessageId && !message.text.startsWith(input.prompt))) return message
+      return { ...message, text: formatTaskDisplayPrompt(input.userPrompt ?? input.prompt) }
+    })
+  }
+
   private tasks(runs: RuntimeRun[], events: RuntimeEvent[]): AgentTaskProjection[] {
     const tasks: AgentTaskProjection[] = runs.map((run) => {
       let detail: string | undefined
@@ -1360,6 +1509,38 @@ export class AgentRuntimeService {
         if (!task || tool.stage !== 'completed' || !tool.result || typeof tool.result !== 'object')
           continue
         const result = tool.result
+        const isSaveTool = savedProjectFiles.has(tool.toolName ?? '')
+        if (event.scope.projectWorkspaceId) {
+          const readOne = singleProjectSources.has(tool.toolName ?? '')
+          const readMany = multipleProjectSources.has(tool.toolName ?? '')
+          const sources = readMany && Array.isArray(result.sources) ? [...result.sources] : []
+          if (isSaveTool || readOne) sources.push(result)
+          for (const item of sources) {
+            if (!item || typeof item !== 'object') continue
+            const saved = isSaveTool && item === result
+            const path = saved ? item.savedPath : item.absolutePath
+            const version = saved ? item.sha256 : item.version
+            if (typeof path !== 'string' || typeof version !== 'string') continue
+            const criteria = item.criteria
+            const anchor = typeof item.quoteAnchor === 'string' ? item.quoteAnchor : typeof item.page === 'number' ? 'p. ' + item.page
+              : typeof criteria?.range === 'string' ? [criteria.sheet, criteria.range].filter(Boolean).join('!')
+              : typeof item.offset === 'number' ? String(item.offset) : ''
+            const entry = { path, name: typeof item.path === 'string' ? item.path : basename(path), saved, version, anchor }
+            const files = task.projectFiles ??= []
+            if (!files.some(f => f.path === path && f.version === version && f.anchor === anchor && f.saved === saved)) files.push(entry)
+          }
+        }
+        if (tool.toolName === 'word_create_format_template' && typeof result.wordDraft === 'string')
+          task.wordChatTemplateDraft = result.wordDraft
+        if (tool.toolName === 'docs_format_apply' && result.mutated === true) {
+          task.wordFormatMutated = true
+          delete task.wordReview
+        }
+        if (['office_get_render_status', 'docs_format_observe', 'docs_format_finish'].includes(tool.toolName ?? '') &&
+          Array.isArray(result.observedPages) && typeof result.pageCount === 'number') {
+          task.wordReview = { reviewed: result.observedPages.length, total: result.pageCount,
+            ...(result.complete === true ? { nativeAuditPassed: true } : {}) }
+        }
         for (const id of [
           result.receiptId,
           result.saveId,
@@ -1541,6 +1722,15 @@ export class AgentRuntimeService {
         if (event.scope.conversationId === selectedConversationId) byId.set(event.eventId, event)
       const events = [...byId.values()]
       messages = correlateHistoryMessageRuns(messages, events)
+      messages = this.displayFolderPrompts(scope, messages, replay.runs)
+      messages = messages.map(message => {
+        if (message.role !== 'user') return message
+        const formatPrompt = formatTaskDisplayPrompt(message.text)
+        if (formatPrompt !== message.text) return { ...message, text: formatPrompt }
+        if (!message.runId || !message.text.startsWith(wordTemplateDraftContextMarker)) return message
+        const input = this.host.admittedInput?.(scope, message.runId)
+        return input ? { ...message, text: input.prompt } : message
+      })
       if (options.cursor === undefined) {
         const userMessageIds = new Map<string, string>()
         for (const event of events) {
@@ -1559,7 +1749,11 @@ export class AgentRuntimeService {
           ))
           if (existing >= 0) {
             const message = messages[existing]!
-            if (!message.runId) messages[existing] = { ...message, runId: run.runId }
+            const original = message.text.startsWith(wordTemplateDraftContextMarker)
+              ? this.host.admittedInput?.(scope, run.runId)
+              : undefined
+            if (!message.runId || original)
+              messages[existing] = { ...message, runId: run.runId, text: original ? formatTaskDisplayPrompt(original.userPrompt ?? original.prompt) : message.text }
             continue
           }
           // Session binding can arrive before the user message is visible in DSH history.
@@ -1572,7 +1766,7 @@ export class AgentRuntimeService {
             messageId: nativeId ?? `admitted-input:${run.runId}`,
             runId: run.runId,
             role: 'user',
-            text: input.prompt,
+            text: formatTaskDisplayPrompt(input.userPrompt ?? input.prompt),
             ...(input.scopeQuote ? { scopeQuote: input.scopeQuote } : {}),
             completed: true,
           })
@@ -1772,12 +1966,14 @@ export class AgentRuntimeService {
         replay.runs,
         messages,
       )
-      references = this.host.index.listReferences(scope).map((ref) => ({
-        referenceId: ref.referenceId,
-        title: ref.scopeDescription,
-        kind: ref.source.kind,
-        status: ref.status,
-      }))
+      if (options.cursor === undefined) {
+        messages = [...(this.host.continuationHistory?.(scope) ?? []), ...messages]
+      }
+      references = this.host.index.listReferences(scope).map(ref => {
+        const attachment = this.host.attachmentPresentation?.(scope, ref)
+        return { referenceId: ref.referenceId, title: attachment?.name ?? ref.scopeDescription,
+          kind: ref.source.kind, status: ref.status, ...(attachment ? { attachment } : {}) }
+      })
       legacyHistories = this.host.legacyList?.(scope) ?? []
       const unanswered = new Map<string, AgentInteractionProjection>()
       for (const event of events)
@@ -1860,8 +2056,20 @@ export class AgentRuntimeService {
         ...(authorityError ? { authorityError } : {}),
       },
       conversations,
-      workspaces: this.host.index.listWorkspaces(ACCOUNT).map(({ projectWorkspaceId, name, directory }) => ({
-        projectWorkspaceId, title: name, directory,
+      workspaces: this.host.index.listWorkspaces(ACCOUNT).map(folder => ({
+        projectWorkspaceId: folder.projectWorkspaceId, title: folder.name, directory: folder.directory,
+        ...(client.projectWorkspaceId === folder.projectWorkspaceId ? {
+          ...(folder.brief ? { brief: folder.brief } : {}),
+          ...(folder.writingStyles ? { writingStyles: folder.writingStyles } : {}),
+          ...(folder.facts?.length ? { facts: folder.facts } : {}),
+          ...(folder.reviewItems?.length ? { reviewItems: folder.reviewItems.filter(item => item.conversationId === selectedConversationId)
+            .map(({ id, revision, runId, path, before, proposal, reason, status, replacement, origin }) => {
+              const taskTitle = tasks.find(task => task.runId === runId && !task.parentTaskId)?.title
+              return { id, revision, runId, path, before, proposal, reason, status, ...(origin ? { origin } : {}), ...(taskTitle ? { taskTitle } : {}),
+                ...(replacement !== undefined ? { replacement } : {}) }
+            }) } : {}),
+          ...(!this.host.index.directoryAvailable(folder) ? { unavailable: true } : {}),
+        } : {}),
       })),
       conversationView: client.conversationView ?? 'document',
       ...(client.projectWorkspaceId ? { projectWorkspaceId: client.projectWorkspaceId } : {}),
@@ -1940,6 +2148,21 @@ export class AgentRuntimeService {
     let submission: PendingShellStart | undefined
     try {
       const command = parseAgentUiCommand(untrusted)
+      if (command.type === 'bootstrap') {
+        for (let attempt = 0; ; attempt++) {
+          try {
+            const client = await this.client(wc, false)
+            if (client.selectedConversationId) {
+              this.watch(client, client.selectedConversationId)
+              this.schedulePrewarm(client, true)
+            }
+            return { ok: true, snapshot: await this.snapshot(client) }
+          } catch (error) {
+            if (attempt >= 2 || this.closing || wc.isDestroyed() || errorReply(error).error.code !== 'HOST_EPOCH_STALE') throw error
+            await new Promise(resolve => setTimeout(resolve, 100 * (attempt + 1)))
+          }
+        }
+      }
       if (command.type === 'settings.commandMode') {
         const client = await this.queueCommandModeWrite(wc, command.commandMode)
         this.refreshAll(client.wc.id)
@@ -1986,6 +2209,8 @@ export class AgentRuntimeService {
       }
       const validatedQuote = async (quote: AgentSelectionQuote | undefined, focusToken: string | undefined, requestId?: string) => {
         if (!quote) return undefined
+        if (this.host.index.getConversation(required()).sourceSelection)
+          throw new Error('CAPABILITY_DENIED: 选定资料会话仅读取清单中的文件。')
         const previous = requestId ? this.host.runtime().getInputByRequest?.(required(), requestId)?.scopeQuote : undefined
         if (previous && previous.label === quote.label && previous.excerpt === quote.excerpt) return previous
         if (!focusToken || !this.host.readSelectionQuote)
@@ -2010,21 +2235,85 @@ export class AgentRuntimeService {
       }
       let exportText: string | undefined, notice: string | undefined
       switch (command.type) {
-        case 'bootstrap':
-          if (client.selectedConversationId) {
-            this.watch(client, client.selectedConversationId)
-            this.schedulePrewarm(client, true)
-          }
-          break
         case 'workspace.create': {
           const directory = await this.host.pickWorkspaceDirectory?.(client.wc)
           if (!directory) return { ok: true }
           const workspace = this.host.index.createWorkspace({ accountScope: ACCOUNT, directory })
-          this.host.index.associateDocumentWorkspace({
-            accountScope: ACCOUNT, documentId: client.document.documentId, projectWorkspaceId: workspace.projectWorkspaceId,
-          })
-          client.projectWorkspaceId = workspace.projectWorkspaceId
-          client.conversationView = 'document'
+          this.host.index.linkFolderHistories(workspace)
+          this.enterFolder(client, workspace.projectWorkspaceId)
+          this.host.index.selectWorkspace(ACCOUNT, workspace.projectWorkspaceId)
+          this.syncFolderTabs(client)
+          this.queueRefresh(client, true)
+          break
+        }
+        case 'workspace.brief':
+          if (client.projectWorkspaceId !== command.projectWorkspaceId) throw new Error('EDIT_TARGET_CHANGED')
+          this.host.index.saveWorkspaceBrief(ACCOUNT, command.projectWorkspaceId, command.brief, command.previous)
+          this.refreshAll(client.wc.id)
+          break
+        case 'workspace.style':
+          if (client.projectWorkspaceId !== command.projectWorkspaceId) throw new Error('EDIT_TARGET_CHANGED')
+          this.host.index.updateWritingStyle(ACCOUNT, command.projectWorkspaceId, command.previous, command.action, command.name, command.rules)
+          this.refreshAll(client.wc.id)
+          break
+        case 'workspace.openAuthoredCitation': {
+          const citation = parseProjectCitation(command.href)
+          const id = client.projectWorkspaceId
+          if (!citation || !client.path || !id || !this.host.openProjectSource) throw new Error('WORKSPACE_UNAVAILABLE')
+          const folder = this.host.index.getWorkspace(ACCOUNT, id)
+          const root = this.host.index.taskDirectory(ACCOUNT, id, folder.locationVersion)
+          const target = resolve(root, citation.name)
+          if (!isInsideRoot(root, client.path) || !isInsideRoot(root, target)) throw new Error('WORKSPACE_UNAVAILABLE')
+          await this.host.openProjectSource(target, citation.version, citation.anchor, root)
+          return { ok: true }
+        }
+        case 'workspace.openSource': {
+          const id = command.projectWorkspaceId
+          if (client.projectWorkspaceId !== id || client.selectedConversationId !== command.conversationId)
+            throw new Error('EDIT_TARGET_CHANGED')
+          const folder = this.host.index.getWorkspace(ACCOUNT, id)
+          const imported = this.host.continuationCitation?.(required(), command.sourceKey)
+          const view = imported ? undefined : await this.snapshot(client)
+          const file = imported ?? view?.tasks.flatMap(task => task.projectFiles ?? []).find(item =>
+            !item.saved && workspaceFactSourceKey(item) === command.sourceKey)
+          if (!file || client.projectWorkspaceId !== id || client.selectedConversationId !== command.conversationId)
+            throw new Error('UNKNOWN_RESOURCE: 请重新选择本次会话已读取的来源。')
+          const root = this.host.index.taskDirectory(ACCOUNT, id, folder.locationVersion)
+          if (!this.host.openProjectSource || !isInsideRoot(root, resolve(root, file.name)))
+            throw new Error('WORKSPACE_UNAVAILABLE')
+          await this.host.openProjectSource(resolve(root, file.name), file.version, file.anchor, root)
+          return { ok: true }
+        }
+        case 'workspace.review': {
+          if (client.projectWorkspaceId !== command.projectWorkspaceId || client.selectedConversationId !== command.conversationId ||
+            !this.host.decideProjectReview) throw new Error('EDIT_TARGET_CHANGED')
+          const reviewScope = this.editScope(client, required())
+          if (reviewScope.projectWorkspaceId !== command.projectWorkspaceId) throw new Error('EDIT_TARGET_CHANGED')
+          await this.host.decideProjectReview(reviewScope, command)
+          this.refreshAll(client.wc.id)
+          break
+        }
+        case 'workspace.fact': {
+          const id = command.projectWorkspaceId
+          if (client.projectWorkspaceId !== id) throw new Error('EDIT_TARGET_CHANGED')
+          const folder = this.host.index.getWorkspace(ACCOUNT, id)
+          const label = command.label.trim().normalize('NFC')
+          let source = folder.facts?.find(fact => fact.label === label)?.source
+          if (command.sourceKey) {
+            const view = await this.snapshot(client)
+            if (client.projectWorkspaceId !== id) throw new Error('EDIT_TARGET_CHANGED')
+            const file = view.tasks.flatMap(task => task.projectFiles ?? []).find(item =>
+              !item.saved && workspaceFactSourceKey(item) === command.sourceKey &&
+              resolve(folder.directory, item.name) === resolve(item.path))
+            if (!file) throw new Error('UNKNOWN_RESOURCE: 请从本次会话已读取的材料中选择来源。')
+            source = { path: file.name, version: file.version, anchor: file.anchor }
+          }
+          this.host.index.updateWorkspaceFact(ACCOUNT, id, label, command.previous, command.value ? {
+            value: command.value.trim(), appliesTo: command.appliesTo?.trim() ?? '',
+            ...(command.storyKind ? { storyKind: command.storyKind, storyOrder: command.storyOrder } : {}),
+            ...(command.exceptions ? { exceptions: command.exceptions.trim() } : {}), ...(source ? { source } : {}),
+          } : undefined)
+          this.refreshAll(client.wc.id)
           break
         }
         case 'workspace.relink': {
@@ -2036,6 +2325,20 @@ export class AgentRuntimeService {
         }
         case 'workspace.select': {
           const projectWorkspaceId = command.projectWorkspaceId
+          if (projectWorkspaceId && command.view === 'workspace') {
+              const existing = this.host.index.getWorkspace(ACCOUNT, projectWorkspaceId)
+              if (!existing.locationVersion) {
+                try {
+                  this.host.index.createWorkspace({ accountScope: ACCOUNT, directory: existing.directory })
+                } catch (error) {
+                  if (!(error instanceof Error && error.message === 'INVALID_PROJECT_WORKSPACE_DIRECTORY')) throw error
+                }
+              }
+            this.enterFolder(client, projectWorkspaceId)
+            this.host.index.selectWorkspace(ACCOUNT, projectWorkspaceId)
+            this.syncFolderTabs(client)
+            break
+          }
           if (projectWorkspaceId) {
             this.host.index.associateDocumentWorkspace({
               accountScope: ACCOUNT, documentId: client.document.documentId, projectWorkspaceId,
@@ -2045,6 +2348,16 @@ export class AgentRuntimeService {
             delete client.projectWorkspaceId
           }
           client.conversationView = command.view
+          if (command.view === 'document') {
+            this.host.index.selectWorkspace(ACCOUNT)
+            const docScope = { accountScope: ACCOUNT, documentId: client.document.documentId }
+            const page = this.host.index.listConversations(docScope)
+            const selected = page.items.find(item => item.status === 'active' && item.conversationId === page.selectedConversationId)
+              ?? page.items.find(item => item.status === 'active')
+              ?? this.host.index.createConversation({ ...docScope, title: '新会话', creationKey: randomUUID() })
+            client.selectedConversationId = selected.conversationId
+            this.watch(client, selected.conversationId)
+          }
           break
         }
         case 'workspace.attachConversation': {
@@ -2066,22 +2379,42 @@ export class AgentRuntimeService {
               conversationLimit: command.limit,
             }),
           }
+        case 'workspace.pickSources': {
+          const id = command.projectWorkspaceId
+          if (client.conversationView !== 'workspace' || client.projectWorkspaceId !== id || !this.host.pickSourcePaths)
+            throw new Error('EDIT_TARGET_CHANGED')
+          const folder = this.host.index.getWorkspace(ACCOUNT, id)
+          const root = this.host.index.taskDirectory(ACCOUNT, id, folder.locationVersion)
+          const selectedSourcePaths = await this.host.pickSourcePaths(wc, root)
+          if (client.projectWorkspaceId !== id || this.host.index.taskDirectory(ACCOUNT, id, folder.locationVersion) !== root)
+            throw new Error('EDIT_TARGET_CHANGED')
+          return { ok: true, selectedSourcePaths }
+        }
         case 'conversations.create': {
+          if (command.sourcePaths && (client.conversationView !== 'workspace' || client.projectWorkspaceId !== command.projectWorkspaceId))
+            throw new Error('EDIT_TARGET_CHANGED')
           const created = this.host.index.createConversation({
             accountScope: ACCOUNT,
             documentId: client.document.documentId,
             title: command.title,
             creationKey: command.creationKey,
+            ...(command.sourcePaths ? { sourcePaths: command.sourcePaths } : {}),
+            ...(command.background ? { background: true } : {}),
             ...(client.conversationView === 'workspace' && client.projectWorkspaceId
               ? { projectWorkspaceId: client.projectWorkspaceId } : {}),
           })
+          if (command.background) return { ok: true, conversationId: created.conversationId }
           client.selectedConversationId = created.conversationId
           this.watch(client, created.conversationId)
+          this.syncFolderTabs(client)
           this.schedulePrewarm(client, true)
           break
         }
         case 'conversations.select':
           const selection = required()
+          if (client.conversationView === 'workspace' && client.projectWorkspaceId) {
+            this.host.index.selectConversation({ ...selection, projectWorkspaceId: client.projectWorkspaceId })
+          }
           if (selection.projectWorkspaceId) {
             this.host.index.associateConversation({ scope: selection, documentId: client.document.documentId })
             this.host.index.selectConversation(selection)
@@ -2089,6 +2422,7 @@ export class AgentRuntimeService {
           this.host.index.selectConversation(this.scope(client, command.conversationId))
           client.selectedConversationId = command.conversationId
           this.watch(client, command.conversationId)
+          this.syncFolderTabs(client)
           this.schedulePrewarm(client, true)
           break
         case 'conversations.rename':
@@ -2124,7 +2458,7 @@ export class AgentRuntimeService {
             throw new Error('CAPABILITY_UNSUPPORTED: branch context resources are unavailable')
           const resource = this.host.putContextResource({
             sourceScope: required(),
-            messages: inherited,
+            messages: this.displayFolderPrompts(required(), inherited, this.host.runtime().replay(required()).runs),
           })
           const original = required()
           const projectWorkspaceId = this.host.index.conversationProjectWorkspaceId(original)
@@ -2157,7 +2491,7 @@ export class AgentRuntimeService {
           break
         }
         case 'conversations.export': {
-          const messages: AgentMessageProjection[] = []
+          const messages: AgentMessageProjection[] = this.host.continuationHistory?.(required()) ?? []
           let next: string | undefined
           do {
             const page = (await this.host
@@ -2179,7 +2513,7 @@ export class AgentRuntimeService {
               format: command.format,
               includeToolDetails: command.includeToolDetails,
             },
-            messages,
+            this.displayFolderPrompts(required(), messages, this.host.runtime().replay(required()).runs),
           )
           break
         }
@@ -2215,6 +2549,66 @@ export class AgentRuntimeService {
               conversationId: command.conversationId,
             }),
           }
+        case 'run.status': {
+          const replay = this.host.runtime().replay(required(), undefined, 500)
+          const workflowTask = this.tasks(replay.runs, replay.events).find(task => task.runId === command.runId && !task.parentTaskId)
+          if (!workflowTask) return { ok: true }
+          const events = replay.events.filter(event => event.runId === command.runId)
+          const run = replay.runs.find(item => item.runId === command.runId)
+          const statusEvent = events.findLast(event => event.kind === 'status')
+          const status = statusEvent?.payload as { detail?: unknown } | undefined
+          if (typeof status?.detail === 'string') workflowTask.detail = status.detail
+          workflowTask.startedAt ??= run?.admittedAt
+          if (run?.dispatch === 'terminal') workflowTask.endedAt ??= statusEvent?.createdAt
+          const tool = events.findLast(event => event.kind === 'tool')?.payload as
+            { stage?: string; toolName?: string; toolCallId?: string } | undefined
+          if (tool?.toolName && tool.toolCallId) {
+            workflowTask.toolCalls = [{
+              toolName: tool.toolName, toolCallId: tool.toolCallId,
+              phase: tool.stage === 'failed' ? 'failed' : tool.stage === 'completed' ? 'done' : 'running',
+            }]
+          }
+          const reviewProgress = events.findLast((event) => {
+            if (event.kind === 'task')
+              return (event.payload as { kind?: string }).kind === 'format-image-delivered'
+            if (event.kind !== 'tool') return false
+            const value = event.payload as { stage?: string; toolName?: string }
+            return value.stage === 'completed' &&
+              ['docs_format_apply', 'docs_format_observe', 'docs_format_finish', 'office_get_render_status'].includes(value.toolName ?? '')
+          })
+          if (reviewProgress) workflowTask.wordReviewProgressAt = reviewProgress.createdAt
+          const review = events.findLast((event) => {
+            if (event.kind !== 'tool') return false
+            const value = event.payload as { stage?: string; toolName?: string }
+            return value.stage === 'completed' &&
+              ['docs_format_apply', 'docs_format_observe', 'docs_format_finish', 'office_get_render_status'].includes(value.toolName ?? '')
+          })?.payload as { result?: { pageCount?: number; observedPages?: unknown[] }; toolName?: string } | undefined
+          const audit = events.findLast(event => {
+            if (event.kind !== 'tool') return false
+            const value = event.payload as { stage?: string; toolName?: string; result?: { saveState?: string; mutated?: boolean } }
+            return value.stage === 'completed' &&
+              ((value.toolName === 'docs_format_apply' && value.result?.mutated === true) ||
+               (value.toolName === 'docs_format_finish' && value.result?.saveState === 'deferred'))
+          })?.payload as { toolName?: string; result?: { complete?: boolean; detail?: string } } | undefined
+          if (review?.toolName !== 'docs_format_apply' && review?.result &&
+              typeof review.result.pageCount === 'number' && Array.isArray(review.result.observedPages)) {
+            const result = audit?.toolName === 'docs_format_finish' ? audit.result : undefined
+            workflowTask.wordReview = {
+              reviewed: review.result.observedPages.length,
+              total: review.result.pageCount,
+              ...(result?.complete === true ? { nativeAuditPassed: true } : {}),
+              ...(typeof result?.detail === 'string' ? { auditDetail: result.detail } : {}),
+            }
+          }
+          const draft = events.findLast((event) => {
+            if (event.kind !== 'tool') return false
+            const value = event.payload as { stage?: string; toolName?: string }
+            return value.stage === 'completed' && value.toolName === 'template_submit'
+          })?.payload as { result?: { emptyDraft?: unknown } } | undefined
+          if (typeof draft?.result?.emptyDraft === 'string')
+            workflowTask.wordTemplateDraft = draft.result.emptyDraft
+          return { ok: true, workflowTask }
+        }
         case 'run.start': {
           if (command.skillIds?.length) {
             const known = this.host.skills.list({ limit: 1000 })
@@ -2231,6 +2625,13 @@ export class AgentRuntimeService {
           const signal = pending.abort.signal
           if (signal.aborted) throw cancelledStart()
           let prompt = command.prompt
+          if (targetScope.projectWorkspaceId && !this.host.index.getConversation(targetScope).sourceSelection) {
+            const { brief, facts, writingStyles } = this.host.index.getWorkspace(ACCOUNT, targetScope.projectWorkspaceId)
+            const style = writingStyles?.profiles.find(item => item.name === writingStyles.active)
+            if (brief || style) prompt += '\n\n[Workspace writing brief · defaults for this request]\n' +
+              [brief, style && ('Style: ' + style.name + '\n' + style.rules)].filter(Boolean).join('\n')
+            if (facts?.length) prompt += '\n\nThis folder has user-confirmed facts and terms. Consult folder_facts for relevant entries, use folder_check_facts to compare explicit manuscript fields against a confirmed card, and use folder_check_sources before relying on an old source version.'
+          }
           const reviewDecisions = this.host.recordReviewDecision ? [] :
             this.fallbackReviewDecisions.get(scopeKey(targetScope))?.filter((item) => !item.deliveredToRunId) ?? []
           if (reviewDecisions.length) prompt += formatReviewDecisionPromptSuffix(reviewDecisions)
@@ -2240,11 +2641,13 @@ export class AgentRuntimeService {
             scope: targetScope,
             requestId: command.requestId,
             prompt,
+            ...(targetScope.projectWorkspaceId ? { userPrompt: command.prompt } : {}),
             ...(scopeQuote ? { scopeQuote } : {}),
             entryChannel,
             options: {
               presentationMode: command.presentationMode ?? 'auto',
               skillIds: command.skillIds ?? [],
+              ...(command.taskModel ? { taskModel: command.taskModel } : {}),
               ...(command.focusToken ? { focusToken: command.focusToken } : {}),
             },
           }, signal), { signal })
@@ -2407,7 +2810,7 @@ export class AgentRuntimeService {
         case 'tools.list': {
           if (!this.host.listTools)
             throw new Error('CAPABILITY_UNSUPPORTED: tool listing is unavailable')
-          return { ok: true, toolPalette: await this.host.listTools(this.resolveScope(required(), 'history')) }
+          return { ok: true, toolPalette: await this.host.listTools(this.resolveScope(this.editScope(client, required()), 'history')) }
         }
         case 'skills.load': {
           if (this.host.isSkillEnabled && !this.host.isSkillEnabled(command.skillId)) {
@@ -2424,10 +2827,12 @@ export class AgentRuntimeService {
           break
         }
         case 'resources.pick': {
+          if (this.host.index.getConversation(required()).sourceSelection)
+            throw new Error('CAPABILITY_DENIED: 请在会话菜单选择资料并建立新的限定问答。')
           if (!this.host.pickResources)
             throw new Error('CAPABILITY_UNSUPPORTED: resource selection is unavailable')
           const result = await this.host.pickResources(client.wc, required(), command.selection)
-          notice = result.notices.join('\n') || `已附加 ${result.attached} 份材料。`
+          notice = result.notices.join('\n') || undefined
           break
         }
         case 'resources.preview': {

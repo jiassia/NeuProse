@@ -4,8 +4,10 @@ import { clampAnchorMenuPosition, VIEWPORT_SAFE_MARGIN } from '../menu'
 import { useDismissablePopover } from '../popover-dismiss'
 import { PanelIcon } from './panel-icons'
 import { aggregateUsage, usageFields } from './usage-projection'
+import { agentModelLabels } from '../agent-model-labels'
 
-type Usage = NonNullable<ReturnType<typeof aggregateUsage>>
+type UsageSummary = NonNullable<ReturnType<typeof aggregateUsage>>
+type Usage = Omit<UsageSummary, 'models' | 'unknownModelRequests'> & Partial<Pick<UsageSummary, 'models' | 'unknownModelRequests'>>
 
 interface PopoverPosition {
   left: number
@@ -16,6 +18,7 @@ interface PopoverPosition {
 
 export function TurnUsagePopover({ usage }: { readonly usage: Usage }): React.JSX.Element {
   const [open, setOpen] = useState(false)
+  const modelLabels = agentModelLabels()
   const [position, setPosition] = useState<PopoverPosition | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const popoverRef = useRef<HTMLDivElement>(null)
@@ -167,6 +170,14 @@ export function TurnUsagePopover({ usage }: { readonly usage: Usage }): React.JS
             <span>本次用量</span>
             <span className="asp-popover-meta">{usage.modelRequests} 次请求</span>
           </div>
+          {usage.modelRequests > 0 && (usage.models !== undefined || usage.unknownModelRequests !== undefined) && <div className="asp-usage-models" data-testid="agent-usage-models">
+            <span>{modelLabels.usage}</span>
+            {usage.models?.map(model => <div key={JSON.stringify([model.connection, model.id, model.vision])}>
+              <bdi>{[model.connection, model.id].filter(Boolean).join(' · ')}</bdi>
+              {' · '}{model.requests}{model.vision === undefined ? '' : ` · ${model.vision ? modelLabels.vision : modelLabels.text}`}
+            </div>)}
+            {(usage.unknownModelRequests ?? 0) > 0 && <div>{modelLabels.unknown} · {usage.unknownModelRequests}</div>}
+          </div>}
           {usageFields.map(([field, label]) => {
             const val = usage.reported[field]
             return (

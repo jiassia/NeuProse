@@ -105,7 +105,7 @@ export interface PresentationToolInputMap {
   }
   ppt_finalize: { draftId: string; expectedDraftRevision: string; attestationId: string }
   office_save: { workspaceId: string; expectedRevision: string; destinationResourceId: string }
-  ppt_read_notes: { resourceId: string; slideIds: string[]; layer: InspectLayer }
+  ppt_read_notes: { resourceId: string; slideIds: string[]; layer: InspectLayer; targetMinutes?: number }
 }
 export type PresentationToolName = keyof PresentationToolInputMap
 
@@ -395,7 +395,7 @@ const schemas: Record<PresentationToolName, Schema> = {
     },
     destinationResourceId: identity,
   }),
-  ppt_read_notes: exact(inspect),
+  ppt_read_notes: exact({ ...inspect, targetMinutes: { type: 'number', minimum: 1 / 60, maximum: 1440 } }, ['targetMinutes']),
 }
 const descriptions: Record<PresentationToolName, string> = {
   draft_put_json:
@@ -439,7 +439,7 @@ const descriptions: Record<PresentationToolName, string> = {
     'Mark the exact draft revision ready only with a current whole-deck host attestation whose status=passed and whose requiredCheckIds all have passed checks for every planned page. Required even after ppt_publish_draft(mode=new) preview commits before finishing or calling office_save. Never finalize a failed proof, even when scope=deck and its revision is current. Repair supported failures in the existing draft within existing budgets, then validate, measure, compile, render and run ppt_check to obtain a new current proof. Schema or font corrections made before the first visual QA feedback do not constitute a visual QA repair round.',
   office_save:
     'Save an authorized immutable revision to an authorized destination resource and return a save receipt. After publishing, immediately call office_get_context and copy its latest native revision exactly into expectedRevision; do not use the draft revision or Scene hash.',
-  ppt_read_notes: 'Read actual native speaker notes and their page mapping.',
+  ppt_read_notes: 'Read native speaker notes and their page mapping. Set targetMinutes to estimate delivery time for the requested slides, identify missing scripts and find a candidate for shortening.',
 }
 const writes = new Set<PresentationToolName>([
   'draft_put_json',
@@ -982,7 +982,7 @@ export function createPresentationToolset<C extends PresentationRuntimeContext>(
                   ...(corrections?.length ? {
                     textCorrectionDetail: REQUIRED_SCENE_TEXT_CORRECTION_DETAIL,
                   } : {}),
-                  next: `${initialPatch ? 'The first patch compiled only targetSlideIds. ' : ''}Call ppt_measure_layout with { draftId, sceneResourceId } using the IDs returned here (optionally add targetSlideIds). You can also use this merged sceneResourceId with ppt_compile_scene for any remaining uncompiled pages at the returned revision. Render and run whole-deck QA before finalizing.`,
+                  next: `${initialPatch ? 'The first patch compiled only targetSlideIds. ' : ''}Call ppt_measure_layout with { draftId, sceneResourceId } using the IDs returned here (optionally add targetSlideIds). You can also use this merged sceneResourceId with ppt_compile_scene with the remaining uncompiled page IDs in targetSlideIds at the returned revision. Render and run whole-deck QA before finalizing.`,
                 }
               }
             }

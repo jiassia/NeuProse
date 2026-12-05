@@ -1,5 +1,6 @@
 import React, { useState, useRef, useLayoutEffect, useMemo, useEffect } from 'react'
 import type { Lang } from '@neuprose/i18n'
+import type { AgentUsageProjection } from '../../../../packages/agent-runtime/src/ui-contracts'
 import type {
   AiV3Message,
   DocumentKind,
@@ -107,6 +108,8 @@ function AssistantStreamingMarkdown({
 }
 
 export interface AiV3MessageListProps {
+  readonly runUsage?: readonly AgentUsageProjection[] | undefined
+  readonly renderAttachments?: (runId: string) => React.ReactNode
   readonly documentId?: string | undefined
   readonly documentKind?: DocumentKind | 'workspace' | undefined
   readonly conversationId?: string | undefined
@@ -192,21 +195,23 @@ function TurnOutcome({
     (task.quality.checked.length > 0 || task.quality.notRun.length > 0) ? task.quality : undefined
   const saved = task.status === 'saved' && task.savedRevision
   const impacts = task.impacts ?? []
-  if (!notices.length && !quality && !saved && impacts.length === 0) return null
+  const canUndoRun = Boolean(task.undoRunId && onUndo)
+  if (!notices.length && !quality && !saved && impacts.length === 0 && !canUndoRun && !task.documentResult) return null
 
   return (
     <div className="ai-turn-extras asp-outcome">
+      {task.documentResult}
       {notices.map((n, i) => (
         <div key={i} className={`ai-turn-inline-notice asp-notice ${n.tone}`}>
           <PanelIcon name={n.tone === 'info' ? 'eye' : 'exclaim-circle'} size={15} />
           <span>{n.text}</span>
         </div>
       ))}
-      {(impacts.length > 0 || saved || quality) && (
+      {(impacts.length > 0 || saved || quality || canUndoRun) && (
         <div className="ai-turn-impact-box asp-outcome-card">
-          {impacts.length > 0 && (
+          {(impacts.length > 0 || canUndoRun) && (
             <div className="asp-outcome-head">
-              <span className="asp-outcome-title">已修改 {impacts.length} 处</span>
+              <span className="asp-outcome-title">{impacts.length ? `已修改 ${impacts.length} 处` : '已修改文档'}</span>
               {onUndo && (
                 <button type="button" className="ai-v3-btn-undo asp-text-btn" onClick={onUndo}>
                   <PanelIcon name="undo" size={14} />
@@ -287,6 +292,7 @@ function TurnStatus({ status }: { readonly status: TaskStatus }) {
 }
 
 export function AiV3MessageList({
+  renderAttachments,
   documentId = '',
   documentKind = 'workspace',
   conversationId = '',
@@ -294,6 +300,7 @@ export function AiV3MessageList({
   messages,
   conversationExtra,
   task,
+  runUsage,
   allSubagents = [],
   navs,
   onUndo,
@@ -310,6 +317,13 @@ export function AiV3MessageList({
   const scope = JSON.stringify([documentId, conversationId])
 
   const turns = useMemo(() => groupConversationTurns(messages), [messages])
+  const attachmentOwners = useMemo(() => {
+    const owners = new Map<string, string>()
+    for (const msg of messages) {
+      if (msg.role === 'user' && msg.runId && !owners.has(msg.runId)) owners.set(msg.runId, msg.id)
+    }
+    return owners
+  }, [messages])
 
   const recordPosition = () => {
     const node = viewport.current
@@ -453,6 +467,7 @@ export function AiV3MessageList({
                 : msg.text
               return (
                 <div key={turn.key} className="ai-v3-message user asp-msg-user">
+                  {msg.runId && attachmentOwners.get(msg.runId) === msg.id && renderAttachments?.(msg.runId)}
                   <div className="ai-v3-message-bubble asp-bubble">
                     {msg.scope && (
                       <section className="ai-v3-message-quote asp-bubble-quote" aria-label="引用内容">
@@ -461,13 +476,13 @@ export function AiV3MessageList({
                           <span>{msg.scope.label}</span>
                         </div>
                         {msg.scope.details && (
-                          <div className="ai-v3-message-quote-text asp-bubble-quote-text" tabIndex={0}>
+                          <div className="ai-v3-message-quote-text asp-bubble-quote-text" dir="auto" tabIndex={0}>
                             {msg.scope.details}
                           </div>
                         )}
                       </section>
                     )}
-                    {msg.text.trim() && <div className="ai-v3-user-text">{msg.text}</div>}
+                    {msg.text.trim() && <div className="ai-v3-user-text" dir="auto">{msg.text}</div>}
                   </div>
                   {(msg.text.trim() || msg.undelivered) && (
                     <div className="ai-v3-message-meta asp-actions user-hover-meta">
@@ -497,7 +512,8 @@ export function AiV3MessageList({
               if (isLatestTurn && activeTask?.subagents?.length) return activeTask.subagents
               return []
             })()
-            const activeUsage = activeTask ? aggregateUsage(activeTask.usage) : undefined
+            const turnUsage = turn.runId ? runUsage?.filter(item => item.runId === turn.runId) : undefined
+            const activeUsage = aggregateUsage(turnUsage?.length ? turnUsage : activeTask?.usage)
             const showStatus = Boolean(
               activeTask &&
                 activeTask.status !== 'idle' &&
@@ -574,7 +590,7 @@ export function AiV3MessageList({
                       )}
                     </React.Fragment>
                   ) : block.text.trim() ? (
-                    <div key={block.key} className="ai-v3-message-bubble asp-reply">
+                    <div key={block.key} className="ai-v3-message-bubble asp-reply" dir="auto">
                       {block.followedByWork && (
                         <div className="asp-prior-phase-label">前一阶段回复 · 后续仍有操作</div>
                       )}

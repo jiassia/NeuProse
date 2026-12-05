@@ -1,0 +1,261 @@
+{
+  "schemaVersion": "1.0",
+  "ledgerId": "native-demo-ledger",
+  "revision": 1,
+  "sourceStatus": "demo",
+  "sources": [
+    {
+      "id": "demo-source",
+      "kind": "demo",
+      "label": "设计包内模拟数据，不用于事实陈述",
+      "locator": "generated-example"
+    }
+  ],
+  "claims": [
+    {
+      "id": "claim-cover-title",
+      "text": "可编辑 PPT 契约示例",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-cover-subtitle",
+      "text": "3 页结构示例 · 所有数据均为模拟",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-cover-source",
+      "text": "用于校验结构，不是已生成的成品 PPT。",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-chart-main",
+      "text": "A组10个，B组20个，C组30个。",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-chart-title",
+      "text": "模拟数据对比",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-chart-data",
+      "text": "模拟示例：A组10个，B组20个，C组30个。",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-flow-title",
+      "text": "对象编译流程",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": false
+    },
+    {
+      "id": "claim-label-1",
+      "text": "内容账本",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-label-2",
+      "text": "原生对象",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-label-3",
+      "text": "校验",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-edge-1",
+      "text": "流程连接 node-1 → node-2",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-edge-2",
+      "text": "流程连接 node-2 → node-3",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    },
+    {
+      "id": "claim-flow-source",
+      "text": "示例流程，连线绑定节点 ID；不使用流程图截图。",
+      "sourceIds": [
+        "demo-source"
+      ],
+      "required": true
+    }
+  ],
+  "datasets": [
+    {
+      "id": "demo-counts",
+      "categories": [
+        "A组",
+        "B组",
+        "C组"
+      ],
+      "series": [
+        {
+          "name": "数量",
+          "values": [
+            10,
+            20,
+            30
+          ]
+        }
+      ],
+      "unit": "个",
+      "sourceIds": [
+        "demo-source"
+      ]
+    }
+  ],
+  "slideOrder": [
+    "s-cover",
+    "s-chart",
+    "s-flow"
+  ],
+  "requirements": [
+    {
+      "id": "req-cover-title",
+      "slideId": "s-cover",
+      "elementId": "cover-title",
+      "claimId": "claim-cover-title",
+      "kind": "exact-text",
+      "expectedText": "可编辑 PPT 契约示例",
+      "minFontPt": 18
+    },
+    {
+      "id": "req-cover-subtitle",
+      "slideId": "s-cover",
+      "elementId": "cover-subtitle",
+      "claimId": "claim-cover-subtitle",
+      "kind": "exact-text",
+      "expectedText": "3 页结构示例 · 所有数据均为模拟",
+      "minFontPt": 18
+    },
+    {
+      "id": "req-cover-source",
+      "slideId": "s-cover",
+      "elementId": "cover-source",
+      "claimId": "claim-cover-source",
+      "kind": "exact-text",
+      "expectedText": "用于校验结构，不是已生成的成品 PPT。",
+      "minFontPt": 14
+    },
+    {
+      "id": "req-chart-main",
+      "slideId": "s-chart",
+      "elementId": "chart-main",
+      "claimId": "claim-chart-main",
+      "kind": "chart-data",
+      "dataRef": "demo-counts"
+    },
+    {
+      "id": "req-chart-title",
+      "slideId": "s-chart",
+      "elementId": "chart-title",
+      "claimId": "claim-chart-title",
+      "kind": "exact-text",
+      "expectedText": "模拟数据对比",
+      "minFontPt": 18
+    },
+    {
+      "id": "req-chart-data",
+      "slideId": "s-chart",
+      "elementId": "chart-data",
+      "claimId": "claim-chart-data",
+      "kind": "exact-text",
+      "expectedText": "模拟示例：A组10个，B组20个，C组30个。",
+      "minFontPt": 18
+    },
+    {
+      "id": "req-node-1",
+      "slideId": "s-flow",
+      "elementId": "label-1",
+      "claimId": "claim-label-1",
+      "kind": "exact-text",
+      "expectedText": "内容账本",
+      "minFontPt": 18,
+      "containerId": "node-1"
+    },
+    {
+      "id": "req-node-2",
+      "slideId": "s-flow",
+      "elementId": "label-2",
+      "claimId": "claim-label-2",
+      "kind": "exact-text",
+      "expectedText": "原生对象",
+      "minFontPt": 18,
+      "containerId": "node-2"
+    },
+    {
+      "id": "req-node-3",
+      "slideId": "s-flow",
+      "elementId": "label-3",
+      "claimId": "claim-label-3",
+      "kind": "exact-text",
+      "expectedText": "校验",
+      "minFontPt": 18,
+      "containerId": "node-3"
+    },
+    {
+      "id": "req-edge-1",
+      "slideId": "s-flow",
+      "elementId": "edge-1",
+      "claimId": "claim-edge-1",
+      "kind": "flow-edge",
+      "fromId": "node-1",
+      "toId": "node-2"
+    },
+    {
+      "id": "req-edge-2",
+      "slideId": "s-flow",
+      "elementId": "edge-2",
+      "claimId": "claim-edge-2",
+      "kind": "flow-edge",
+      "fromId": "node-2",
+      "toId": "node-3"
+    },
+    {
+      "id": "req-flow-source",
+      "slideId": "s-flow",
+      "elementId": "flow-source",
+      "claimId": "claim-flow-source",
+      "kind": "exact-text",
+      "expectedText": "示例流程，连线绑定节点 ID；不使用流程图截图。",
+      "minFontPt": 18
+    }
+  ]
+}

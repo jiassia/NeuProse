@@ -1,7 +1,7 @@
 import { Worker } from 'node:worker_threads'
 import type { Extracted } from './extract'
 import type { WorkerRequest, WorkerResponse } from './extract-worker'
-import { isSupportedTreeFile } from '../folder-tree'
+import { isSupportedTreeFile } from '../folder-entry-filter'
 import { statOrNull, type ScannedFile } from './scan'
 import type { FileIndexStore } from './store'
 

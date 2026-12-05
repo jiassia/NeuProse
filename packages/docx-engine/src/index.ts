@@ -8,6 +8,7 @@ export {
   sfntLineMetrics,
 } from './font-table'
 export { decodeEntities } from './parse-xml-text'
+export { patchParagraphTexts } from './text-patch'
 export { sdtCheckboxGlyphs, sdtCheckboxIsChecked } from './checkbox-control'
 export {
   buildContentControlXml,
@@ -52,7 +53,7 @@ export { assertZipInflatesWithinLimits, assertZipWithinLimits, DOCX_ZIP_LIMITS }
 export { LAZY_MEDIA_SCHEME, isLazyMediaPart, lazyMediaUrl, parseLazyMediaUrl } from './lazy-media'
 export { setAltChunkHtmlConverter, type AltChunkHtmlConverter } from './alt-chunk'
 export { tocLevelOf } from './parse-fields'
-export { EMPTY_EA_THEME_FONT, mergeStyleBorders, themeLangEaSlotFont } from './parse-props'
+export { EMPTY_EA_THEME_FONT, mergeStyleBorders, rawPPrOf, themeLangEaSlotFont } from './parse-props'
 export {
   APP_PROPERTIES_PATH,
   APP_PROPERTY_KEYS,
@@ -121,6 +122,7 @@ export {
   generateTableXml,
   generateTocFieldXml,
   mergePPrFormat,
+  mergeParagraphLayout,
   setPPrChange,
   stripPPrChange,
   paraMarkRevisionXml,
@@ -195,6 +197,9 @@ export {
 export {
   DEFAULT_SECTION,
   applySectionSettings,
+  CONTINUOUS_LINE_NUMBERING_XML,
+  lineNumberingOf,
+  lineNumberingXmlOf,
   applyPageNumType,
   applySectionStartType,
   applyTitlePg,

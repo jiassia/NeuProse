@@ -1,3 +1,4 @@
+import { recordedSlideTargets } from '../shared/rehearsal'
 import { rejectLegacyChatWrite } from '@neuprose/electron-utils'
 
 import { registerAgentWorkspaceIpc, fenceAgentWorkspaceAuthority, requireAgentWorkspaceFence, detachAgentWorkspaceView } from '../../../../packages/electron-utils/src/agent-workspace-main'
@@ -72,7 +73,7 @@ import {
   mapScriptOps,
 } from '@neuprose/pptx-ops'
 import { matchesElementRef } from '@neuprose/pptx-engine/identity'
-import { buildPagePptx, parsePageSpec } from '@neuprose/pipelines/slides'
+import { buildPagePptx, parsePageSpec, readSlideSourceExcerpts } from '@neuprose/pipelines/slides'
 import { convertOdpToPptx } from '../../../../packages/odf2ooxml/src'
 import { convertPptToPptx } from '../../../../packages/ppt2pptx/src'
 import { sniffImageMime } from './media-mime'
@@ -4047,8 +4048,9 @@ export function registerSlidesIpc(): void {
     const session = sessions.get(e.sender.id)
     if (!session) return false
     const slides = session.opened.deck.slides
-    const targets = op.times.filter((t) => slides[t.slideIndex])
-    if (targets.length === 0) return false
+    const targets = op.source ? recordedSlideTargets(op.source, session.path || null, slides, op.times)
+      : op.times.filter((t) => slides[t.slideIndex])
+    if (!targets?.length) return false
     const r = sessionTxn(session, {
       ops: targets.map((t) => ({
         op: 'setAdvanceTime',
@@ -4063,8 +4065,9 @@ export function registerSlidesIpc(): void {
     const session = sessions.get(e.sender.id)
     if (!session) return null
     const slides = session.opened.deck.slides
-    const recorded = op.slides.filter((s) => slides[s.slideIndex])
-    if (recorded.length === 0) return null
+    const recorded = op.source ? recordedSlideTargets(op.source, session.path || null, slides, op.slides)
+      : op.slides.filter((s) => slides[s.slideIndex])
+    if (!recorded?.length) return null
     const r = sessionTxn(session, {
       ops: recorded.flatMap((s) => [
         {
@@ -4264,6 +4267,11 @@ export function registerSlidesIpc(): void {
       ...buildSlideUpdate(session, before),
       sections,
     }
+  })
+
+  ipcMain.handle('slides:get-source-excerpts', (e, partPath: string) => {
+    const slide = sessions.get(e.sender.id)?.opened.deck.slides.find(s => s.path === partPath)
+    return slide ? readSlideSourceExcerpts(slide.bodySuffix) : []
   })
 
   ipcMain.handle('slides:get-notes', (e, slideIndex: number) => {

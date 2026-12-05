@@ -42,3 +42,13 @@ export function selectionOnlyWrites(prompt: string): boolean {
     )
   })
 }
+
+// Explicit author instructions for Word prose edits. Analyze the user's original request
+// so a number mentioned in a workspace brief or in a retrieved source cannot enable it.
+export function preserveWordNumbers(prompt: string): boolean {
+  return /(?:锁定|不得改动|不要改(?:动|写|变)?|不能改(?:动|写|变)?|不改(?:动|写|变)?|保留)(?:文中|原有|所有|全部|原文中?的|原来的|现有的|任何|的|\s)*(?:数字|数值)|(?:数字|数值)(?:均|一律|全部|都)?(?:必须)?(?:保持不变|不变|不能改|不得改)|\b(?:preserve|keep|lock)\s+(?:all\s+|the\s+|original\s+|existing\s+)*(?:numbers|numeric values|figures)\b|\b(?:do not|don't|never)\s+(?:change|alter|modify)\s+(?:any\s+|the\s+|original\s+)*(?:numbers|numeric values)\b/iu.test(prompt)
+}
+
+export function writtenQuantities(text: string): string[] {
+  return text.match(/[$€£¥￥]?[-+−＋－]?[\p{Nd}]+(?:[.,，．:/／–—-][\p{Nd}]+)*(?:\s?(?:个百分点|百分點|百分点|亿元|萬元|万元|美元|人民币|人民幣|倍|%|％|‰|亿|億|万|萬|元|年|月|日))?/gu) ?? []
+}

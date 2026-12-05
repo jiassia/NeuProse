@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
+import { includeReviewedRegions } from '../../shared/reviewed-reading'
 import {
   createLiveAuthorityHandler,
   type LiveAuthoritySource,
@@ -22,6 +23,7 @@ import type { AgentNativeSaveAdapter } from '../../../../../packages/electron-ut
 import type { AgentNativeCheckpointAdapter } from '../../../../../packages/electron-utils/src/agent-workspace-checkpoint-wire'
 import { createPdfLiveFocus, type PdfFocusSelection, type PdfFocusState } from './live-focus'
 import { pdfSelectionQuote } from './selection-quote'
+import { orderPdfTextItems } from '../../../../../packages/file-parse/src/pdf-reading-order'
 
 export interface PdfLiveDependencies {
   api(): PdfAppDeps
@@ -82,7 +84,7 @@ function layoutBlocks(items: TextItem[], edits: EditSnapshot['textEdits']) {
 
 export function projectPdfText(items: TextItem[], edits: EditSnapshot['textEdits']) {
   let text = ''
-  const spans = items.map((item) => {
+  const spans = orderPdfTextItems(items).map((item) => {
     const start = text.length
     text += item.str + (item.hasEOL ? '\n' : ' ')
     return { start, end: text.length - 1, item }
@@ -151,7 +153,7 @@ export function createPdfLiveAuthority(deps: PdfLiveDependencies) {
       masked: api.pageOrder().filter((i) => deps.hasPendingRedaction?.(i)),
       extra: deps.extraState?.(),
       readOnly: api.readOnly(),
-      ocr: api.pageOrder().map((page) => [page, api.ocrText(page)]),
+      ocr: api.pageOrder().map((page) => [page, api.ocrText(page), api.confirmedReading?.(page), api.reviewedRegions?.(page)]),
     })
     if (doc !== lastDocument || state !== lastState) {
       lastDocument = doc
@@ -238,9 +240,11 @@ export function createPdfLiveAuthority(deps: PdfLiveDependencies) {
       state.textEdits.filter((edit) => edit.input.pageIndex === pageIndex),
     )
     const ocr = api.ocrText(pageIndex)
+    const confirmed = api.confirmedReading?.(pageIndex)
+    const regions = api.reviewedRegions?.(pageIndex) ?? []
     const recovered = !projected.text && ocr
     const missing = [...projected.unavailableReasons]
-    if (!blank && !projected.text && !ocr)
+    if (!blank && !projected.text && !ocr && !confirmed)
       missing.push(
         `Page ${visiblePage} has no text layer or completed OCR; its image content remains unread`,
       )
@@ -266,8 +270,8 @@ export function createPdfLiveAuthority(deps: PdfLiveDependencies) {
             ),
           }
         : {}),
-      text: recovered || projected.text,
-      textOrigin: recovered ? 'completed-ocr' : blank ? 'native-blank' : 'pdf-text-layer',
+      text: includeReviewedRegions(confirmed ?? (recovered || projected.text), regions),
+      textOrigin: confirmed !== undefined ? 'user-confirmed' : recovered ? 'completed-ocr' : blank ? 'native-blank' : 'pdf-text-layer',
       insertedText: inserts.map(({ id, input }) => ({ id, ...input })),
       fields,
       annotations,

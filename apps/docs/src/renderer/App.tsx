@@ -21,6 +21,9 @@ import type { Editor } from '@tiptap/core'
 import { handleDocsControl, type ControlRequest } from './control'
 import { DOMParser as PmDOMParser, type Mark as PmMark, Slice as PmSlice } from '@tiptap/pm/model'
 import { NodeSelection, TextSelection, type Command, type Transaction } from '@tiptap/pm/state'
+import { closeHistory } from '@tiptap/pm/history'
+import { attachTiptapInlineCompletion } from '@neuprose/ui/inline-completion'
+import { canCompleteWordParagraph, normalizeWordCompletion, wordCompletionContext } from './editor/inline-completion'
 import {
   Dropdown,
   ImageViewer,
@@ -33,6 +36,7 @@ import {
 import { commentAnchors, commentIdsAt, wordRangeAtCaret } from './editor/comments'
 import { setFieldInstr, toggleAllFieldCodes, type FieldRange } from './editor/field-codes'
 import { linkTarget } from './editor/link-actions'
+import { openAuthoredCitation } from '@neuprose/ui'
 import { FieldDialog } from './components/FieldDialog'
 import { markdownPasteHtml } from './editor/markdown-paste'
 import { pasteTextSlice, singleCellPasteText } from './editor/paste-text'
@@ -68,6 +72,8 @@ import {
   applySectionSettings,
   applySectionStartType,
   applyTitlePg,
+  lineNumberingOf,
+  lineNumberingXmlOf,
   verifyProtectionPassword,
   type Block,
   type CommentInfo,
@@ -119,6 +125,12 @@ import { projectedSelectionText } from './ai/selection-quote'
 import { wordSelectionPreview } from './ai/selection-preview'
 import { isBlankDocument } from './ai/protocol'
 import { AiPanel, aiRevisionAuthor } from './ai/AiPanel'
+import type { BackgroundWorkflowControls } from '@neuprose/ui'
+import { WordFormatGallery, WordTemplateChatResult } from './ai/WordFormatGallery'
+import { renderWordSnapshot } from './ai/visual'
+import { beginFormatTask, endFormatTask, formatTaskNeedsManualSave, undoFormatTask, type FormatSectionAccess } from './ai/format-task'
+import { formatModules, formatTaskPrompt } from '../shared/format-task'
+import type { WordTemplate } from '../shared/word-templates'
 import type {
   AiCommentsAccess,
   AiDocExtras,
@@ -428,6 +440,7 @@ import {
 } from './editor/active-editor'
 import { installSelectionBar } from './editor/selection-bar'
 import type { CompareEntry } from './editor/compare'
+import { writeChapterCard } from './editor/chapter-cards'
 import { collectHeadings } from './editor/headings'
 import { applyTocPageDisplays, backfillTocPageDom } from './editor/toc-refresh'
 import { setSelectionAlign } from './editor/direction'
@@ -513,6 +526,7 @@ import {
 } from './doc-state'
 import {
   applyAiDocContent as applyAiDocContentImpl,
+  buildDocBytes,
   exportPdf as exportPdfImpl,
   exportHtml as exportHtmlImpl,
   exportMarkdown as exportMarkdownImpl,
@@ -791,6 +805,13 @@ export function App() {
   spellcheckActiveRef.current = spellcheckActive
 
   const [aiPanelKey, setAiPanelKey] = useState(0)
+  const [wordTemplateSlot, setWordTemplateSlot] = useState<HTMLDivElement | null>(null)
+  const [draftReview, setDraftReview] = useState<{ panelKey: number; template: WordTemplate }>()
+  const [wordWorkflow, setWordWorkflow] = useState<{ key: number; controls: BackgroundWorkflowControls }>()
+  const [wordWorkflowBusy, setWordWorkflowBusy] = useState(false)
+  const receiveWordWorkflow = useCallback((controls: BackgroundWorkflowControls) => {
+    setWordWorkflow({ key: aiPanelKey, controls })
+  }, [aiPanelKey])
   const [ribbonTabRequest, setRibbonTabRequest] = useState<{ tab: string; nonce: number } | null>(
     null,
   )
@@ -1182,6 +1203,7 @@ export function App() {
     text: string
     nonce: number
     autoRun?: boolean
+    wordFormat?: { panelKey: number; template: WordTemplate; command: string }
   } | null>(null)
 
   const [docCss, setDocCss] = useState('')
@@ -1971,6 +1993,24 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [editor, readMode, isProtected])
 
+  const completionDocumentKey = doc?.filePath ?? doc?.hash
+  useEffect(() => {
+    if (!editor || !window.inlineCompletion || !completionDocumentKey || docLoading || tornDown ||
+        readMode || isProtected || viewMode === 'outline' || revisionDisplay === 'original') return
+    const completion = attachTiptapInlineCompletion({
+      editor,
+      api: window.inlineCompletion,
+      mode: 'word',
+      closeHistory,
+      getDocumentKey: () => completionDocumentKey,
+      canSuggest: (current) => !isPhasedContentPending() && canCompleteWordParagraph(current),
+      hasPriorityInteraction: () => !!document.querySelector('.ctx-menu, .modal, [aria-modal="true"]'),
+      getContext: wordCompletionContext,
+      normalizeSuggestion: normalizeWordCompletion,
+    })
+    return () => completion.destroy()
+  }, [editor, completionDocumentKey, docLoading, tornDown, readMode, isProtected, viewMode, revisionDisplay])
+
   useEffect(() => {
     if (!editor) return
     const storage = editor.storage.trackChanges as TrackChangesStorage
@@ -2071,6 +2111,28 @@ export function App() {
 
   const fileCtxRef = useRef<FileActionContext>(null as unknown as FileActionContext)
   const agentSaveIntentRevisionRef = useRef(0)
+  const formatSections: FormatSectionAccess = {
+    read: () => fileCtxRef.current.sections.map(s =>
+      s.lineNumberingOverride === undefined ? lineNumberingXmlOf(s.sectPrXml) : s.lineNumberingOverride),
+    write: tags => {
+      const ctx = fileCtxRef.current
+      if (ctx.sections.length !== tags.length) throw new Error('文档分节已变化。')
+      const next = ctx.sections.map((s, index) => {
+        const tag = tags[index]!
+        const original = lineNumberingXmlOf(s.sectPrXml)
+        if (tag === (s.lineNumberingOverride === undefined ? original : s.lineNumberingOverride)) return s
+        return { ...s, lineNumberingOverride: tag === original ? undefined : tag,
+          settings: { ...s.settings, lineNumbers: tag ? lineNumberingOf(tag) : undefined } }
+      })
+      ctx.sections = next
+      setSections(next)
+      if (ctx.section) {
+        const section = { ...ctx.section, lineNumbers: next.at(-1)?.settings.lineNumbers }
+        ctx.section = section
+        setSection(section)
+      }
+    },
+  }
 
   const liveStylesRef = useRef<{ parsed: ParsedDocFull; styles: Map<string, StyleInfo> } | null>(
     null,
@@ -5555,6 +5617,8 @@ export function App() {
       setSelectionWordCount(selectedWordCount(editor.state.doc, editor.state.selection))
     }
     const onUpdate = () => {
+      // A review decision can move every subsequent range before the word count refreshes.
+      if (doc && showReviewPane) setRevisionRanges(revisionsOfDoc(editor.state.doc))
       if (!timer) timer = window.setTimeout(refresh, WORD_COUNT_THROTTLE_MS)
     }
     refresh()
@@ -5563,7 +5627,7 @@ export function App() {
       window.clearTimeout(timer)
       editor.off('update', onUpdate)
     }
-  }, [editor, doc, docLoading])
+  }, [editor, doc, docLoading, showReviewPane])
 
   const openStats = useCallback(() => {
     if (!editor) return
@@ -5616,7 +5680,7 @@ export function App() {
     const offCheck = window.desktop.onCloseCheck?.(() => {
       window.desktop.reportCloseCheck({
         dirty: !!doc && (anyDirtyRef.current || dirtyRef.current),
-        autoSave: autoSave && !!doc?.filePath,
+        autoSave: autoSave && !!doc?.filePath && !formatTaskNeedsManualSave(editor),
         filePath: doc?.filePath ?? null,
       })
     })
@@ -5635,12 +5699,12 @@ export function App() {
       offCheck?.()
       offSave?.()
     }
-  }, [doc, save, autoSave])
+  }, [doc, save, autoSave, editor])
 
   useEffect(() => {
     if (tornDown || !autoSave || !doc || !doc.filePath) return
     const tick = () => {
-      if (!isDocDirty(fileCtxRef.current)) return
+      if (!isDocDirty(fileCtxRef.current) || formatTaskNeedsManualSave(editor)) return
       if (editor?.view.composing) return
       const active = document.activeElement as HTMLElement | null
       if (active?.closest('td[contenteditable], .doc-textbox')) return
@@ -6169,6 +6233,7 @@ export function App() {
 
   const openLink = useCallback(
     (href: string, tocTitle = '') => {
+      if (openAuthoredCitation(href, message => showToast(message, 'error'))) return
       const target = linkTarget(href)
       if (target?.kind === 'external') window.open(target.url)
       else if (target?.kind === 'anchor' || tocTitle) {
@@ -7188,7 +7253,7 @@ export function App() {
     editor.on('transaction', invalidate)
     return () => { window.clearTimeout(timer); editor.off('transaction', invalidate) }
   }, [chatSelection, editor])
-  const agentFocusCaptureRef = useRef<(() => string) | undefined>(undefined)
+  const agentFocusCaptureRef = useRef<((selectionOnly?: boolean) => string) | undefined>(undefined)
   const agentAccessRef = useRef({
     ready: false,
     readMode,
@@ -7232,6 +7297,7 @@ export function App() {
       comments: () => agentAccessRef.current.comments,
       headerFooter: () => agentAccessRef.current.headerFooter,
       pageSetup: () => agentAccessRef.current.pageSetup,
+      formatSections,
       extras: () => agentAccessRef.current.extras,
       notes: () => agentAccessRef.current.notes,
       track: () =>
@@ -7963,6 +8029,7 @@ export function App() {
 .editor-scroll .doc-page.measuring-columns { column-count: auto; width: ${colFlow.colWidthPx + twipsToPx(canvasSection?.marginLeft ?? section?.marginLeft ?? 0) + twipsToPx(canvasSection?.marginRight ?? section?.marginRight ?? 0)}px; }`}</style>
       )}
       <Ribbon
+        wordTemplateSlotRef={setWordTemplateSlot}
         actionsRef={ribbonActionsRef}
         quickActions={quickActions}
         mergeSource={mergeSource}
@@ -8049,12 +8116,53 @@ export function App() {
         {...ribbonActions}
       />
 
+      <WordFormatGallery key={aiPanelKey} editable={!!doc && editor.isEditable && !isBlankDocument(editor)}
+        requestedDraft={draftReview?.panelKey === aiPanelKey ? draftReview.template : undefined}
+        tracked={trackChanges || trackChangesForced || isProtected} slot={wordTemplateSlot}
+        revealProgress={() => setShowAi(true)}
+        onSelectTemplate={(template, command, instructions) => {
+          setChatSelection(null)
+          setShowAi(true)
+          setAiPreset({ text: command + '\n' + instructions, nonce: Date.now(),
+            wordFormat: { panelKey: aiPanelKey, template, command } })
+        }}
+        controls={wordWorkflow?.key === aiPanelKey ? wordWorkflow.controls : undefined} onBusy={setWordWorkflowBusy} />
+
       <div className="app-main">
         {doc && (
           <div className={`ai-dock${showAi ? '' : ' collapsed ai-dock-off'}`}>
             {/* always mounted: collapse must not drop state or in-flight runs */}
             <AiPanel
               key={aiPanelKey}
+              onBackgroundWorkflow={receiveWordWorkflow}
+              backgroundWorkflowActive={wordWorkflowBusy}
+              renderWordTemplateResult={value => <WordTemplateChatResult value={value}
+                onReview={template => setDraftReview({ panelKey: aiPanelKey, template })} />}
+              undoDocumentRun={runId => {
+                try {
+                  undoFormatTask(editor, runId)
+                  return true
+                } catch (error) {
+                  showToast(error instanceof Error ? error.message : String(error), 'error')
+                  return false
+                }
+              }}
+              prepareChatPrompt={({ text, requestId, steering, quoted }) => {
+                const draft = aiPreset?.wordFormat
+                const [command, ...instructions] = text.trim().split('\n')
+                if (!draft || draft.panelKey !== aiPanelKey || draft.command !== command?.trim()) return
+                if (steering || quoted) throw new Error('请结束当前任务并取消引用后，再发送全文排版指令。')
+                if (trackChanges || trackChangesForced || isProtected || !editor.isEditable)
+                  throw new Error('全文排版需要可编辑的文档，并关闭修订。')
+                const rules = draft.template.rules
+                const requirement = instructions.join('\n').trim()
+                if (requirement.length > 500) throw new Error('排版补充要求最多 500 字。')
+                const intent = { id: requestId, template: 'custom' as const,
+                  modules: formatModules(rules), rules, requirement, chatPrompt: text }
+                beginFormatTask(editor, intent, false, true, draft.template)
+                return { prompt: formatTaskPrompt(intent),
+                  onStartError: () => endFormatTask(editor, undefined, requestId) }
+              }}
               selection={chatSelection}
               onDismissSelection={() => setChatSelection(null)}
               editor={editor}
@@ -8110,6 +8218,19 @@ export function App() {
             )}
             {doc && showNav && (
               <NavPane
+                comments={comments}
+                onDraftChapter={aiSidebarEnabled ? notes => {
+                  const { from, to } = editor.state.selection
+                  const text = projectedSelectionText(editor, from, to, doc.parsed.blocks)
+                  const focusToken = text.trim() && agentFocusCaptureRef.current?.(true)
+                  if (!focusToken) return
+                  setChatSelection({ text, focusToken, preview: wordSelectionPreview(editor, from, to, text, doc.parsed.blocks) })
+                  setShowAi(true)
+                  setAiPreset({ text: [t('appChapterDraftPrompt'), notes].filter(Boolean).join('\n'), nonce: Date.now() })
+                } : undefined}
+                onChapterChange={(pos, node, text, done) => writeChapterCard(
+                  { ...reviewCtxRef.current, comments: commentsLiveRef.current }, pos, node, text, done,
+                )}
                 editor={editor}
                 doc={editor.state.doc}
                 zoom={zoom / 100}
@@ -8831,6 +8952,11 @@ export function App() {
 
       {doc && showPagePreview && section && (
         <PaginationPreview
+          loadNativeWordPdf={/^win/i.test(navigator.platform) ? async () => {
+            const bytes = await buildDocBytes(fileCtxRef.current)
+            if (!bytes) throw new Error(t('appPreviewUnavailable'))
+            return renderWordSnapshot(bytes)
+          } : undefined}
           section={section}
           canvasTop={canvasTop}
           layout={layoutNow}

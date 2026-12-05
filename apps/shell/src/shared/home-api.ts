@@ -238,6 +238,14 @@ export interface HomeApi {
 
   onAiStream(handler: (chunk: AiStreamChunk) => void): () => void
 
+  formatCopy(input: import('./home-format-copy').HomeFormatCopy): Promise<import('./home-format-copy').HomeFormatReport>
+  prepareDelivery(input: import('./home-delivery').HomeDeliveryInput): Promise<import('./home-delivery').HomeDeliveryResult>
+  continuityCatalog(root?: string): Promise<import('./project-continuity').ContinuityCatalog>
+  continuityExport(input: import('./project-continuity').ContinuityExport): Promise<string | null>
+  continuityImport(target: import('./project-continuity').ContinuityTarget): Promise<import('./project-continuity').ContinuityImportResult | null>
+  continuityOpen(projectWorkspaceId: string, conversationId: string): Promise<void>
+  organizeMarkdown(input: import('./markdown-organizer').MarkdownOrganizerCommand): Promise<import('./markdown-organizer').MarkdownOrganizerResult>
+
   openPath(path: string): Promise<void>
 
   browse(): Promise<void>
@@ -493,6 +501,13 @@ export const HOME_CHANNELS = {
   unstarPaths: 'home:unstar-paths',
   starredGroups: 'home:starred-groups',
   setStarredGroup: 'home:set-starred-group',
+  prepareDelivery: 'home:prepare-delivery',
+  formatCopy: 'home:format-copy',
+  continuityCatalog: 'home:continuity-catalog',
+  continuityExport: 'home:continuity-export',
+  continuityImport: 'home:continuity-import',
+  continuityOpen: 'home:continuity-open',
+  organizeMarkdown: 'home:organize-markdown',
   openPath: 'home:open-path',
   browse: 'home:browse',
   newDoc: 'home:new-doc',

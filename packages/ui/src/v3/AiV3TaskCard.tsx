@@ -3,6 +3,7 @@ import { V2Icon } from '../v2-sprite'
 import type { DocumentKind, TaskCardState, TaskStatus } from './types'
 import { formatSavedRevision } from './turn-grouping'
 import { aggregateUsage, usageFields } from './usage-projection'
+import { agentModelLabels } from '../agent-model-labels'
 
 export interface AiV3TaskCardProps {
 
@@ -41,6 +42,7 @@ export function AiV3TaskCard({
 }: AiV3TaskCardProps): React.JSX.Element {
   const statusMeta = STATUS_CONFIG[task.status] ?? STATUS_CONFIG.idle
   const usage = aggregateUsage(task.usage)
+  const modelLabels = agentModelLabels()
   const subagentCount = task.subagents?.length ?? 0
   const runningSubagentCount =
     task.subagents?.filter((sub) => sub.status === 'running' || sub.status === 'stopping').length ?? 0
@@ -139,6 +141,14 @@ export function AiV3TaskCard({
         </summary>
         {usage && (
           <>
+            {usage.modelRequests > 0 && <div className="asp-usage-models">
+              <span>{modelLabels.usage}</span>
+              {usage.models.map(model => <div key={JSON.stringify([model.connection, model.id, model.vision])}>
+                <bdi>{[model.connection, model.id].filter(Boolean).join(' · ')}</bdi>
+                {' · '}{model.requests}{model.vision === undefined ? '' : ` · ${model.vision ? modelLabels.vision : modelLabels.text}`}
+              </div>)}
+              {usage.unknownModelRequests > 0 && <div>{modelLabels.unknown} · {usage.unknownModelRequests}</div>}
+            </div>}
             <div style={{ opacity: 0.78 }}>
               说明：每轮工具调用会触发一次完整模型请求（含系统指令、工具定义与上下文），以下为各次真实请求累加统计。
             </div>

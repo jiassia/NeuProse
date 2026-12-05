@@ -12,6 +12,29 @@ import {
   type SourceAssetCoverage,
 } from '@neuprose/pipelines/slides'
 
+/** Address the visible page in the open editor, where page order and text can differ from disk. */
+export async function readAgentPdfPage(scope: ConversationScope, wc: WebContents, page: number) {
+  const binding = agentWorkspaceBinding(wc)
+  if (binding?.kind !== 'pdf' || binding.documentId !== scope.documentId || binding.workspaceId !== scope.workspaceId)
+    throw new Error('CAPABILITY_DENIED: PDF source authority binding is unavailable')
+  const result = await callAgentWorkspace(wc, 'read', {
+    tool: 'pdf_read_pages', input: { start: page, end: page },
+  })
+  const current = agentWorkspaceBinding(wc)
+  if (current?.hostEpoch !== binding.hostEpoch || current.documentId !== binding.documentId || current.workspaceId !== binding.workspaceId)
+    throw new Error('REVISION_CONFLICT: PDF source binding changed during reading')
+  const pages = (result.value as { pages?: Array<{
+    page: number; text: string; complete: boolean; unavailableReasons?: string[]
+    textOrigin: string; insertedText: Array<{ text: string }>
+  }> } | undefined)?.pages
+  const entry = pages?.[0]
+  if (pages?.length !== 1 || entry?.page !== page || typeof entry.text !== 'string' || !Array.isArray(entry.insertedText))
+    throw new Error('CAPABILITY_UNSUPPORTED: PDF editor did not provide the requested page')
+  if (!entry.complete)
+    throw new Error('CAPABILITY_UNSUPPORTED: ' + (entry.unavailableReasons?.join(' ') || 'Incomplete PDF page'))
+  return { text: [entry.text, ...entry.insertedText.map(insert => insert.text)].filter(Boolean).join('\n'), revision: result.revision, textOrigin: entry.textOrigin }
+}
+
 export async function readAgentSourceSnapshot(
   scope: ConversationScope,
   resolve: (scope: ConversationScope) => { webContents: WebContents; title: string },
