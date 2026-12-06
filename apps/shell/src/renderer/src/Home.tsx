@@ -83,6 +83,7 @@ import { visiblePageCount } from './counts'
 import { useI18n } from './locale'
 import type { I18n, StringKey } from './locale'
 import { SettingsModal } from './SettingsModal'
+import { ZhihuAccountEntry } from './ZhihuAccountEntry'
 import type { SettingsTarget } from './SettingsModal'
 import { OnboardingTour, type TourResult } from './OnboardingTour'
 import { onFilesChanged } from './file-events'
@@ -3140,6 +3141,8 @@ export function Home() {
             open={settingsOpen}
             onClick={() => openSettings(null)}
           />
+
+          <ZhihuAccountEntry onOpenSecretSettings={() => openSettings({ section: 'zhihuKnowledge' })} />
         </div>
       </header>
 

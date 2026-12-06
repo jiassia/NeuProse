@@ -313,7 +313,13 @@ export function createZhihuKnowledgeService(options: {
     })
   }
 
-  return { status, save, setEnabled, remove, test, query, ownWorks, ownComments, revokeOwn,
+  /** Main-process only: the saved Access Secret for the OAuth account lists. Never crosses IPC. */
+  function accessSecret(): string | undefined {
+    load()
+    return closed ? undefined : secret
+  }
+
+  return { status, save, setEnabled, remove, test, query, ownWorks, ownComments, revokeOwn, accessSecret,
     cancel: (owner: string, id: unknown) => cancel(owner, id) || cancel(privateOwner(owner), id),
     cancelOwner: (owner: string) => { cancelOwner(owner); revokeOwn(owner) },
     close() { closed = true; secret = undefined; enabled = false; invalidate() } }

@@ -388,6 +388,17 @@ export interface HomeApi {
   deepSeekAccountCancel(): Promise<import('./deepseek-account').DeepSeekAccountState>
   deepSeekAccountSignOut(): Promise<import('./deepseek-account').DeepSeekAccountState>
   deepSeekAccountModels(): Promise<Array<{ id: string; name: string }>>
+
+  zhihuAccountStatus(): Promise<import('./zhihu-account').ZhihuAccountStatus>
+  /** Starts browser sign-in; resolves when it succeeds, fails or is cancelled. */
+  zhihuLogin(): Promise<import('./zhihu-account').ZhihuLoginResult>
+  zhihuLoginCancel(): Promise<import('./zhihu-account').ZhihuAccountStatus>
+  zhihuLogout(): Promise<import('./zhihu-account').ZhihuAccountStatus>
+  zhihuFollowees(query: import('./zhihu-account').ZhihuListQuery): Promise<import('./zhihu-account').ZhihuListResult<import('./zhihu-account').ZhihuFollowee>>
+  zhihuContents(query: import('./zhihu-account').ZhihuListQuery): Promise<import('./zhihu-account').ZhihuListResult<import('./zhihu-account').ZhihuCreation>>
+  /** Opens a www.zhihu.com / zhuanlan.zhihu.com page in the system browser. */
+  zhihuOpenExternal(url: string): Promise<boolean>
+  onZhihuAccountChanged(handler: (status: import('./zhihu-account').ZhihuAccountStatus) => void): () => void
   getCodexModels(cliPath?: string): Promise<CodexModelCatalog>
 
   getCustomModels(
@@ -567,4 +578,12 @@ export const HOME_CHANNELS = {
   getDefaultAppStatus: 'home:get-default-app-status',
   setDefaultApp: 'home:set-default-app',
   pickDefaultSaveDir: 'home:pick-default-save-dir',
+  zhihuAccountStatus: 'zhihu-account:status',
+  zhihuLogin: 'zhihu-account:login',
+  zhihuLoginCancel: 'zhihu-account:login-cancel',
+  zhihuLogout: 'zhihu-account:logout',
+  zhihuFollowees: 'zhihu-account:followees',
+  zhihuContents: 'zhihu-account:contents',
+  zhihuOpenExternal: 'zhihu-account:open-external',
+  zhihuAccountChanged: 'zhihu-account:changed',
 } as const

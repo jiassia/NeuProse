@@ -230,7 +230,8 @@ function quota(data: unknown, checkedAt: string, secret: string): ZhihuResult<Zh
   return zhihuOk({ items, checkedAt })
 }
 
-async function jsonBody(response: Response): Promise<unknown> {
+/** Size-capped, strict UTF-8 JSON read; unsafe integers keep their exact digits as strings. */
+export async function jsonBody(response: Response): Promise<unknown> {
   if (!response.body || Number(response.headers.get('content-length') ?? 0) > MAX_RESPONSE_BYTES) {
     await response.body?.cancel().catch(() => undefined)
     return undefined

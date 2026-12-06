@@ -134,6 +134,8 @@ import { verifyBoundPresentationCompletion } from './agent-presentation-completi
 import { createAgentMcpCredentials } from './agent-mcp-credentials'
 import { installZhihuKnowledgeIpc } from './zhihu-knowledge-ipc'
 import { createZhihuKnowledgeService } from './zhihu-knowledge-service'
+import { createZhihuAccount, resolveZhihuOAuthConfig, zhihuAccountBases } from './zhihu-account'
+import { installZhihuAccountIpc } from './zhihu-account-ipc'
 import { zhihuKnowledgeTools } from './zhihu-knowledge-tools'
 import { createAgentWorkflowService } from './agent-workflow-service'
 import { readAgentSourceSnapshot } from './agent-source-snapshot'
@@ -6458,6 +6460,34 @@ app.whenReady().then(async () => {
     openExternal: url => shell.openExternal(url),
   })
   app.once('will-quit', closeZhihuKnowledge)
+  const isShellRenderer = (sender: WebContents) => sender === shellWindow?.webContents || isSettingsOverlay(sender)
+  const zhihuAccount = createZhihuAccount({
+    userData: app.getPath('userData'),
+    secureStorage: safeStorage,
+    config: resolveZhihuOAuthConfig(process.env, typeof __NEUPROSE_ZHIHU_OAUTH__ === 'undefined' ? undefined : __NEUPROSE_ZHIHU_OAUTH__),
+    bases: zhihuAccountBases(process.env),
+    savedAccessSecret: () => zhihuKnowledge.accessSecret(),
+    openExternal: url => shell.openExternal(url),
+    focusApp() {
+      const win = shellWindow
+      if (!win || win.isDestroyed()) return
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.moveTop()
+      win.focus()
+    },
+    onChanged(status) {
+      for (const wc of webContents.getAllWebContents())
+        if (!wc.isDestroyed() && isShellRenderer(wc)) wc.send(HOME_CHANNELS.zhihuAccountChanged, status)
+    },
+  })
+  const closeZhihuAccount = installZhihuAccountIpc({
+    ipcMain,
+    account: zhihuAccount,
+    allowed: isShellRenderer,
+    openExternal: url => shell.openExternal(url),
+  })
+  app.once('will-quit', closeZhihuAccount)
   const onExtensionsChanged = () => {
     void documentAgentRuntime?.retireIdleWorkers().catch(error => console.warn('回收空闲工具进程失败', error))
     for (const wc of webContents.getAllWebContents()) if (!wc.isDestroyed()) wc.send('neuprose:extensions:changed')

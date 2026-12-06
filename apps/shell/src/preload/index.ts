@@ -506,6 +506,22 @@ const homeApi: HomeApi = {
   deepSeekAccountCancel: () => ipcRenderer.invoke('ai:deepseek-account-cancel'),
   deepSeekAccountSignOut: () => ipcRenderer.invoke('ai:deepseek-account-sign-out'),
   deepSeekAccountModels: () => ipcRenderer.invoke('ai:deepseek-account-models'),
+  zhihuAccountStatus: () => ipcRenderer.invoke(HOME_CHANNELS.zhihuAccountStatus),
+  zhihuLogin: () => ipcRenderer.invoke(HOME_CHANNELS.zhihuLogin),
+  zhihuLoginCancel: () => ipcRenderer.invoke(HOME_CHANNELS.zhihuLoginCancel),
+  zhihuLogout: () => ipcRenderer.invoke(HOME_CHANNELS.zhihuLogout),
+  zhihuFollowees: (query) => ipcRenderer.invoke(HOME_CHANNELS.zhihuFollowees, { offset: query.offset, limit: query.limit }),
+  zhihuContents: (query) => ipcRenderer.invoke(HOME_CHANNELS.zhihuContents, { offset: query.offset, limit: query.limit }),
+  async zhihuOpenExternal(url) {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.zhihuOpenExternal, url)) === true
+  },
+  onZhihuAccountChanged(handler) {
+    const listener = (_event: IpcRendererEvent, status: unknown) => {
+      if (status && typeof status === 'object') handler(status as never)
+    }
+    ipcRenderer.on(HOME_CHANNELS.zhihuAccountChanged, listener)
+    return () => ipcRenderer.removeListener(HOME_CHANNELS.zhihuAccountChanged, listener)
+  },
   async getCodexModels(cliPath) {
     return (await ipcRenderer.invoke('ai:codex-models', cliPath)) as CodexModelCatalog
   },

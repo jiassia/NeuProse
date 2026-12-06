@@ -4,6 +4,7 @@ import type { ZhihuCapability, ZhihuFailureCode, ZhihuQuotaReport, ZhihuResult, 
 import { useI18n } from './locale'
 import { zhihuSettingsLabels } from './i18n/strings-zhihu-settings'
 import './zhihu-settings.css'
+import { ZhihuAccountSettingsRow } from './ZhihuAccountSettingsRow'
 
 const CAPABILITIES = [
   ['search', 'search'], ['answers', 'answers'], ['questions', 'questions'],
@@ -132,6 +133,7 @@ export function ZhihuKnowledgeSettings() {
   const button = 'as-v2-btn as-v2-btn--sm set-btn'
   const openExternal = window.zhihuKnowledge?.openExternal
   return <>
+    <ZhihuAccountSettingsRow />
     <InsetSection className="zk-section" title="Zhihu · 知乎" footer={labels.testHint}>
       <InsetRow label={labels.enable} control={<SwitchToggle checked={enabled} ariaLabel={labels.enable}
         disabled={!api || mutationPending} onChange={next => {
