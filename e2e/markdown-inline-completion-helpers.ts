@@ -124,6 +124,8 @@ export function surfaceLocator(page: Page, surface: MarkdownSurface): Locator {
 }
 
 export async function switchSurface(page: Page, surface: MarkdownSurface): Promise<Locator> {
+  // The module URL becomes available before the editor mounts and binds its shortcuts.
+  await expect(page.locator('.doc-editor:visible, .source-textarea:visible').first()).toBeVisible()
   const source = page.locator('.source-textarea')
   if (await source.isVisible() !== (surface === 'source')) await page.keyboard.press('ControlOrMeta+e')
   const editor = surfaceLocator(page, surface)

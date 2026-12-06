@@ -14,13 +14,13 @@ import {
   useAutoSavePref,
   useAiSidebarEnabled,
 } from '@neuprose/ui'
-import { attachTiptapInlineCompletion, type InlineCompletionHandle } from '@neuprose/ui/inline-completion'
+import { attachTiptapInlineCompletion, inlineCompletionContentBox, type InlineCompletionHandle } from '@neuprose/ui/inline-completion'
 import {
   pollUntilReady,
   runHeadlessRendererExport,
 } from '@neuprose/electron-utils/headless-export'
 import { EditorContent, useEditor } from '@tiptap/react'
-import { FindPanel, openAuthoredCitation, type FindFocusRequest, type FindPanelStrings } from '@neuprose/ui'
+import { FindPanel, openAuthoredCitation, preserveAuthoredCitationSelection, type FindFocusRequest, type FindPanelStrings } from '@neuprose/ui'
 import { ZhihuWriting } from '../../../../packages/ui/src/ZhihuWriting'
 import { markdownPassages } from '../../../../packages/ui/src/zhihu-writing'
 import type { Editor } from '@tiptap/core'
@@ -772,6 +772,10 @@ export default function App() {
     }
     const handle = attachTiptapInlineCompletion({
       editor,
+      getTextBounds: (_editor, _position, element) => {
+        const page = element.closest<HTMLElement>('.doc-page')
+        return page ? inlineCompletionContentBox(page) : null
+      },
       api: window.inlineCompletion,
       mode: 'markdown',
       closeHistory,
@@ -1785,6 +1789,7 @@ export default function App() {
                 >
                   {fmOpen && <FrontmatterPanel value={fmText} onChange={onFrontmatterChange} onSelectionChange={(from, to) => { frontmatterSelectionRef.current = { from, to }; lastEditingSurfaceRef.current = 'frontmatter' }} />}
                   <EditorContent editor={editor} onFocusCapture={() => { lastEditingSurfaceRef.current = 'visual' }}
+                    onMouseDownCapture={preserveAuthoredCitationSelection}
                     onClickCapture={event => {
                       const link = (event.target as HTMLElement).closest('a[href]')
                       if (link && (event.ctrlKey || event.metaKey || event.detail === 0) &&

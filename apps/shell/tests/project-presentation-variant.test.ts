@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync, copyFileSync, constants } fro
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { expect, it } from 'vitest'
-import { getSlideNotes, moveSlide, openPptx, savePptx } from '@neuprose/pptx-engine'
+import { getSlideNotes, moveSlide, openPptx, savePptx, setSlideNotes } from '@neuprose/pptx-engine'
 import { setSlideSourceExcerpts } from '@neuprose/pipelines/slides'
 import { createHash } from 'node:crypto'
 import { projectFolderTools } from '../src/main/project-folder-tools'
@@ -23,7 +23,7 @@ it('creates independent audience versions from the exact saved manuscript-derive
   const inspect = (path: string) => call('folder_presentation_outline', { path })
   const from = await inspect('汇报.pptx')
   const testDeck = await openPptx(original), firstPage = testDeck.deck.slides[0]!
-  const quote = '样本限制为本市。'
+  const quote = '样本限制为本市。审核路径 C:/Users/PrivateAuthor/稿件，测试标记 synthetic-private-8791。'
   const diskVersion = 'disk:' + createHash('sha256').update(quote).digest('hex')
   firstPage.bodySuffix = setSlideSourceExcerpts(firstPage.bodySuffix, [{ document: '私有稿件.md', excerpt: quote,
     version: createHash('sha256').update(diskVersion).digest('hex') }])
@@ -41,7 +41,7 @@ it('creates independent audience versions from the exact saved manuscript-derive
   const manifest = readFileSync(join(dir, '公开来源.md'), 'utf8')
   expect(manifest).toContain('| 2 |')
   expect(manifest).toContain('<https://doi.org/10.1234/example>')
-  expect(manifest).not.toMatch(/私有稿件|原材料|样本限制/)
+  expect(manifest).not.toMatch(/私有稿件|原材料|样本限制|PrivateAuthor|synthetic-private-8791/)
   expect(from.selected).toHaveLength(2)
   const short = { path: '汇报.pptx', version: from.version, selectedPages: [2], audience: '管理组', targetMinutes: 5, output: '五分钟.pptx' }
   const variant = await call('folder_create_presentation_variant', short)
@@ -58,9 +58,17 @@ it('creates independent audience versions from the exact saved manuscript-derive
   expect(out.archive.has(old.deck.slides[0]!.path)).toBe(false)
   expect(page.elements.some(el => el.type === 'chart')).toBe(true)
   expect(readFileSync(sourcePath)).toEqual(original)
+  expect(setSlideNotes(out, 0, '作者手工调整，仅限五分钟版本')).toBe(true)
+  const editedVariant = Buffer.from(await savePptx(out))
+  writeFileSync(variant.savedPath, editedVariant)
   await expect(call('folder_create_presentation_variant', short)).rejects.toThrow('Draft retained')
   writeFileSync(sourcePath, readFileSync(variant.savedPath))
   const [status] = (await call('folder_check_sources', { sources: [{ path: '汇报.pptx', version: from.version }] })).sources
   expect(status.status).toBe('needs-review')
   await expect(call('folder_create_presentation_variant', { ...short, output: '冲突.pptx' })).rejects.toThrow('version changed')
+  expect(readFileSync(variant.savedPath)).toEqual(editedVariant)
+  const reopened = await openPptx(readFileSync(variant.savedPath))
+  expect(getSlideNotes(reopened.archive, reopened.deck.slides[0]!.path)).toContain('作者手工调整')
+  const full = await openPptx(readFileSync(join(dir, '完整稿.pptx')))
+  expect(full.deck.slides.map(slide => getSlideNotes(full.archive, slide.path)).join('')).not.toContain('作者手工调整')
 })

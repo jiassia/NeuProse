@@ -280,7 +280,7 @@ export interface HomeApi {
 
   addFolderRoot(): Promise<FolderRoot | null>
 
-  dropFolderRoots(paths: string[]): Promise<FolderRoot[]>
+  dropFolderRoots(paths: string[], destination?: string): Promise<FolderRoot[]>
 
   removeFolderRoot(path: string): Promise<void>
 

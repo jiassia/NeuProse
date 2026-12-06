@@ -1,6 +1,6 @@
 import { createInlineCompletionController, type InlineCompletionHandle, type InlineCompletionOptions,
   type InlineCompletionSnapshot } from './controller'
-import { bindTypingSurface, createGhostLayer, visibleClip } from './surface'
+import { bindTypingSurface, contentBox, createGhostLayer, intersectRects, visibleClip } from './surface'
 
 export interface SourceInlineCompletionOptions extends InlineCompletionOptions {
   element: HTMLTextAreaElement
@@ -16,9 +16,7 @@ function caretAnchor(element: HTMLTextAreaElement, snapshot: InlineCompletionSna
   const outerClip = visibleClip(element)
   if (!outerClip) return null
   const rect = element.getBoundingClientRect()
-  const left = Math.max(rect.left, outerClip.left), top = Math.max(rect.top, outerClip.top)
-  const right = Math.min(rect.right, outerClip.right), bottom = Math.min(rect.bottom, outerClip.bottom)
-  const clip = new DOMRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top))
+  const clip = intersectRects(contentBox(element), outerClip)
   const style = win.getComputedStyle(element)
   const mirror = doc.createElement('div')
   const properties = [
@@ -36,9 +34,10 @@ function caretAnchor(element: HTMLTextAreaElement, snapshot: InlineCompletionSna
   mirror.appendChild(marker)
   doc.body.appendChild(mirror)
   const mirrorRect = mirror.getBoundingClientRect(), markerRect = marker.getBoundingClientRect()
-  const point = { left: rect.left + markerRect.left - mirrorRect.left - element.scrollLeft,
-    top: rect.top + markerRect.top - mirrorRect.top - element.scrollTop,
-    bottom: rect.top + markerRect.bottom - mirrorRect.top - element.scrollTop, fontElement: element, clip }
+  const sx = rect.width / element.offsetWidth, sy = rect.height / element.offsetHeight
+  const point = { left: rect.left + (markerRect.left - mirrorRect.left - element.scrollLeft) * sx,
+    top: rect.top + (markerRect.top - mirrorRect.top - element.scrollTop) * sy,
+    bottom: rect.top + (markerRect.bottom - mirrorRect.top - element.scrollTop) * sy, fontElement: element, clip }
   mirror.remove()
   return point
 }

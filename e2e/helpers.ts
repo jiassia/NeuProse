@@ -117,13 +117,14 @@ async function waitForDocumentReady(
 export async function closeAndSaveVideo(
   launched: LaunchedApp,
   name: string,
+  closeTimeoutMs = 20_000,
 ): Promise<string | undefined> {
   const video = launched.page.video()
   const child = launched.app.process()
   const killTimer = setTimeout(() => {
 
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
-  }, 20_000)
+  }, closeTimeoutMs)
   try {
     await launched.app
       .evaluate(({ dialog }) => {

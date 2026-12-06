@@ -2,6 +2,23 @@ import type { InlineCompletionController, InlineCompletionSnapshot } from './con
 
 type Anchor = { left: number; top: number; bottom: number; fontElement: Element; clip?: DOMRect }
 
+export function intersectRects(a: DOMRect, b: DOMRect): DOMRect {
+  const left = Math.max(a.left, b.left), top = Math.max(a.top, b.top)
+  return new DOMRect(left, top, Math.max(0, Math.min(a.right, b.right) - left),
+    Math.max(0, Math.min(a.bottom, b.bottom) - top))
+}
+
+/** Content area in viewport pixels, excluding padding, borders and scrollbars. */
+export function contentBox(element: HTMLElement): DOMRect {
+  const rect = element.getBoundingClientRect(), style = element.ownerDocument.defaultView!.getComputedStyle(element)
+  const sx = element.offsetWidth ? rect.width / element.offsetWidth : 1
+  const sy = element.offsetHeight ? rect.height / element.offsetHeight : 1
+  const pl = parseFloat(style.paddingLeft), pr = parseFloat(style.paddingRight)
+  const pt = parseFloat(style.paddingTop), pb = parseFloat(style.paddingBottom)
+  return new DOMRect(rect.left + (element.clientLeft + pl) * sx, rect.top + (element.clientTop + pt) * sy,
+    Math.max(0, (element.clientWidth - pl - pr) * sx), Math.max(0, (element.clientHeight - pt - pb) * sy))
+}
+
 export function visibleClip(element: Element): DOMRect | null {
   const win = element.ownerDocument.defaultView!
   if (!element.isConnected || element.getClientRects().length === 0) return null
@@ -22,31 +39,80 @@ export function createGhostLayer(doc: Document, anchor: (snapshot: InlineComplet
   let node: HTMLSpanElement | null = null
   let current: { text: string; snapshot: InlineCompletionSnapshot } | null = null
   const win = doc.defaultView!
-  const clear = () => { current = null; node?.remove(); node = null }
+  const measure = doc.createElement('canvas').getContext('2d')!
+  const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  let observed: Element | null = null, frame = 0
+  const resized = new win.ResizeObserver(() => schedule())
+  const changed = new win.MutationObserver(() => schedule())
+  function schedule() {
+    if (current && !frame) frame = win.requestAnimationFrame(() => { frame = 0; position() })
+  }
+  const clear = () => {
+    current = null; node?.remove(); node = null
+    resized.disconnect(); changed.disconnect(); observed = null
+    win.cancelAnimationFrame(frame); frame = 0
+  }
   const position = () => {
     if (!current || !node) return
     const point = anchor(current.snapshot)
-    if (!point || ![point.left, point.top, point.bottom].every(Number.isFinite) ||
-      point.bottom <= 0 || point.top >= win.innerHeight || point.left < 0 || point.left >= win.innerWidth ||
-      (point.clip && (point.top < point.clip.top || point.bottom > point.clip.bottom ||
-      point.left < point.clip.left || point.left >= point.clip.right))) {
+    const viewport = new DOMRect(0, 0, win.innerWidth, win.innerHeight)
+    const clip = point?.clip ? intersectRects(viewport, point.clip) : viewport
+    if (!point || ![point.left, point.top, point.bottom].every(Number.isFinite) || clip.width < 1 || clip.height < 1 ||
+      point.top < clip.top - 1 || point.bottom > clip.bottom + 1 || point.left < clip.left - 1 || point.left > clip.right + 1) {
       node.style.display = 'none'
       return
     }
     const style = win.getComputedStyle(point.fontElement)
+    if (observed !== point.fontElement) {
+      resized.disconnect(); changed.disconnect(); observed = point.fontElement
+      for (let el: Element | null = observed; el; el = el.parentElement) {
+        resized.observe(el)
+        changed.observe(el, { attributes: true, attributeFilter: ['style', 'class'] })
+      }
+    }
+    const x = Math.max(clip.left, Math.min(point.left, clip.right))
+    const line = Math.max(1, point.bottom - point.top)
+    const rtl = style.direction === 'rtl'
+    const indent = rtl ? clip.right - x : x - clip.left
+    const below = Math.max(0, clip.bottom - point.bottom - 3), above = Math.max(0, point.top - clip.top - 3)
+    const zoom = (point.fontElement as Element & { currentCSSZoom?: number }).currentCSSZoom || 1
     node.style.display = 'block'
-    node.style.left = `${point.left}px`
-    const floating = current.text.includes('\n') || !!current.snapshot.suffix.split('\n', 1)[0]
-    node.style.top = `${floating ? Math.min(point.bottom + 3, win.innerHeight - 30) : point.top}px`
-    node.style.maxWidth = `${Math.max(0, Math.min(win.innerWidth, point.clip?.right ?? win.innerWidth) - point.left)}px`
     node.style.font = style.font
+    node.style.fontSize = `${parseFloat(style.fontSize) * zoom}px`
     node.style.letterSpacing = style.letterSpacing
-    node.style.lineHeight = `${Math.max(1, point.bottom - point.top)}px`
     node.style.direction = style.direction
+    // Start inline at the caret and let subsequent lines use the whole column.
+    // At the last line, move a wrapped preview above the caret instead of into the page footer.
+    measure.font = win.getComputedStyle(node).font
+    measure.letterSpacing = style.letterSpacing === 'normal' ? '0px' : style.letterSpacing
+    const metrics = measure.measureText(current.text)
+    const textWidth = Math.ceil(metrics.width)
+    const wraps = textWidth > clip.width - indent
+    const firstGlyph = graphemes.segment(current.text)[Symbol.iterator]().next().value?.segment ?? ''
+    const nextLine = wraps && Math.ceil(measure.measureText(firstGlyph).width) + 1 > clip.width - indent
+    const lineAdvance = Math.max(line, (parseFloat(style.lineHeight) || 0) * zoom,
+      Math.ceil(metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent))
+    node.style.lineHeight = `${lineAdvance}px`
+    const floating = current.text.includes('\n') || !!current.snapshot.suffix.split('\n', 1)[0] ||
+      (wraps && below < lineAdvance && above >= line)
+    const aboveCaret = floating && below < Math.min(3 * line, above)
+    const popupWidth = Math.min(clip.width, Math.max(14 * line, rtl ? x - clip.left : clip.right - x))
+    const left = floating ? Math.max(clip.left, Math.min(rtl ? x - popupWidth : x, clip.right - popupWidth))
+      : wraps ? clip.left : rtl ? Math.max(clip.left, x - textWidth) : x
+    const top = Math.max(clip.top, floating ? point.bottom + 3 : point.top + (nextLine ? lineAdvance : 0))
+    const room = floating ? (aboveCaret ? above : below) : Math.max(0, clip.bottom - top)
+    if (room < 1) { node.style.display = 'none'; return }
+    node.style.left = `${left}px`
+    node.style.top = aboveCaret ? 'auto' : `${top}px`
+    node.style.bottom = aboveCaret ? `${win.innerHeight - point.top + 3}px` : 'auto'
+    node.style.width = !floating && wraps ? `${clip.width}px` : 'max-content'
+    node.style.maxWidth = `${floating ? popupWidth : clip.right - left}px`
+    node.style.maxHeight = `${Math.min(10 * lineAdvance, room)}px`
+    node.style.textIndent = !floating && wraps && !nextLine ? `${indent}px` : '0'
     node.style.color = floating ? 'var(--as-text-secondary)' : style.color
     node.style.opacity = floating ? '1' : '0.42'
     node.style.background = floating ? 'var(--as-surface)' : 'transparent'
-    node.style.padding = floating ? '4px 6px' : '0'
+    node.style.padding = floating && room >= line + 8 && popupWidth >= 14 ? '4px 6px' : '0'
     node.style.borderRadius = floating ? '6px' : '0'
     node.style.boxShadow = floating ? 'var(--as-shadow-popover)' : 'none'
   }
@@ -60,14 +126,17 @@ export function createGhostLayer(doc: Document, anchor: (snapshot: InlineComplet
       node.setAttribute('role', 'button')
       node.setAttribute('aria-label', doc.documentElement.lang.startsWith('zh') ? '接受建议' : 'Accept suggestion')
       Object.assign(node.style, { position: 'fixed', zIndex: '2147483000', whiteSpace: 'pre-wrap',
-        overflowWrap: 'anywhere', overflowY: 'auto', maxHeight: '10em', width: 'max-content',
-        opacity: '0.42', pointerEvents: 'auto', cursor: 'pointer', userSelect: 'none' })
+        boxSizing: 'border-box', textAlign: 'start', overflowWrap: 'anywhere', overflowX: 'hidden', overflowY: 'auto',
+        opacity: '0.42', pointerEvents: 'none', cursor: 'pointer', userSelect: 'none' })
+      const textNode = doc.createElement('span')
+      textNode.style.pointerEvents = 'auto'
+      node.append(textNode)
       node.addEventListener('pointerdown', onPointerDown)
       node.addEventListener('click', onClick)
       doc.body.appendChild(node)
     }
     node.title = doc.documentElement.lang.startsWith('zh') ? `点击或按 ${shortcut()} 接受建议` : `Click or press ${shortcut()} to accept`
-    node.textContent = text
+    node.firstElementChild!.textContent = text
     position()
   }
   win.addEventListener('scroll', position, true)

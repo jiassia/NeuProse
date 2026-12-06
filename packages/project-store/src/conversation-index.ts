@@ -630,6 +630,47 @@ export class ConversationIndex {
     })
   }
 
+  pendingFolderHistories(accountScope: string, projectWorkspaceId: string,
+    hasRuntimeHistory?: (scope: ConversationScope & { workspaceId: string }) => boolean,
+  ): { conversationId: string; documentId: string; title: string; paths: string[] }[] {
+    const state = this.read()
+    const folder = workspaceOf(state, accountScope, projectWorkspaceId)
+    const otherRoots = Object.values(state.projectWorkspaces)
+      .filter(root => root.accountScope === accountScope && root.projectWorkspaceId !== projectWorkspaceId)
+    if (!otherRoots.length) return []
+    const within = (root: string, path: string) => {
+      const rel = relative(root, path)
+      return rel && rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel) ? rel : undefined
+    }
+    const pendingPaths = new Map<string, string[]>()
+    for (const [location, documentId] of Object.entries(state.locations)) {
+      const [account, path] = JSON.parse(location) as [string, string]
+      if (account !== accountScope) continue
+      const inFolder = within(folder.directory, path)
+      if (!inFolder || !otherRoots.some(root => within(root.directory, path))) continue
+      // Recorded paths identify which workspaces can display the pending history.
+      // They grant no access to a file and remain useful if the file disappeared.
+      const historicDocumentId = state.documents[key(accountScope, documentId)]?.historyLinkCandidateDocumentId ?? documentId
+      const paths = pendingPaths.get(historicDocumentId) ?? []
+      paths.push(inFolder)
+      pendingPaths.set(historicDocumentId, paths)
+    }
+    const retainedThreads = new Set([
+      ...Object.values(state.legacy).filter(link => link.accountScope === accountScope).map(link => link.conversationId),
+      ...Object.values(state.references).filter(ref => ref.target.accountScope === accountScope).map(ref => ref.target.conversationId),
+    ])
+    return Object.values(state.conversations).flatMap(thread => {
+      const { conversationId, documentId, title } = thread
+      const paths = pendingPaths.get(documentId)
+      if (thread.accountScope !== accountScope || thread.status !== 'active' || !paths ||
+          state.workspaceConversations[key(accountScope, conversationId)]) return []
+      const initial = state.creations[key(accountScope, documentId, INITIAL_DOCUMENT_CONVERSATION)]?.conversationId
+      if (initial === conversationId && !thread.titleEditedByUser && !thread.autoTitled && !retainedThreads.has(conversationId) &&
+          !hasRuntimeHistory?.({ ...ownerScope(thread), workspaceId: documentOf(state, accountScope, documentId).workspaceId })) return []
+      return [{ conversationId, documentId, title, paths }]
+    })
+  }
+
   taskDirectory(accountScope: string, id: string, version: string | undefined): string {
     const workspace = this.getWorkspace(accountScope, id)
     if (!version || version !== workspace.locationVersion ||

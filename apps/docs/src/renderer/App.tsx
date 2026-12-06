@@ -23,7 +23,7 @@ import { DOMParser as PmDOMParser, type Mark as PmMark, Slice as PmSlice } from 
 import { NodeSelection, TextSelection, type Command, type Transaction } from '@tiptap/pm/state'
 import { closeHistory } from '@tiptap/pm/history'
 import { attachTiptapInlineCompletion } from '@neuprose/ui/inline-completion'
-import { canCompleteWordParagraph, normalizeWordCompletion, wordCompletionContext } from './editor/inline-completion'
+import { canCompleteWordParagraph, normalizeWordCompletion, wordCompletionContext, wordCompletionTextBounds } from './editor/inline-completion'
 import {
   Dropdown,
   ImageViewer,
@@ -36,7 +36,7 @@ import {
 import { commentAnchors, commentIdsAt, wordRangeAtCaret } from './editor/comments'
 import { setFieldInstr, toggleAllFieldCodes, type FieldRange } from './editor/field-codes'
 import { linkTarget } from './editor/link-actions'
-import { openAuthoredCitation } from '@neuprose/ui'
+import { openAuthoredCitation, preserveAuthoredCitationSelection } from '@neuprose/ui'
 import { ZhihuWriting } from '../../../../packages/ui/src/ZhihuWriting'
 import { wordWritingSurface } from '../../../../packages/ui/src/zhihu-word-surface'
 import { FieldDialog } from './components/FieldDialog'
@@ -2008,7 +2008,8 @@ export function App() {
       canSuggest: (current) => !isPhasedContentPending() && canCompleteWordParagraph(current),
       hasPriorityInteraction: () => !!document.querySelector('.ctx-menu, .modal, [aria-modal="true"]'),
       getContext: wordCompletionContext,
-      normalizeSuggestion: normalizeWordCompletion,
+      getTextBounds: (current, pos, _element, caret) => wordCompletionTextBounds(current.view, pos, caret, pageLayoutRef.current?.cuts),
+      normalizeSuggestion: (raw, snapshot) => normalizeWordCompletion(raw, snapshot, editor.state.doc),
     })
     return () => completion.destroy()
   }, [editor, completionDocumentKey, docLoading, tornDown, readMode, isProtected, viewMode, revisionDisplay])
@@ -8277,6 +8278,7 @@ export function App() {
                 {doc ? (
                   <div
                     className={docZoomClass}
+                    onMouseDownCapture={preserveAuthoredCitationSelection}
                     onClick={onDocClick}
                     onContextMenu={onDocContextMenu}
                     onDoubleClick={onDocDoubleClick}

@@ -1950,7 +1950,7 @@ export function Home() {
     onDragOver: (event: ReactDragEvent) => {
       if (!event.dataTransfer.types.includes('Files')) return
       event.preventDefault()
-      event.dataTransfer.dropEffect = 'link'
+      event.dataTransfer.dropEffect = selectedFolder ? 'copy' : 'link'
       if (!panelDrop) setPanelDrop(true)
     },
     onDragLeave: (event: ReactDragEvent) => {
@@ -1965,7 +1965,7 @@ export function Home() {
         .map((file) => window.aiOffice.pathForFile(file))
         .filter(Boolean)
       if (paths.length === 0) return
-      void window.aiOffice.dropFolderRoots(paths).then((added) => {
+      void window.aiOffice.dropFolderRoots(paths, selectedFolder ?? undefined).then((added) => {
         if (added.length > 0) loadRoot()
       })
     },

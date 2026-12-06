@@ -1,6 +1,8 @@
 import type { zh } from './zh'
 
 export const id = {
+  pendingFolderConversations: "Percakapan menunggu penautan",
+  claimFolderConversation: "Tautkan ke ruang kerja ini",
   formatCopy: "Lanjutkan dalam format lain",
   formatPreview: "Pratinjau konversi",
   formatOutput: "Nama berkas salinan",

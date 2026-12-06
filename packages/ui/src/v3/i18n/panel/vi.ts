@@ -1,6 +1,8 @@
 import type { zh } from './zh'
 
 export const vi = {
+  pendingFolderConversations: "Cuộc trò chuyện chờ liên kết",
+  claimFolderConversation: "Liên kết với không gian làm việc này",
   formatCopy: "Tiếp tục sửa ở định dạng khác",
   formatPreview: "Xem trước chuyển đổi",
   formatOutput: "Tên tệp bản sao",

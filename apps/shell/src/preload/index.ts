@@ -249,8 +249,8 @@ const homeApi: HomeApi = {
   async addFolderRoot() {
     return (await ipcRenderer.invoke(HOME_CHANNELS.addFolderRoot)) as FolderRoot | null
   },
-  async dropFolderRoots(paths) {
-    return (await ipcRenderer.invoke(HOME_CHANNELS.dropFolderRoots, paths)) as FolderRoot[]
+  async dropFolderRoots(paths, destination) {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.dropFolderRoots, paths, destination)) as FolderRoot[]
   },
   async removeFolderRoot(path) {
     await ipcRenderer.invoke(HOME_CHANNELS.removeFolderRoot, path)

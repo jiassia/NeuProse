@@ -1,6 +1,8 @@
 import type { zh } from './zh'
 
 export const he = {
+  pendingFolderConversations: "שיחות שממתינות לשיוך",
+  claimFolderConversation: "שיוך לסביבת העבודה הזו",
   formatCopy: "המשך עריכה בתבנית אחרת",
   formatPreview: "תצוגה מקדימה של ההמרה",
   formatOutput: "שם קובץ העותק",

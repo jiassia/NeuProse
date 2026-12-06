@@ -138,7 +138,7 @@ export interface AgentRuntimeServiceHost {
   }): { resourceId: string; contentHash: string; version: string }
   continuationHistory?(scope: ConversationScope): AgentMessageProjection[]
   continuationCitation?(scope: ConversationScope, key: string): { name: string; version: string; anchor: string } | undefined
-  openProjectSource?(path: string, version: string, anchor: string, directory: string): Promise<void>
+  openProjectSource?(path: string, version: string, anchor: string, directory: string, origin?: WebContents): Promise<void>
   decideProjectReview?(scope: ConversationScope, command: Extract<AgentUiCommand, { type: 'workspace.review' }>): Promise<void>
   pickSourcePaths?(wc: WebContents, directory: string): Promise<string[]>
   pickWorkspaceDirectory?(wc: WebContents): Promise<string | undefined>
@@ -665,6 +665,19 @@ export class AgentRuntimeService {
     client.selectedConversationId = selected.conversationId
     this.host.index.selectConversation({ ...view, conversationId: selected.conversationId })
     this.watch(client, selected.conversationId)
+  }
+
+  private pendingFolderHistories(projectWorkspaceId: string) {
+    return this.host.index.pendingFolderHistories(ACCOUNT, projectWorkspaceId,
+      scope => this.host.runtime().replay(scope, undefined, 1).runs.length > 0)
+  }
+
+  homeWorkspaceDirectory(wc: WebContents): string | undefined {
+    const client = this.clients.get(wc.id)
+    const id = client?.projectWorkspaceId
+    if (!client || client.conversationView !== 'workspace' || !id || this.runtimeDocumentKind(client.document) !== 'workspace') return
+    const workspace = this.host.index.getWorkspace(ACCOUNT, id)
+    return this.host.index.directoryAvailable(workspace) ? workspace.directory : undefined
   }
 
   private joinProjectOnFirstSave(client: ClientBinding): void {
@@ -2090,6 +2103,10 @@ export class AgentRuntimeService {
       workspaces: this.host.index.listWorkspaces(ACCOUNT).map(folder => ({
         projectWorkspaceId: folder.projectWorkspaceId, title: folder.name, directory: folder.directory,
         ...(client.projectWorkspaceId === folder.projectWorkspaceId ? {
+          ...(client.conversationView === 'workspace' ? {
+            pendingConversations: this.pendingFolderHistories(folder.projectWorkspaceId)
+              .map(({ conversationId, title, paths }) => ({ conversationId, title, paths })),
+          } : {}),
           ...(folder.brief ? { brief: folder.brief } : {}),
           ...(folder.writingStyles ? { writingStyles: folder.writingStyles } : {}),
           ...(folder.facts?.length ? { facts: folder.facts } : {}),
@@ -2295,7 +2312,7 @@ export class AgentRuntimeService {
           const root = this.host.index.taskDirectory(ACCOUNT, id, folder.locationVersion)
           const target = resolve(root, citation.name)
           if (!isInsideRoot(root, client.path) || !isInsideRoot(root, target)) throw new Error('WORKSPACE_UNAVAILABLE')
-          await this.host.openProjectSource(target, citation.version, citation.anchor, root)
+          await this.host.openProjectSource(target, citation.version, citation.anchor, root, client.wc)
           return { ok: true }
         }
         case 'workspace.openSource': {
@@ -2398,6 +2415,23 @@ export class AgentRuntimeService {
             projectWorkspaceId: command.projectWorkspaceId,
           })
           client.projectWorkspaceId = command.projectWorkspaceId
+          break
+        }
+        case 'workspace.claimPendingConversation': {
+          const { projectWorkspaceId } = command
+          if (client.conversationView !== 'workspace' || client.projectWorkspaceId !== projectWorkspaceId)
+            throw new Error('EDIT_TARGET_CHANGED')
+          const folder = this.host.index.getWorkspace(ACCOUNT, projectWorkspaceId)
+          this.host.index.taskDirectory(ACCOUNT, projectWorkspaceId, folder.locationVersion)
+          const pending = this.pendingFolderHistories(projectWorkspaceId)
+            .find(item => item.conversationId === command.pendingConversationId)
+          if (!pending) throw new Error('CONVERSATION_NOT_FOUND')
+          const scope = { accountScope: ACCOUNT, documentId: pending.documentId, conversationId: pending.conversationId }
+          this.host.index.associateConversation({ scope, documentId: pending.documentId, projectWorkspaceId })
+          client.selectedConversationId = pending.conversationId
+          this.host.index.selectConversation({ ...scope, documentId: client.document.documentId, projectWorkspaceId })
+          this.watch(client, pending.conversationId)
+          this.refreshAll(client.wc.id)
           break
         }
         case 'conversations.list':

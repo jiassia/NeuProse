@@ -38,6 +38,13 @@ test('saving one slide note preserves 15 slides, the native chart, embedded vide
   try {
     for (const editing of [true, false]) {
       const page = await waitForPageWithUrl(session.app, '://slides/')
+      // A presenter with no microphone must still be able to edit and save speaker notes.
+      if (editing) await page.evaluate(() => {
+        Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
+          enumerateDevices: async () => [],
+          getUserMedia: async () => { throw new DOMException('No microphone', 'NotFoundError') },
+        } })
+      })
       await page.locator('.thumb').filter({ has: page.locator('.thumb-num', { hasText: /^8$/ }) }).click()
       const notes = page.locator('.notes-pane textarea')
       if (!(await notes.isVisible())) await page.locator('.status-notes-btn').click()

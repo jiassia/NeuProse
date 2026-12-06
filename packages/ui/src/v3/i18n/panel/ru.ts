@@ -1,6 +1,8 @@
 import type { zh } from './zh'
 
 export const ru = {
+  pendingFolderConversations: "Беседы, ожидающие привязки",
+  claimFolderConversation: "Привязать к этой рабочей области",
   formatCopy: "Продолжить в другом формате",
   formatPreview: "Просмотр преобразования",
   formatOutput: "Имя файла копии",

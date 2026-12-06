@@ -2,13 +2,15 @@ import type { Editor } from '@tiptap/core'
 import type { EditorState, Transaction } from '@tiptap/pm/state'
 import { createInlineCompletionController, type InlineCompletionHandle, type InlineCompletionOptions,
   type InlineCompletionSnapshot } from './controller'
-import { bindTypingSurface, createGhostLayer, visibleClip } from './surface'
+import { bindTypingSurface, contentBox, createGhostLayer, intersectRects, visibleClip } from './surface'
 
 export interface TiptapInlineCompletionOptions extends InlineCompletionOptions {
   editor: Editor
   /** Use the history function from the same @tiptap/pm instance as the editor. */
   closeHistory: (transaction: Transaction) => Transaction
   getContext?: (editor: Editor) => string
+  getTextBounds?: (editor: Editor, position: number, element: Element,
+    caret: { left: number; top: number; bottom: number }) => DOMRect | null
   canSuggest?: (editor: Editor) => boolean
   prepareInsert?: (editor: Editor, text: string, snapshot: InlineCompletionSnapshot) => boolean
   onInsert?: (editor: Editor, text: string, snapshot: InlineCompletionSnapshot, beforeState: EditorState) => void
@@ -53,12 +55,22 @@ export function attachTiptapInlineCompletion(options: TiptapInlineCompletionOpti
   const layer = createGhostLayer(doc, snapshot => {
     if (!current(snapshot)) return null
     try {
-      const clip = visibleClip(view.dom)
-      if (!clip) return null
       const coords = view.coordsAtPos(snapshot.pos)
       const at = view.domAtPos(snapshot.pos).node
       const element = at.nodeType === 1 ? at as Element : at.parentElement
       if (!element) return null
+      let clip = visibleClip(element)
+      if (!clip) return null
+      if (options.getTextBounds) {
+        const bounds = options.getTextBounds(editor, snapshot.pos, element, coords)
+        if (!bounds) return null
+        clip = intersectRects(clip, bounds)
+      }
+      const block = view.nodeDOM(editor.state.selection.$from.before())
+      if (block instanceof HTMLElement) {
+        const box = contentBox(block)
+        clip = intersectRects(clip, new DOMRect(box.left, clip.top, box.width, clip.height))
+      }
       // coordsAtPos may return a DOMRect with non-enumerable coordinates.
       return { left: coords.left, top: coords.top, bottom: coords.bottom, fontElement: element, clip }
     } catch { return null }

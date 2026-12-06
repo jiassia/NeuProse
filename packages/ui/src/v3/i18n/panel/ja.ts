@@ -1,6 +1,8 @@
 import type { zh } from './zh'
 
 export const ja = {
+  pendingFolderConversations: "関連付けを待っている会話",
+  claimFolderConversation: "このワークスペースに関連付ける",
   formatCopy: "別の形式で編集を続ける",
   formatPreview: "変換をプレビュー",
   formatOutput: "コピーのファイル名",

@@ -1,6 +1,8 @@
 import type { zh } from './zh'
 
 export const tr = {
+  pendingFolderConversations: "İlişkilendirilmeyi bekleyen konuşmalar",
+  claimFolderConversation: "Bu çalışma alanıyla ilişkilendir",
   formatCopy: "Başka bir biçimde düzenlemeye devam et",
   formatPreview: "Dönüştürme önizlemesi",
   formatOutput: "Kopya dosya adı",

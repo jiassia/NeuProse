@@ -147,7 +147,7 @@ export function projectReviews(index: ConversationIndex, snapshotRoot: string,
       return
     }
     if (!restoring && version !== item.version)
-      throw new RuntimeError('CONFLICT', '稿件版本已变化。当前文件和审阅候选均已保留，请重新核对。')
+      throw new RuntimeError('REVISION_CONFLICT', '稿件版本已变化。当前文件和审阅候选均已保留，请重新核对。')
     let result: Buffer, replacement = item.replacement
     if (restoring) {
       result = snapshotBefore(item)

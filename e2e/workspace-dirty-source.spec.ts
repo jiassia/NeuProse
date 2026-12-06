@@ -54,7 +54,9 @@ test('folder reads the three unsaved editors and carries only the chosen project
         await page.keyboard.type('PENDING_SHEET_948')
         await page.keyboard.press('Enter')
       } else {
-        const editor = page.locator('.tiptap').first()
+        const editor = kind === 'markdown'
+          ? page.locator('.doc-editor:visible, .source-textarea:visible').first()
+          : page.locator('.doc-live .doc-page.ProseMirror[contenteditable="true"]:visible').first()
         await editor.click()
         await page.keyboard.insertText(kind === 'docs' ? 'PENDING_WORD_931' : 'PENDING_MD_962')
       }

@@ -1508,6 +1508,9 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
           void action({ type: 'workspace.review', projectWorkspaceId: snapshot.projectWorkspaceId, conversationId: snapshot.selectedConversationId, ...command })
       },
       onRelink: (projectWorkspaceId) => void changeConversation({ type: 'workspace.relink', projectWorkspaceId }),
+      onClaimPendingConversation: (projectWorkspaceId, pendingConversationId) => void changeConversation({
+        type: 'workspace.claimPendingConversation', projectWorkspaceId, pendingConversationId,
+      }),
       ...(activeConversation && !activeConversation.projectWorkspaceId ? {
         onAttachConversation: (projectWorkspaceId: string) => void changeConversation({
           type: 'workspace.attachConversation',

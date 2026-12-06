@@ -28,7 +28,9 @@ test('uses separate writing and planning model IDs in one offline-capable worksp
   await Promise.all([mkdir(profile, { recursive: true }), mkdir(folder, { recursive: true })])
   const writer = 'local-writer-v3', planner = 'local-planner-v5'
   const observations: { model: string; prompt: string; hasPriorWriting: boolean; capabilities?: unknown }[] = []
+  let alternateRequests = 0
   const server = createServer(async (request, response) => {
+    if (request.url?.startsWith('/alternate/') && request.method === 'POST') alternateRequests++
     if (request.method === 'GET' && request.url === '/v1/models') {
       response.setHeader('content-type', 'application/json')
       response.end(JSON.stringify({ data: [writer, planner].map(id => ({ id, object: 'model' })) }))
@@ -68,7 +70,8 @@ test('uses separate writing and planning model IDs in one offline-capable worksp
   await writeFile(settingsFile, JSON.stringify({ provider: 'custom', customEndpoint: 'task-model-test', customEndpoints: [{
     id: 'task-model-test', name: 'Local task test', baseUrl: endpoint, apiKey: fixtureKey, model: writer, models: [writer, planner],
     modelProfiles: [{ id: writer, vision: true }, { id: planner, vision: false }],
-  }], providers: { custom: { baseUrl: endpoint, apiKey: fixtureKey, model: writer } } }))
+  }, { id: 'alternate', name: 'Alternate test connection', baseUrl: endpoint.replace('/v1', '/alternate/v1'),
+    model: writer, apiKey: 'alternate-fixture' }], providers: { custom: { baseUrl: endpoint, apiKey: fixtureKey, model: writer } } }))
   const launch = (onboardingSeen = false) => launchShell({ userDataDir: profile, lang: 'en', onboardingSeen,
     videoDir: 'project-task-models' })
   let opened = await launch(true)
@@ -141,6 +144,15 @@ test('uses separate writing and planning model IDs in one offline-capable worksp
       await expect.poll(async () => (await state()).selectedConversationId).toBe(chat)
       await showUsage('PLANNING_COMPLETE', planner)
       await opened.page.screenshot({ path: info.outputPath('离线重开与历史用量.png') })
+      const beforeReconnect = observations.length
+      await opened.page.context().setOffline(false)
+      await expect(opened.page.locator('.tab-offline-status')).toBeHidden()
+      await opened.page.keyboard.press('Escape')
+      await send('writing', 'WRITE_ROUTE Confirm the restored connection.', 'WRITING_COMPLETE')
+      await expect.poll(() => observations.length).toBe(beforeReconnect + 1)
+      expect(observations.at(-1)?.prompt).toContain('Confirm the restored connection')
+      expect(observations.slice(beforeReconnect).map(row => row.model)).toEqual([writer])
+      expect(alternateRequests).toBe(0)
     })
   } finally {
     server.closeAllConnections()

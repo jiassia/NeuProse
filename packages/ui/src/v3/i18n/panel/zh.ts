@@ -1,4 +1,6 @@
 export const zh = {
+  pendingFolderConversations: "待关联会话",
+  claimFolderConversation: "关联到此工作区",
   formatCopy: "继续在另一格式编辑",
   formatPreview: "预览转换",
   formatOutput: "副本文件名",

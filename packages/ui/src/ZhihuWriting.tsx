@@ -663,7 +663,7 @@ function WritingPanel({
             {results.length > resultLimit && (
               <button onClick={() => setResultLimit((n) => n + 5)}>{l.more}</button>
             )}
-            {cursor && requested === 'answers' && (
+            {cursor && requested === 'answers' && resultLimit >= results.length && (
               <button disabled={locked} onClick={() => void lookup('answers', cursor)}>
                 {l.more}
               </button>

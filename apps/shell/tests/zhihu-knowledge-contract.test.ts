@@ -127,6 +127,10 @@ describe('official Zhihu transport and product state', () => {
           { ContentType: 'article', Url: 'https://not-zhihu.test/p/23' }],
         Paging: { IsEnd: false, NextOffset: 50 },
       })
+      if (url.searchParams.get('Offset') === '31') return envelope({
+        Items: [{ Comment: { ID: '43', Content: '模拟的第二页评论' } }],
+        Paging: { IsEnd: true },
+      })
       return new Response('{"Code":0,"Data":{"Items":[{"Comment":{"ID":900719925474123456,"Content":"真实历史评论","AuthorToken":"private-user"},"Children":[{"ID":"42","Content":"实返子评论","RootID":900719925474123456}]}],"Paging":{"IsEnd":false,"NextOffset":31}}}')
     })
     service.save(SECRET, true)
@@ -146,7 +150,9 @@ describe('official Zhihu transport and product state', () => {
       { id: '42', kind: 'own-comment', fields: { relation: 'returned-reply', rootId: '900719925474123456' } },
     ] } })
     expect(JSON.stringify(feedback)).not.toContain('private-user')
-    await expect(service.ownComments('editor', selection, '31')).resolves.toMatchObject({ ok: true, value: { complete: false } })
+    const next = await service.ownComments('editor', selection, '31')
+    expect(next).toMatchObject({ ok: true, value: { complete: true, items: [{ id: '43', excerpt: '模拟的第二页评论' }] } })
+    expect(next.ok && next.value.nextCursor).toBeUndefined()
     await expect(service.ownWorks('editor', '50')).resolves.toMatchObject({ ok: true })
     expect(fetchMock.mock.calls.map(([url, init]) => [(url as URL).pathname, Object.fromEntries((url as URL).searchParams),
       new Headers(init?.headers).get('X-OAuth-Token')])).toEqual([

@@ -1,6 +1,8 @@
 import type { zh } from './zh'
 
 export const ar = {
+  pendingFolderConversations: "المحادثات بانتظار الربط",
+  claimFolderConversation: "ربط بمساحة العمل هذه",
   formatCopy: "متابعة التحرير بتنسيق آخر",
   formatPreview: "معاينة التحويل",
   formatOutput: "اسم ملف النسخة",

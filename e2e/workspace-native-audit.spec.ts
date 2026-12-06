@@ -1,16 +1,106 @@
 import { expect, test, type Page } from '@playwright/test'
-import { execFileSync } from 'node:child_process'
-import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from 'node:fs/promises'
+import { execFile, execFileSync } from 'node:child_process'
+import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, parse, relative, resolve } from 'node:path'
+import { promisify } from 'node:util'
 import JSZip from 'jszip'
 import { PDFDocument } from 'pdf-lib'
 import type { HomeApi } from '../apps/shell/src/shared/home-api'
 import type { DocumentTabKind, TabsApi } from '../apps/shell/src/shared/tabs-api'
+import { workspaceFactSourceKey } from '../packages/agent-runtime/src/ui-contracts'
 import { invoke, snapshot } from './agent-v3-helpers'
+import { createAgentScriptedProvider } from './agent-v3-scripted-provider'
+import { auditAppProcessOwnership, sameProcessIdentity, type ProcessIdentity } from './agent-v3-process-ownership'
 import { handleOptionalTexSetup, selectFirstSheetCell, closeAndSaveVideo, launchShell, waitForPageWithUrl, type LaunchedApp } from './helpers'
 
 const documentText = 'Workspace native document audit'
+
+test('an external drop payload makes a confirmed workspace copy without adding its parent', async () => {
+  const info = test.info()
+  const project = info.outputPath('project'), outside = info.outputPath('outside')
+  await Promise.all([mkdir(project, { recursive: true }), mkdir(outside, { recursive: true })])
+  const chosen = join(outside, 'attachment.md')
+  const copy = join(project, 'attachment.md')
+  await writeFile(chosen, 'Explicit attachment')
+  await writeFile(join(outside, 'sibling.md'), 'Other document')
+  const app = await launchShell({ userDataDir: info.outputPath('profile'), lang: 'en', onboardingSeen: true, videoDir: 'workspace-drop' })
+  try {
+    await app.app.evaluate(({ dialog }, files) => {
+      const diagnostic = globalThis as { dropDialogPath?: string; dropWarning?: string }
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [files.project] })
+      dialog.showSaveDialog = async (_owner, options) => {
+        diagnostic.dropDialogPath = options.defaultPath
+        return { canceled: false, filePath: files.copy }
+      }
+      dialog.showMessageBox = async (_owner, options) => {
+        diagnostic.dropWarning = options.message
+        return { response: 0, checkboxChecked: false }
+      }
+    }, { project, copy })
+    await app.page.getByTestId('open-project-folder').click()
+    await expect(app.page.locator('.folder-panel .tree-row.active .tree-name')).toHaveText('project')
+    const nativeDrag = process.env.NEUPROSE_E2E_NATIVE_DROP === '1'
+      ? resolve(__dirname, '../tools/ole-drag-test.ps1') : process.env.NEUPROSE_E2E_NATIVE_DROP_SCRIPT
+    if (nativeDrag) {
+      const bounds = await app.page.locator('.folder-panel-title').boundingBox()
+      expect(bounds).toBeTruthy()
+      await app.page.evaluate(() => {
+        document.addEventListener('drop', value => {
+          const api = (window as unknown as { aiOffice: HomeApi }).aiOffice
+          document.body.dataset.nativeDropAudit = JSON.stringify({ target: (value.target as HTMLElement).className,
+            received: Array.from(value.dataTransfer?.files ?? []).map(file => api.pathForFile(file)),
+          })
+        }, { capture: true, once: true })
+      })
+      const owner = await app.app.browserWindow(app.page)
+      const wasOnTop = await owner.evaluate(window => window.isAlwaysOnTop())
+      try {
+        const point = await app.app.evaluate(({ screen }, { owner, location }) => {
+          owner.setAlwaysOnTop(true)
+          owner.show()
+          owner.focus()
+          const content = owner.getContentBounds()
+          return screen.dipToScreenPoint({ x: Math.round(content.x + location.x), y: Math.round(content.y + location.y) })
+        }, { owner, location: { x: bounds!.x + bounds!.width / 2, y: bounds!.y + bounds!.height / 2 } })
+        const event = await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-File', nativeDrag,
+          '-SourceFile', chosen, '-TargetX', String(point.x), '-TargetY', String(point.y)], { windowsHide: true, timeout: 15_000 })
+        const drop = await app.page.locator('body').getAttribute('data-native-drop-audit')
+        await info.attach('native-drop-result', { body: event.stdout, contentType: 'text/plain' })
+        await info.attach('native-drop-renderer', { body: JSON.stringify({ point, drop }), contentType: 'application/json' })
+        expect(JSON.parse(drop ?? 'null')?.received).toEqual([chosen])
+      } finally {
+        await owner.evaluate((window, onTop) => { if (!window.isDestroyed()) window.setAlwaysOnTop(onTop) }, wasOnTop)
+        await owner.dispose()
+      }
+    } else {
+      await app.page.evaluate(({ selected, file }) => {
+        const api = (window as unknown as { aiOffice: HomeApi }).aiOffice
+        return api.dropFolderRoots([file], selected)
+      }, { selected: project, file: chosen })
+    }
+    const dialogResult = () => app.app.evaluate(() => {
+      const diagnostic = globalThis as { dropDialogPath?: string; dropWarning?: string }
+      return diagnostic.dropDialogPath?.toLowerCase() ?? diagnostic.dropWarning ?? ''
+    })
+    await expect.poll(async () => dialogResult().catch(() => '')).toBe(copy.toLowerCase())
+    const editor = await waitForPageWithUrl(app.app, '://markdown/')
+    await expect(editor.locator('body')).toContainText('Explicit attachment')
+    const state = await app.page.evaluate(async dir => {
+      const host = window as unknown as { aiOffice: HomeApi; aiOfficeTabs: TabsApi }
+      return { roots: (await host.aiOffice.folderRoots()).map(r => r.path), files: (await host.aiOffice.listFolder(dir)).files,
+        opened: (await host.aiOfficeTabs.list()).map(t => t.filePath) }
+    }, outside)
+    expect(state.roots).toContain(project)
+    expect(state.roots).not.toContain(outside)
+    expect(state.files).toHaveLength(0)
+    expect(state.opened).toContain(copy)
+    expect(state.opened).not.toContain(chosen)
+    expect(await readdir(project)).toEqual(['attachment.md'])
+    expect(await readFile(copy, 'utf8')).toBe('Explicit attachment')
+    expect(await readFile(chosen, 'utf8')).toBe('Explicit attachment')
+  } finally { await closeAndSaveVideo(app, 'workspace-drop') }
+})
 const markdownText = 'Workspace native Markdown audit'
 const slideNote = 'Workspace native presentation audit'
 const latexText = '\\documentclass{article}\n\\begin{document}\nWorkspace native TeX audit\n\\end{document}\n'
@@ -30,6 +120,66 @@ function tabState(session: LaunchedApp) {
     return (await tabs.list()).find(tab => tab.active)
   })
 }
+
+test('relink a moved workspace across volumes and write from the original conversation', async () => {
+  const info = test.info()
+  test.skip(parse(info.outputDir).root.toLowerCase() === parse(tmpdir()).root.toLowerCase(), 'Requires two local volumes')
+  test.setTimeout(150_000)
+  const original = info.outputPath('initial-root'), backup = info.outputPath('before-relink')
+  const profile = info.outputPath('profile')
+  const destination = await mkdtemp(join(tmpdir(), 'neu-relink-'))
+  const marker = 'This file belongs to the explicitly relinked root.'
+  const provider = createAgentScriptedProvider({ nativePlans: [{ marker: 'CAPTURE_ROOT_BEFORE_MOVE', goal: 'capture-source-path',
+    tools: [{ name: 'folder_read', input: { path: 'existing.md', quote: 'Original authorship.' } }], completionText: 'ORIGINAL_SOURCE_CAPTURED' },
+  { marker: 'WRITE_AFTER_RELINK', goal: 'write-relocated',
+    tools: [{ name: 'folder_create_text', input: { path: 'relocated.md', text: marker } }], completionText: 'RELOCATED_SAVED' }] })
+  let session: LaunchedApp | undefined
+  try {
+    const port = await provider.start()
+    await Promise.all([mkdir(original, { recursive: true }), mkdir(profile, { recursive: true })])
+    await writeFile(join(profile, 'ai-settings.json'), JSON.stringify({ provider: 'custom', providers: { custom: {
+      model: 'scripted-model', apiKey: 'local-fixture', baseUrl: 'http://127.0.0.1:' + port + '/v1' } } }))
+    await writeFile(join(original, 'existing.md'), 'Original authorship.')
+    session = await launchShell({ userDataDir: profile, lang: 'en', onboardingSeen: true, videoDir: 'root-relink' })
+    const home = session.page
+    await setDialogDirectory(session, original)
+    await home.getByTestId('open-project-folder').click()
+    await expect(home.locator('.folder-panel .tree-row.active .tree-name')).toHaveText(basename(original))
+    const state = () => invoke(home, { type: 'bootstrap' }).then(snapshot)
+    const before = await state()
+    const projectWorkspaceId = before.projectWorkspaceId!
+    const conversationId = before.selectedConversationId!
+    expect(projectWorkspaceId).toBeTruthy()
+    expect(conversationId).toBeTruthy()
+    expect((await invoke(home, { type: 'workspace.brief', projectWorkspaceId, brief: 'Relocation verification', previous: '' })).ok).toBe(true)
+    expect((await invoke(home, { type: 'run.start', conversationId, requestId: 'capture-source', prompt: 'CAPTURE_ROOT_BEFORE_MOVE' })).ok).toBe(true)
+    await expect.poll(async () => (await state()).messages.map(message => message.text), { timeout: 60_000 }).toContain('ORIGINAL_SOURCE_CAPTURED')
+    const originalSource = (await state()).tasks.flatMap(task => task.projectFiles ?? []).find(file => file.name === 'existing.md')
+    expect(originalSource).toMatchObject({ path: join(original, 'existing.md'), anchor: 'quote: Original authorship.' })
+    await cp(original, destination, { recursive: true })
+    await rename(original, backup)
+    await setDialogDirectory(session, destination)
+    expect((await invoke(home, { type: 'workspace.relink', projectWorkspaceId })).ok).toBe(true)
+    expect(await state()).toMatchObject({ projectWorkspaceId, selectedConversationId: conversationId })
+    expect((await invoke(home, { type: 'run.start', conversationId, requestId: 'after-relocation', prompt: 'WRITE_AFTER_RELINK' })).ok).toBe(true)
+    await expect.poll(() => readFile(join(destination, 'relocated.md'), 'utf8').catch(() => ''), { timeout: 45_000 }).toBe(marker)
+    expect(await readFile(join(destination, 'existing.md'), 'utf8')).toBe('Original authorship.')
+    expect(await readdir(backup)).not.toContain('relocated.md')
+    await expect(readdir(original)).rejects.toMatchObject({ code: 'ENOENT' })
+    await Promise.all([unlink(join(backup, 'existing.md')), unlink(join(destination, 'existing.md'))])
+    const relocated = await state()
+    expect(relocated.messages.map(message => message.text)).toContain('ORIGINAL_SOURCE_CAPTURED')
+    expect(relocated.tasks.flatMap(task => task.projectFiles ?? [])).toContainEqual(originalSource)
+    expect(await invoke(home, { type: 'workspace.openSource', projectWorkspaceId, conversationId,
+      sourceKey: workspaceFactSourceKey(originalSource!) })).toMatchObject({ ok: false })
+    expect((await home.evaluate(() => (window as unknown as { aiOfficeTabs: TabsApi }).aiOfficeTabs.list()))
+      .some(tab => tab.filePath?.endsWith('existing.md'))).toBe(false)
+  } finally {
+    if (session) await closeAndSaveVideo(session, 'root-relink')
+    await provider.close()
+    await rm(destination, { recursive: true, force: true })
+  }
+})
 
 async function activateHome(session: LaunchedApp) {
   await session.page.evaluate(async () => (window as unknown as { aiOfficeTabs: TabsApi }).aiOfficeTabs.activate('home'))
@@ -126,7 +276,9 @@ async function savedContent(kind: DocumentTabKind, path: string) {
   return (await Promise.all(notes.map(note => note.async('string')))).some(xml => xml.includes(slideNote))
 }
 
-test('six native editors save into one project and reopen with the original project conversation', async ({}, info) => {
+for (const crash of [false, true]) test(`six native editors save into one project and reopen with the original project conversation${crash ? ' after abrupt exit' : ''}`, async () => {
+  const info = test.info()
+  test.skip(crash && process.platform !== 'win32', 'Abrupt exit uses the verified Windows process handle')
   test.setTimeout(240_000)
   const root = info.outputPath('Workspace audit'), deliverables = join(root, 'Deliverables'), texFolder = join(root, 'Manuscript')
   const profile = info.outputPath('profile'), fallback = info.outputPath('unrelated-default')
@@ -134,6 +286,7 @@ test('six native editors save into one project and reopen with the original proj
   const launch = (first: boolean) => launchShell({ userDataDir: profile, lang: 'en', videoDir: 'workspace-native-audit',
     ...(first ? { onboardingSeen: true, settings: { defaultSaveDir: fallback, restoreLastSession: false } } : {}),
     env: { NEUPROSE_LATEX_DISABLE_AUTO_DISCOVERY: '1' } })
+  const launchStartedAt = Date.now()
   let session: LaunchedApp | undefined = await launch(true)
   const written = new Map<DocumentTabKind, string>()
   try {
@@ -205,7 +358,44 @@ test('six native editors save into one project and reopen with the original proj
     expect(await readdir(fallback)).toEqual([])
     expect((await readdir(deliverables)).sort()).toEqual([...written.values()].filter(path => dirname(path) === deliverables).map(path => basename(path)).sort())
     expect(await readdir(texFolder)).toEqual(['main.tex'])
-    await closeAndSaveVideo(session, 'workspace-native-audit-first')
+    if (crash) {
+      const originalBytes = await Promise.all([...written.values()].map(path => readFile(path)))
+      const child = session.app.process()
+      const observed = await session.app.evaluate(({ app }) => ({ userData: app.getPath('userData'), mainPid: process.pid,
+        capturedAt: Date.now(), metrics: app.getAppMetrics().map(({ pid, type, creationTime }) => ({ pid, type, creationTime })) }))
+      expect(relative(profile, observed.userData)).toBe('')
+      expect(Number.isSafeInteger(observed.mainPid) && observed.mainPid > 0).toBe(true)
+      const probe = `$p=Get-CimInstance Win32_Process -Filter 'ProcessId = ${observed.mainPid}'; if ($p) { ` +
+        `[pscustomobject]@{ pid=[int]$p.ProcessId; parentPid=[int]$p.ParentProcessId; name=$p.Name; ` +
+        `createdAt=$p.CreationDate.ToUniversalTime().ToString('o'); role='electron-main' } | ConvertTo-Json -Compress }`
+      const processAtPid = async (): Promise<ProcessIdentity | undefined> => {
+        const { stdout } = await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', probe], { windowsHide: true })
+        return stdout.trim() ? JSON.parse(stdout) as ProcessIdentity : undefined
+      }
+      const identity = await processAtPid()
+      expect(identity).toBeTruthy()
+      const audit = auditAppProcessOwnership([identity!], { ...observed,
+        launchId: 'workspace-abrupt-exit', launchStartedAt, launcherPid: child.pid,
+        launcherRunning: child.exitCode === null && child.signalCode === null })
+      const main = audit.owned.find(row => row.role === 'electron-main')
+      expect(main).toBeTruthy()
+      await info.attach('owned-crash-identity', { body: JSON.stringify({ main, launcherPid: child.pid }), contentType: 'application/json' })
+      const disconnected = session.app.waitForEvent('close', { timeout: 40_000 }).then(() => true, () => false)
+      await session.app.evaluate(({ app }, expected) => {
+        if (app.getPath('userData') !== expected.userData || process.pid !== expected.pid || process.type !== 'browser')
+          throw new Error('The Electron crash target no longer matches this isolated browser process')
+        setTimeout(() => process.crash(), 150)
+      }, { userData: observed.userData, pid: main!.pid })
+      expect(await disconnected).toBe(true)
+      await expect.poll(async () => {
+        const remaining = await processAtPid()
+        return remaining !== undefined && sameProcessIdentity(main!, remaining)
+      }, { timeout: 40_000 }).toBe(false)
+      await info.attach('owned-abrupt-exit', { body: JSON.stringify({ pid: main!.pid, transportClosed: true, processExited: true }), contentType: 'application/json' })
+      expect(await Promise.all([...written.values()].map(path => readFile(path)))).toEqual(originalBytes)
+    } else {
+      await closeAndSaveVideo(session, 'workspace-native-audit-first')
+    }
     session = undefined
     session = await launch(false)
     await assertScope(session.page)

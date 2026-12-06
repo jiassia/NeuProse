@@ -1,6 +1,8 @@
 import type { zh } from './zh'
 
 export const en = {
+  pendingFolderConversations: "Conversations awaiting association",
+  claimFolderConversation: "Associate with this workspace",
   formatCopy: "Continue editing in another format",
   formatPreview: "Preview conversion",
   formatOutput: "Copy filename",

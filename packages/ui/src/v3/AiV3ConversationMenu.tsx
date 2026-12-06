@@ -255,6 +255,25 @@ export function AiV3ConversationMenu({
                   folderId={selectedWorkspace.projectWorkspaceId} current={activeConversation?.sourceSelection?.paths ?? []}
                   navigation={workspaceNavigation} lang={lang} close={closeMenu} />
               )}
+              {!!selectedWorkspace?.pendingConversations?.length && workspaceNavigation.view === 'workspace' && (
+                <details className="ai-v3-workspace-facts">
+                  <summary>{tV3Panel(lang, 'pendingFolderConversations')} ({selectedWorkspace.pendingConversations.length})</summary>
+                  <ul>
+                    {selectedWorkspace.pendingConversations.map(conversation => (
+                      <li key={conversation.conversationId}>
+                        <div>{conversation.title}</div>
+                        <small>{conversation.paths.join(' · ')}</small>
+                        <div className="ai-v3-workspace-actions">
+                          <button type="button" disabled={pending || selectedWorkspace.unavailable}
+                            onClick={() => workspaceNavigation.onClaimPendingConversation(selectedWorkspace.projectWorkspaceId, conversation.conversationId)}>
+                            {tV3Panel(lang, 'claimFolderConversation')}
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
               {selectedWorkspace && (
                 <WorkspaceFacts key={selectedWorkspace.projectWorkspaceId} folder={selectedWorkspace} navigation={workspaceNavigation} lang={lang} />
               )}

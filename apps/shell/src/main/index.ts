@@ -1,6 +1,8 @@
 import { execSync, spawn } from 'node:child_process'
 import {
+  constants,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   realpathSync,
@@ -11,7 +13,7 @@ import {
 } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { rendererUrl } from '@neuprose/electron-utils/renderer-scheme'
 import {
@@ -31,6 +33,7 @@ import {
 } from 'electron'
 import type { MenuItemConstructorOptions, NativeImage, WebContents } from 'electron'
 import { homeDelivery } from './home-delivery'
+import { createAccessPolicy } from './agent-access-policy'
 import { homeFormatCopy } from './home-format-copy'
 import { installZhihuWriting } from './zhihu-writing-ipc'
 import { installHomeContinuity } from './home-continuity'
@@ -121,6 +124,7 @@ import { createDefaultAppService, execFileRunner } from './default-app'
 import { registerIntegrationsIpc } from './integrations-ipc'
 import { registerUserSkillsIpc } from './user-cli'
 import { handleDroppedFiles } from './dropped-files'
+import { partitionDropPayload } from '@neuprose/electron-utils/drop-open'
 import { collectLaunchPaths } from './launch-paths'
 import { installDocumentAgentRuntime } from './document-agent-runtime'
 import { installDeepSeekAccount } from './deepseek-account'
@@ -710,6 +714,7 @@ const tMain = createI18n({
     menuWindow: '窗口',
     menuHome: '首页',
     backToHome: '返回首页',
+    returnToCitationOrigin: '返回稿件',
     dlgOpenTitle: '打开文件',
     filterSupported: '支持的文件',
     filterWord: 'Word 文档',
@@ -827,6 +832,7 @@ const tMain = createI18n({
     menuWindow: 'Window',
     menuHome: 'Home',
     backToHome: 'Back to Home',
+    returnToCitationOrigin: 'Return to manuscript',
     dlgOpenTitle: 'Open File',
     filterSupported: 'Supported Files',
     filterWord: 'Word Documents',
@@ -954,6 +960,7 @@ const tMain = createI18n({
     menuWindow: 'Cửa sổ',
     menuHome: 'Trang chủ',
     backToHome: 'Quay lại Trang chủ',
+    returnToCitationOrigin: 'Quay lại bản thảo',
     dlgOpenTitle: 'Mở tệp',
     filterSupported: 'Các tệp được hỗ trợ',
     filterWord: 'Tài liệu Word',
@@ -1081,6 +1088,7 @@ const tMain = createI18n({
     menuWindow: 'Pencere',
     menuHome: 'Ana Sayfa',
     backToHome: 'Ana Sayfaya Dön',
+    returnToCitationOrigin: 'Taslağa dön',
     dlgOpenTitle: 'Dosya Aç',
     filterSupported: 'Desteklenen Dosyalar',
     filterWord: 'Word Belgeleri',
@@ -1207,6 +1215,7 @@ const tMain = createI18n({
     menuWindow: 'ウィンドウ',
     menuHome: 'ホーム',
     backToHome: 'ホームに戻る',
+    returnToCitationOrigin: '原稿に戻る',
     dlgOpenTitle: 'ファイルを開く',
     filterSupported: '対応ファイル',
     filterWord: 'Word 文書',
@@ -1334,6 +1343,7 @@ const tMain = createI18n({
     menuWindow: '창',
     menuHome: '홈',
     backToHome: '홈으로 돌아가기',
+    returnToCitationOrigin: '원고로 돌아가기',
     dlgOpenTitle: '파일 열기',
     filterSupported: '지원되는 파일',
     filterWord: 'Word 문서',
@@ -1460,6 +1470,7 @@ const tMain = createI18n({
     menuWindow: 'Fenêtre',
     menuHome: 'Accueil',
     backToHome: "Retour à l'accueil",
+    returnToCitationOrigin: 'Revenir au manuscrit',
     dlgOpenTitle: 'Ouvrir un fichier',
     filterSupported: 'Fichiers pris en charge',
     filterWord: 'Documents Word',
@@ -1588,6 +1599,7 @@ const tMain = createI18n({
     menuWindow: 'Fenster',
     menuHome: 'Startseite',
     backToHome: 'Zurück zur Startseite',
+    returnToCitationOrigin: 'Zum Manuskript zurückkehren',
     dlgOpenTitle: 'Datei öffnen',
     filterSupported: 'Unterstützte Dateien',
     filterWord: 'Word-Dokumente',
@@ -1717,6 +1729,7 @@ const tMain = createI18n({
     menuWindow: 'Ventana',
     menuHome: 'Inicio',
     backToHome: 'Volver al inicio',
+    returnToCitationOrigin: 'Volver al manuscrito',
     dlgOpenTitle: 'Abrir archivo',
     filterSupported: 'Archivos compatibles',
     filterWord: 'Documentos de Word',
@@ -1845,6 +1858,7 @@ const tMain = createI18n({
     menuWindow: 'หน้าต่าง',
     menuHome: 'หน้าแรก',
     backToHome: 'กลับไปหน้าแรก',
+    returnToCitationOrigin: 'กลับไปยังต้นฉบับ',
     dlgOpenTitle: 'เปิดไฟล์',
     filterSupported: 'ไฟล์ที่รองรับ',
     filterWord: 'เอกสาร Word',
@@ -1969,6 +1983,7 @@ const tMain = createI18n({
     menuWindow: 'Jendela',
     menuHome: 'Beranda',
     backToHome: 'Kembali ke Beranda',
+    returnToCitationOrigin: 'Kembali ke naskah',
     dlgOpenTitle: 'Buka File',
     filterSupported: 'File yang Didukung',
     filterWord: 'Dokumen Word',
@@ -2097,6 +2112,7 @@ const tMain = createI18n({
     menuWindow: 'Окно',
     menuHome: 'Главная',
     backToHome: 'Вернуться на главную',
+    returnToCitationOrigin: 'Вернуться к рукописи',
     dlgOpenTitle: 'Открытие файла',
     filterSupported: 'Поддерживаемые файлы',
     filterWord: 'Документы Word',
@@ -2225,6 +2241,7 @@ const tMain = createI18n({
     menuWindow: 'نافذة',
     menuHome: 'الصفحة الرئيسية',
     backToHome: 'العودة إلى الصفحة الرئيسية',
+    returnToCitationOrigin: 'العودة إلى المسودة',
     dlgOpenTitle: 'فتح ملف',
     filterSupported: 'الملفات المدعومة',
     filterWord: 'مستندات Word',
@@ -2349,6 +2366,7 @@ const tMain = createI18n({
     menuWindow: 'Janela',
     menuHome: 'Início',
     backToHome: 'Voltar ao início',
+    returnToCitationOrigin: 'Voltar ao manuscrito',
     dlgOpenTitle: 'Abrir arquivo',
     filterSupported: 'Arquivos compatíveis',
     filterWord: 'Documentos do Word',
@@ -2477,6 +2495,7 @@ const tMain = createI18n({
     menuWindow: 'Finestra',
     menuHome: 'Home',
     backToHome: 'Torna alla Home',
+    returnToCitationOrigin: 'Torna al manoscritto',
     dlgOpenTitle: 'Apri file',
     filterSupported: 'File supportati',
     filterWord: 'Documenti Word',
@@ -2605,6 +2624,7 @@ const tMain = createI18n({
     menuWindow: 'Okno',
     menuHome: 'Strona główna',
     backToHome: 'Wróć do strony głównej',
+    returnToCitationOrigin: 'Wróć do manuskryptu',
     dlgOpenTitle: 'Otwieranie pliku',
     filterSupported: 'Obsługiwane pliki',
     filterWord: 'Dokumenty programu Word',
@@ -2733,6 +2753,7 @@ const tMain = createI18n({
     menuWindow: 'Okno',
     menuHome: 'Domů',
     backToHome: 'Zpět na domovskou stránku',
+    returnToCitationOrigin: 'Zpět k rukopisu',
     dlgOpenTitle: 'Otevřít soubor',
     filterSupported: 'Podporované soubory',
     filterWord: 'Dokumenty Word',
@@ -2859,6 +2880,7 @@ const tMain = createI18n({
     menuWindow: 'Venster',
     menuHome: 'Start',
     backToHome: 'Terug naar start',
+    returnToCitationOrigin: 'Terug naar het manuscript',
     dlgOpenTitle: 'Bestand openen',
     filterSupported: 'Ondersteunde bestanden',
     filterWord: 'Word-documenten',
@@ -2987,6 +3009,7 @@ const tMain = createI18n({
     menuWindow: 'Tetingkap',
     menuHome: 'Laman Utama',
     backToHome: 'Kembali ke Laman Utama',
+    returnToCitationOrigin: 'Kembali ke manuskrip',
     dlgOpenTitle: 'Buka Fail',
     filterSupported: 'Fail yang Disokong',
     filterWord: 'Dokumen Word',
@@ -3114,6 +3137,7 @@ const tMain = createI18n({
     menuWindow: 'חלון',
     menuHome: 'דף הבית',
     backToHome: 'חזרה לדף הבית',
+    returnToCitationOrigin: 'חזרה לכתב היד',
     dlgOpenTitle: 'פתיחת קובץ',
     filterSupported: 'קבצים נתמכים',
     filterWord: 'מסמכי Word',
@@ -3238,6 +3262,7 @@ const tMain = createI18n({
     menuWindow: 'विंडो',
     menuHome: 'होम',
     backToHome: 'होम पर वापस जाएँ',
+    returnToCitationOrigin: 'पांडुलिपि पर लौटें',
     dlgOpenTitle: 'फ़ाइल खोलें',
     filterSupported: 'समर्थित फ़ाइलें',
     filterWord: 'Word दस्तावेज़',
@@ -3366,6 +3391,7 @@ const tMain = createI18n({
     menuWindow: '視窗',
     menuHome: '首頁',
     backToHome: '返回首頁',
+    returnToCitationOrigin: '返回稿件',
     dlgOpenTitle: '開啟檔案',
     filterSupported: '支援的檔案',
     filterWord: 'Word 文件',
@@ -4101,10 +4127,48 @@ const droppedFilesDeps = () => ({
   unsupportedMessage: (exts: string[]) => tm('errUnsupportedExt', { ext: exts.join(', ') }),
 })
 
+async function copyDroppedWorkspaceFiles(window: BrowserWindow, raw: unknown, destination: string): Promise<void> {
+  const workspace = folderRootPaths().filter(root => isInsideRoot(root, destination)).sort((a, b) => b.length - a.length)[0]
+  if (!workspace) return
+  const policy = createAccessPolicy({ authorizedRoots: () => insideAnyRoot(destination) ? [workspace] : [] })
+  const { supported, unsupportedExts } = partitionDropPayload(raw)
+  for (const source of supported) {
+    if (isInsideRoot(workspace, source)) {
+      handleDroppedFiles([source], droppedFilesDeps())
+      continue
+    }
+    try {
+      if (!isAbsolute(source) || !lstatSync(source).isFile()) throw new Error(tm('errBadArgs'))
+      const parent = policy.check(destination, 'read').path
+      const picked = await dialog.showSaveDialog(window, {
+        title: tm('menuSaveAs'),
+        defaultPath: join(parent, basename(source)),
+        properties: ['dontAddToRecent'],
+      })
+      if (picked.canceled || !picked.filePath) continue
+      if (window.isDestroyed() || policy.check(destination, 'read').path !== parent ||
+          extname(picked.filePath).toLowerCase() !== extname(source).toLowerCase() || !lstatSync(source).isFile())
+        throw new Error(tm('errBadArgs'))
+      const target = policy.check(picked.filePath, 'create').path
+      await copyFile(source, target, constants.COPYFILE_EXCL)
+      fileIndexer?.refresh()
+      handleDroppedFiles([target], droppedFilesDeps())
+    } catch (error) {
+      showAppWarning((error as NodeJS.ErrnoException)?.code === 'EEXIST' ? tm('errExists') : tm('errDuplicateFailed'))
+    }
+  }
+  if (unsupportedExts.length > 0) showAppWarning(tm('errUnsupportedExt', { ext: unsupportedExts.join(', ') }))
+}
+
 function registerDroppedFilesIpc(): void {
-  ipcMain.on(DROP_OPEN_CHANNEL, (_event, raw: unknown) =>
-    handleDroppedFiles(raw, droppedFilesDeps()),
-  )
+  ipcMain.on(DROP_OPEN_CHANNEL, (event, raw: unknown) => {
+    const window = shellWindow
+    const destination = window && event.sender === window.webContents
+      ? documentAgentRuntime?.service.homeWorkspaceDirectory(event.sender)
+      : undefined
+    if (window && destination) void copyDroppedWorkspaceFiles(window, raw, destination)
+    else handleDroppedFiles(raw, droppedFilesDeps())
+  })
 }
 
 function openDocumentPath(filePath: string): boolean {
@@ -4918,7 +4982,9 @@ function registerHomeIpc(): void {
     return addFolderRoot(picked)
   })
 
-  ipcMain.handle(HOME_CHANNELS.dropFolderRoots, (_event, paths: unknown): FolderRoot[] => {
+  ipcMain.handle(HOME_CHANNELS.dropFolderRoots, async (event, paths: unknown, destination: unknown): Promise<FolderRoot[]> => {
+    const window = shellWindow
+    if (!window || event.sender !== window.webContents) return []
     const added: FolderRoot[] = []
     const files: string[] = []
     for (const path of stringPaths(paths)) {
@@ -4929,7 +4995,11 @@ function registerHomeIpc(): void {
       const root = addFolderRoot(path)
       if (root) added.push(root)
     }
-    if (files.length > 0) handleDroppedFiles(files, droppedFilesDeps())
+    if (files.length > 0 && insideRoot(destination)) {
+      await copyDroppedWorkspaceFiles(window, files, destination)
+    } else if (files.length > 0 && destination === undefined) {
+      handleDroppedFiles(files, droppedFilesDeps())
+    }
     return added
   })
 
@@ -6534,6 +6604,18 @@ app.whenReady().then(async () => {
     recordRecentFile: (path) => recordRecentFile(path),
     copySuffix: () => tm('copySuffix'),
     openDocument: (path) => openDocumentPath(path),
+    offerReturnToCitationOrigin: async (origin, message) => {
+      const host = detachedWindowForWebContents(origin.id) ?? shellWindow
+      if (!host || host.isDestroyed()) return
+      const answer = await dialog.showMessageBox(host, {
+        type: 'warning', message, buttons: [tm('returnToCitationOrigin'), tm('btnCancel')], defaultId: 0, cancelId: 1,
+      })
+      if (answer.response !== 0 || host.isDestroyed() || origin.isDestroyed()) return
+      const tabId = tabManager?.tabIdForWebContents(origin.id)
+      if (tabId) tabManager?.activateTab(tabId)
+      host.focus()
+      origin.focus()
+    },
     revealInFolder: (path) => shell.showItemInFolder(path),
     exportPdf: async (sourcePath, outputPath, kind) => {
       if (kind === 'docs') return exportDocsHeadless(sourcePath, outputPath, 'pdf')

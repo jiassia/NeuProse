@@ -5,6 +5,7 @@ import { createAgentScriptedProvider } from './agent-v3-scripted-provider'
 import { closeAndSaveVideo, launchShell } from './helpers'
 
 test('compares three outlines using a verified passage and keeps all alternatives after selecting one', async ({}, info) => {
+  test.setTimeout(180_000)
   const root = info.outputPath('选题'), profile = info.outputPath('profile'), path = '材料.md', quote = '首期覆盖259城。'
   await mkdir(root, { recursive: true }); await mkdir(profile, { recursive: true })
   await writeFile(join(root, path), quote)

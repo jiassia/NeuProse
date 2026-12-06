@@ -1,6 +1,8 @@
 import type { zh } from './zh'
 
 export const hi = {
+  pendingFolderConversations: "संबंधित किए जाने की प्रतीक्षा में चैट",
+  claimFolderConversation: "इस कार्यक्षेत्र से जोड़ें",
   formatCopy: "दूसरे प्रारूप में संपादन जारी रखें",
   formatPreview: "रूपांतरण का पूर्वावलोकन",
   formatOutput: "प्रति का फ़ाइल नाम",

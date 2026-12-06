@@ -13,6 +13,99 @@ async function expectText(page: Page, surface: MarkdownSurface, expected: string
 }
 
 for (const surface of ['visual', 'source'] as const) {
+  test(`${surface}: a preview at the bottom of the editor fits above the caret`, async () => {
+    const info = test.info()
+    const before = Array.from({ length: 45 }, (_, i) => `前文 ${i}`).join('\n\n')
+    const after = Array.from({ length: 45 }, (_, i) => `后文 ${i}`).join('\n\n')
+    const original = before + '\n\n目标位置，保留后文。\n\n' + after + '\n'
+    const fixture = await openMarkdownCompletionFixture(original, `markdown-ghost-bottom-${surface}`)
+    const { page, endpoint, source } = fixture
+    const candidate = '这是靠近页底的建议。'
+    endpoint.fallback = { kind: 'complete', text: candidate }
+    try {
+      const editor = await placeCaretAfter(page, surface, '目标位置')
+      await page.keyboard.insertText('甲')
+      const ghost = page.locator(ghostSelector)
+      await expect(ghost).toHaveText(candidate)
+      const desired = await editor.evaluate((element, mode) => {
+        const sourceMode = mode === 'source', textarea = element as HTMLTextAreaElement
+        const scroller = sourceMode ? textarea : element.closest<HTMLElement>('.editor-scroll')!
+        const style = getComputedStyle(element), box = scroller.getBoundingClientRect()
+        const bottom = sourceMode ? box.bottom - parseFloat(style.paddingBottom) : box.bottom
+        const line = parseFloat(style.lineHeight)
+        const caretTop = sourceMode
+          ? box.top + parseFloat(style.paddingTop) + (textarea.value.slice(0, textarea.selectionStart).split('\n').length - 1) * line - textarea.scrollTop
+          : getSelection()!.getRangeAt(0).getBoundingClientRect().top
+        const top = bottom - line - 2
+        scroller.scrollTop += caretTop - top
+        return { top, bottom: box.bottom }
+      }, surface)
+      await expect.poll(() => ghost.evaluate((el, bounds) => {
+        const r = el.getBoundingClientRect()
+        return r.height > 0 && r.bottom <= bounds.top + 3 && r.bottom < bounds.bottom
+      }, desired)).toBe(true)
+      await page.screenshot({ path: info.outputPath('页底候选.png') })
+      await editor.press('Tab')
+      await editor.press('ControlOrMeta+s')
+      await expect.poll(() => readFile(source, 'utf8')).toBe(original.replace('目标位置', '目标位置甲' + candidate))
+    } finally { await fixture.close() }
+  })
+  test(`${surface}: a long inline preview stays inside the writing area at its right edge`, async () => {
+    const info = test.info()
+    const original = '边界稿件\n\n另段保留。\n'
+    const fixture = await openMarkdownCompletionFixture(original, `markdown-ghost-bounds-${surface}`)
+    const { page, endpoint, source, launched } = fixture
+    const candidate = '连续中文排版测试'.repeat(8) + 'UnbrokenIdentifier'.repeat(8)
+    endpoint.fallback = { kind: 'complete', text: candidate }
+    try {
+      const editor = await placeCaretAfter(page, surface, '边界稿件')
+      const filler = await editor.evaluate((el, mode) => {
+        const block = mode === 'source' ? el : el.querySelector('p')!
+        const style = getComputedStyle(block)
+        const width = block.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+        const ctx = document.createElement('canvas').getContext('2d')!
+        ctx.font = style.font
+        return '测'.repeat(Math.max(1, Math.floor((width - ctx.measureText('边界稿件').width) / ctx.measureText('测').width) - 2))
+      }, surface)
+      await page.keyboard.insertText(filler)
+      const ghost = page.locator(ghostSelector)
+      await expect(ghost).toHaveText(candidate)
+      const withinBounds = () => ghost.evaluate((el, mode) => {
+        const block = document.querySelector<HTMLElement>(mode === 'source' ? '.source-textarea' : '.doc-editor p')!
+        const rect = block.getBoundingClientRect(), style = getComputedStyle(block), box = el.getBoundingClientRect()
+        const sx = rect.width / block.offsetWidth
+        const left = rect.left + (block.clientLeft + parseFloat(style.paddingLeft)) * sx
+        const right = rect.left + (block.clientLeft + block.clientWidth - parseFloat(style.paddingRight)) * sx
+        const frame = document.querySelector(mode === 'source' ? '.source-textarea' : '.editor-scroll')!.getBoundingClientRect()
+        const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()
+        if (!text) return false
+        const range = document.createRange()
+        range.setStart(text, 0)
+        range.setEnd(text, 1)
+        const glyph = range.getBoundingClientRect()
+        return box.width > 0 && box.height > 0 && box.left >= left - 1 && box.right <= right + 1 &&
+          box.top >= frame.top - 1 && box.bottom <= frame.bottom + 1 && glyph.left >= left - 1 && glyph.right <= right + 1 &&
+          glyph.top >= box.top - 1 && glyph.bottom <= box.bottom + 1 && el.scrollWidth <= el.clientWidth + 1
+      }, surface)
+      await expect.poll(withinBounds).toBe(true)
+      await launched.app.evaluate(({ BrowserWindow }) => {
+        const win = BrowserWindow.getAllWindows().find(w => w.isVisible())!
+        const [width, height] = win.getSize()
+        win.setSize(Math.max(800, width - 164), height)
+      })
+      // A resize can place the source caret outside its unwrapped, horizontally scrolled line.
+      await placeCaretAfter(page, surface, filler)
+      await page.keyboard.insertText('字')
+      await expect(ghost).toHaveText(candidate)
+      await expect.poll(withinBounds).toBe(true)
+      await page.screenshot({ path: info.outputPath('预览边界.png') })
+      await editor.press('ControlOrMeta+s')
+      await expect.poll(() => readFile(source, 'utf8')).toBe(original.replace('边界稿件', '边界稿件' + filler + '字'))
+      await editor.press('Tab')
+      await editor.press('ControlOrMeta+s')
+      await expect.poll(() => readFile(source, 'utf8')).toBe(original.replace('边界稿件', '边界稿件' + filler + '字' + candidate))
+    } finally { await fixture.close() }
+  })
   test(`${surface}: preview, save, copy, accept, reject and independent history`, async ({}, info) => {
     test.setTimeout(120_000)
     const fixture = await openMarkdownCompletionFixture(original, `markdown-inline-${surface}`)

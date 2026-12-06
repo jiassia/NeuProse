@@ -1,6 +1,8 @@
 import type { zh } from './zh'
 
 export const de = {
+  pendingFolderConversations: "Noch nicht zugeordnete Unterhaltungen",
+  claimFolderConversation: "Diesem Arbeitsbereich zuordnen",
   formatCopy: "In einem anderen Format weiterbearbeiten",
   formatPreview: "Konvertierung prüfen",
   formatOutput: "Dateiname der Kopie",

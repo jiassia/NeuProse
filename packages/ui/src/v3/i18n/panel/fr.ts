@@ -1,6 +1,8 @@
 import type { zh } from './zh'
 
 export const fr = {
+  pendingFolderConversations: "Conversations à associer",
+  claimFolderConversation: "Associer à cet espace",
   formatCopy: "Continuer dans un autre format",
   formatPreview: "Aperçu de la conversion",
   formatOutput: "Nom du fichier de copie",

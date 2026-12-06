@@ -1,5 +1,5 @@
 export { AiPanelSideButton } from './AiPanelSideButton'
-export { openAuthoredCitation } from './open-authored-citation'
+export { openAuthoredCitation, preserveAuthoredCitationSelection } from './open-authored-citation'
 export { AiComposer } from './AiComposer'
 export { AiQueueStrip } from './AiQueueStrip'
 export { useChatRunQueue, type ChatRunQueue, type QueuedChatMessage } from './chat-run-queue'

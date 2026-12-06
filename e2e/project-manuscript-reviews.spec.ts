@@ -53,6 +53,10 @@ test('review four folder manuscripts individually, preserving decisions and a st
     const current = async () => snapshot(await invoke(launched.page, { type: 'bootstrap' })).workspaces?.find(item => item.projectWorkspaceId === view.projectWorkspaceId)?.reviewItems ?? []
     await expect.poll(async () => (await current()).map(item => item.status), { timeout: 60000 }).toEqual(Array(4).fill('pending'))
     const list = await menu()
+    // Offline review stays available without advertising a live co-editing session.
+    await expect(launched.page.getByRole('button', {
+      name: /实时共享|实时协作|开始协作|live shar(?:e|ing)|start co-editing/i, disabled: false,
+    })).toHaveCount(0)
     const openItem = async (path: string) => {
       const item = list.locator('.ai-v3-workspace-review-item').filter({ has: launched.page.locator('summary', { hasText: path }) })
       await item.locator('summary').click()

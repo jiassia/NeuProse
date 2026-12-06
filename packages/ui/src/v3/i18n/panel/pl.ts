@@ -1,6 +1,8 @@
 import type { zh } from './zh'
 
 export const pl = {
+  pendingFolderConversations: "Rozmowy oczekujące na powiązanie",
+  claimFolderConversation: "Powiąż z tym obszarem roboczym",
   formatCopy: "Kontynuuj w innym formacie",
   formatPreview: "Podgląd konwersji",
   formatOutput: "Nazwa pliku kopii",

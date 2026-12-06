@@ -296,6 +296,7 @@ export interface DocumentAgentHost {
   recordRecentFile?(path: string): void
   copySuffix?(): string
   openDocument?(path: string): Promise<boolean> | boolean
+  offerReturnToCitationOrigin?(origin: WebContents, message: string): Promise<void>
   revealInFolder?(path: string): void
   exportPdf?(sourcePath: string, outputPath: string, kind: AgentDocumentKind): Promise<void>
   undoRedo?(wc: WebContents, direction: 'undo' | 'redo', steps: number): Promise<void> | void
@@ -2473,7 +2474,7 @@ export function installDocumentAgentRuntime(options: DocumentAgentHost): {
         return false
       }
     },
-    async openProjectSource(path, version, anchor, directory) {
+    async openProjectSource(path, version, anchor, directory, origin) {
       const policy = createAccessPolicy({ authorizedRoots: () => [directory] })
       const actual = policy.check(path, 'read').path
       const page = /^p\. ([1-9]\d*)$/.exec(anchor)
@@ -2515,7 +2516,10 @@ export function installDocumentAgentRuntime(options: DocumentAgentHost): {
       const wc = options.findByPath(actual)
       if (!wc || (held && wc !== held)) throw stale()
       const result = await askEditorControl(wc, { cmd: 'goto', target })
-      if (!result.ok) throw new RuntimeError('HOST_UNAVAILABLE', result.error.message)
+      if (!result.ok) {
+        if (origin && !origin.isDestroyed()) await options.offerReturnToCitationOrigin?.(origin, result.error.message)
+        throw new RuntimeError('HOST_UNAVAILABLE', result.error.message)
+      }
     },
     decideProjectReview: reviews.decide,
     async pickSourcePaths(wc, directory) {

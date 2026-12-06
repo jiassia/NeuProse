@@ -90,6 +90,7 @@ for (const live of [false, true]) {
       await page.keyboard.press('ControlOrMeta+s')
       await expect.poll(readBody).toContain(manual)
       expect(await readBody()).not.toContain(preview)
+      if (endpoint) endpoint.fallback = { kind: 'complete', text: seed + finalManual + fixtureText }
       await paragraph().click()
       await page.keyboard.press('End')
       await page.keyboard.insertText('先')
@@ -98,6 +99,7 @@ for (const live of [false, true]) {
       const latencyMs = Math.round(performance.now() - stoppedAt)
       const candidate = await ghost.textContent() ?? ''
       expect(candidate).toMatch(/\p{Script=Han}/u)
+      expect(candidate).not.toContain(seed)
       if (endpoint) {
         expect(candidate).toBe(fixtureText)
         expect(JSON.stringify(endpoint.requests.at(-1)?.messages)).toContain(seed + finalManual)

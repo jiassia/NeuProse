@@ -1,6 +1,8 @@
 import type { zh } from './zh'
 
 export const zhTW = {
+  pendingFolderConversations: "待關聯對話",
+  claimFolderConversation: "關聯到此工作區",
   formatCopy: "繼續以另一格式編輯",
   formatPreview: "預覽轉換",
   formatOutput: "副本檔名",

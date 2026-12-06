@@ -43,6 +43,7 @@ export interface WorkspaceNavigation {
   readonly onReview?: (command: Pick<Extract<AgentUiCommand, { type: 'workspace.review' }>, 'id' | 'revision' | 'action' | 'replacement'>) => void
   readonly onFact?: (command: Extract<AgentUiCommand, { type: 'workspace.fact' }>) => void
   readonly onRelink: (projectWorkspaceId: string) => void
+  readonly onClaimPendingConversation: (projectWorkspaceId: string, pendingConversationId: string) => void
   readonly onAttachConversation?: ((projectWorkspaceId: string) => void) | undefined
 }
 

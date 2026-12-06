@@ -254,6 +254,7 @@ export function parseProjectCitation(href: unknown): { name: string; version: st
 }
 export interface AgentWorkspaceProjection { projectWorkspaceId: string; title: string; directory: string; brief?: string; facts?: AgentWorkspaceFact[]; reviewItems?: AgentWorkspaceReview[]; unavailable?: boolean
   writingStyles?: { revision: string; active: string; profiles: { name: string; rules: string }[] }
+  pendingConversations?: { conversationId: string; title: string; paths: string[] }[]
 }
 
 export interface AgentRuntimeSnapshot {
@@ -347,6 +348,7 @@ export type AgentUiCommand =
   | { type: 'workspace.openAuthoredCitation'; href: string }
   | { type: 'workspace.select'; projectWorkspaceId?: string; view: AgentConversationView }
   | { type: 'workspace.attachConversation'; projectWorkspaceId: string; conversationId: string }
+  | { type: 'workspace.claimPendingConversation'; projectWorkspaceId: string; pendingConversationId: string }
   | {
       type: 'conversations.list'
       includeArchived?: boolean
@@ -574,6 +576,7 @@ export function parseAgentUiCommand(value: unknown): AgentUiCommand {
     'workspace.openAuthoredCitation': ['href'],
     'workspace.select': ['projectWorkspaceId', 'view'],
     'workspace.attachConversation': ['projectWorkspaceId', 'conversationId'],
+    'workspace.claimPendingConversation': ['projectWorkspaceId', 'pendingConversationId'],
     'conversations.list': ['includeArchived', 'query', 'cursor', 'limit'],
     'workspace.pickSources': ['projectWorkspaceId'],
     'conversations.create': ['creationKey', 'title', 'background', 'sourcePaths', 'projectWorkspaceId'],
@@ -630,6 +633,7 @@ export function parseAgentUiCommand(value: unknown): AgentUiCommand {
       fail()
   }
   if (fields[type].includes('conversationId')) string('conversationId')
+  if (type === 'workspace.claimPendingConversation') string('pendingConversationId')
   if (fields[type].includes('projectWorkspaceId'))
     string('projectWorkspaceId', 512, type === 'conversations.create' ? input.sourcePaths !== undefined : type !== 'workspace.select' || input.view === 'workspace')
   if (type === 'workspace.select' && input.view !== 'document' && input.view !== 'workspace') return fail()

@@ -280,7 +280,8 @@ async function selectText(
   pdf = false,
 ): Promise<{ x: number; y: number }> {
   await expect(page.locator(rootSelector).first()).toBeVisible({ timeout: 35_000 })
-  const result = await page.evaluate(
+  await expect(page.locator(rootSelector).first()).toContainText(text, { timeout: 35_000 })
+  const measure = () => page.evaluate(
     ({ selector, value }) => {
       const root = document.querySelector<HTMLElement>(selector)
       if (!root) throw new Error(`No selection surface: ${selector}`)
@@ -314,12 +315,16 @@ async function selectText(
     },
     { selector: rootSelector, value: text },
   )
-  expect(result.text).toBe(text)
+  let result: Awaited<ReturnType<typeof measure>>
+  await expect(async () => {
+    result = await measure()
+    expect(result.text).toBe(text)
+  }).toPass({ timeout: 35_000 })
   if (pdf) {
-    await page.mouse.move(result.x, result.y)
+    await page.mouse.move(result!.x, result!.y)
     await page.mouse.up()
   }
-  return result
+  return result!
 }
 
 async function insertSelection(page: Page, point: { x: number; y: number }): Promise<void> {
@@ -855,24 +860,12 @@ test('PDF pending redaction suppresses an unsafe page selection', async () => {
       page.locator('.ai-v3-composer-quote img[data-pdf-selection-preview]'),
     ).toHaveAttribute('alt', LINE)
 
-    const secretBox = await page.evaluate(
-      ({ selector, value }) => {
-        const element = document.querySelector(selector)
-        if (!element) throw new Error('No PDF text layer')
-        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          const index = node.textContent?.indexOf(value) ?? -1
-          if (index < 0) continue
-          const range = document.createRange()
-          range.setStart(node, index)
-          range.setEnd(node, index + value.length)
-          const rect = range.getBoundingClientRect()
-          return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
-        }
-        throw new Error('PDF secret fixture is missing')
-      },
-      { selector: root, value: SECRET },
-    )
+    // Opening the chat pane can rebuild the PDF text layer and split a word across spans.
+    await selectText(page, root, SECRET)
+    const secretBox = await page.evaluate(() => {
+      const rect = getSelection()!.getRangeAt(0).getBoundingClientRect()
+      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+    })
     await page.getByRole('tab', { name: 'Annotate', exact: true }).click()
     const redact = page.getByRole('button', { name: 'Redact area', exact: true })
     await redact.click()

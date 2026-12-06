@@ -1,6 +1,8 @@
 import type { zh } from './zh'
 
 export const ko = {
+  pendingFolderConversations: "연결 대기 중인 대화",
+  claimFolderConversation: "이 작업 공간에 연결",
   formatCopy: "다른 형식으로 계속 편집",
   formatPreview: "변환 미리 보기",
   formatOutput: "사본 파일 이름",

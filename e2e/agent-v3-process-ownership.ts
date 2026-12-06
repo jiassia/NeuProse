@@ -207,7 +207,7 @@ export async function terminateAuthenticatedProcess(
       ]
       const { stdout } = await executeFile(executable, args, {
         windowsHide: true,
-        timeout: 15_000,
+        timeout: 45_000,
         maxBuffer: 64 * 1024,
       })
       return JSON.parse(stdout) as TerminationResult

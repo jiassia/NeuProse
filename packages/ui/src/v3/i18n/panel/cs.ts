@@ -1,6 +1,8 @@
 import type { zh } from './zh'
 
 export const cs = {
+  pendingFolderConversations: "Konverzace čekající na přiřazení",
+  claimFolderConversation: "Přiřadit k tomuto pracovnímu prostoru",
   formatCopy: "Pokračovat v jiném formátu",
   formatPreview: "Náhled převodu",
   formatOutput: "Název kopie",
