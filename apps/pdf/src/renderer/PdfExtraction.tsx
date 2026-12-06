@@ -1,7 +1,7 @@
 import { useRef, useState, type PointerEvent } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { PdfReviewedRegion } from '../shared/ipc'
-import { V2Icon } from '@neuprose/ui'
+import { Dropdown, V2Icon } from '@neuprose/ui'
 import { geomDispSize, pdfRectToCss, type PageGeom } from './annotations'
 import {
   extractTable,
@@ -628,21 +628,16 @@ export function PdfExtraction({
                 </label>
                 <label className="pdf-extraction-field">
                   {t('extractStatus')}
-                  <select
+                  <Dropdown<FeedbackStatus>
+                    ariaLabel={t('extractStatus')}
                     value={item.status}
                     disabled={busy || !enabled}
-                    onChange={(event) =>
-                      changeFeedback(item.id, {
-                        status: event.currentTarget.value as FeedbackStatus,
-                      })
-                    }
-                  >
-                    {Object.entries(STATUS_LABELS).map(([status, label]) => (
-                      <option key={status} value={status}>
-                        {t(label)}
-                      </option>
-                    ))}
-                  </select>
+                    options={(Object.keys(STATUS_LABELS) as FeedbackStatus[]).map((status) => ({
+                      value: status,
+                      label: t(STATUS_LABELS[status]),
+                    }))}
+                    onPick={(status) => changeFeedback(item.id, { status })}
+                  />
                 </label>
               </article>
             ))}

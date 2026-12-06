@@ -54,7 +54,7 @@
   gap: 2px;
 }
 
-.latex-preview-tools button {
+.latex-preview-tools button:where(:not(.gs-dd-btn, .gs-dd-item)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -67,8 +67,8 @@
   color: var(--as-secondary);
 }
 
-.latex-preview-tools button:not(:disabled):hover,
-.latex-preview-tools button[aria-pressed='true'] {
+.latex-preview-tools button:where(:not(.gs-dd-btn, .gs-dd-item)):not(:disabled):hover,
+.latex-preview-tools button:where(:not(.gs-dd-btn, .gs-dd-item))[aria-pressed='true'] {
   background: var(--hover);
   color: var(--as-text);
 }
@@ -244,7 +244,6 @@
   text-align: center;
 }
 
-.latex-preview-zoom-select,
 .latex-preview .latex-preview-tools .latex-preview-search-input {
   border: 1px solid var(--as-border);
   color: var(--as-text);
@@ -255,6 +254,7 @@
   min-height: 26px;
 }
 .latex-preview .latex-preview-tools .latex-preview-search-input { width: min(45vw, 280px); text-align: start; }
+.latex-preview-zoom-select > .gs-dd-btn { min-height: 26px; height: 26px; }
 .latex-preview-search { flex: 0 0 auto; padding: 4px 9px; border-bottom: 1px solid var(--as-separator); }
 .latex-preview-search-status { max-width: 28ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--as-secondary); }
 .latex-preview-text-layer span.latex-preview-search-hit { background: color-mix(in srgb, var(--as-warning) 25%, transparent); box-shadow: 0 0 0 1px var(--as-warning); }

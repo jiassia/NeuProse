@@ -7,6 +7,7 @@ import { WorkspaceSourceSelection } from './WorkspaceSourceSelection'
 import { WorkspaceFacts } from './WorkspaceFacts'
 import { WorkspaceWritingStyle } from './WorkspaceWritingStyle'
 import { WorkspaceReviews } from './WorkspaceReviews'
+import { Dropdown } from '../dropdown'
 
 export interface AiV3ConversationMenuProps {
   readonly lang?: Lang
@@ -205,20 +206,23 @@ export function AiV3ConversationMenu({
               </div>
               <div className="ai-v3-workspace-actions">
                 {workspaceNavigation.workspaces.length > 0 && (
-                  <select
-                    aria-label="选择工作区"
+                  <Dropdown
+                    className="ai-v3-workspace-picker"
+                    ariaLabel="选择工作区"
                     value={workspaceId ?? ''}
-                    title={selectedWorkspace?.directory}
+                    tip={selectedWorkspace?.directory}
                     disabled={pending}
-                    onChange={(event) => workspaceNavigation.onSelect('workspace', event.target.value)}
-                  >
-                    <option value="" disabled>选择工作区</option>
-                    {workspaceNavigation.workspaces.map((item) => (
-                      <option key={item.projectWorkspaceId} value={item.projectWorkspaceId} title={item.directory}>
-                        {workspaceNavigation.workspaces.some(other => other !== item && other.title === item.title) ? item.directory : item.title}
-                      </option>
-                    ))}
-                  </select>
+                    onPick={(id) => {
+                      if (id && id !== workspaceId) workspaceNavigation.onSelect('workspace', id)
+                    }}
+                    options={[
+                      { value: '', label: '选择工作区', disabled: true },
+                      ...workspaceNavigation.workspaces.map((item) => ({
+                        value: item.projectWorkspaceId,
+                        label: workspaceNavigation.workspaces.some(other => other !== item && other.title === item.title) ? item.directory : item.title,
+                      })),
+                    ]}
+                  />
                 )}
                 <button type="button" disabled={pending} onClick={workspaceNavigation.onCreate}>
                   {tV3Panel(lang, 'openProjectFolder')}

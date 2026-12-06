@@ -2285,13 +2285,6 @@ button.asp-step-line:hover {
   min-width: 0;
 }
 
-.asp-task-model {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: min(40%, 120px);
-  text-overflow: ellipsis;
-}
-
 .asp-usage-models {
   min-width: 0;
   padding: 4px;
@@ -2765,6 +2758,12 @@ button.asp-step-line:hover {
   border-color: transparent;
 }
 
+/* Tool-palette scope/enum fields: Dropdown trigger sized like the sibling .asp-field-input. */
+.asp-field-dropdown .gs-dd-btn {
+  min-height: 36px;
+  padding: 7px 10px;
+  font-size: var(--as-text-compact);
+}
 .asp-field-hint {
   font-size: var(--as-text-caption);
   color: var(--as-tertiary-decorative);

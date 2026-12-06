@@ -96,4 +96,6 @@ export const ja = {
   commandModeTipAsk: 'コマンドの実行方法：毎回確認（実行前に確認し、サンドボックス内で動作します。設定で変更可能）',
   commandModeTipAuto: 'コマンドの実行方法：自動承認（サンドボックス内で自動実行します。設定で変更可能）',
   commandModeTipFull: 'コマンドの実行方法：すべて許可（サンドボックス制限なしで実行します。信頼できるタスクのみで使用してください。設定で変更可能）',
+  workspaceTargetScope: "範囲：{name} とサブフォルダー · 新規ファイルはルートに保存",
+  folderEmptySubtitle: "「{name}」とサブフォルダーの資料を探して読み、新しいファイルを下書きし、成果を整理します。各ステップはここに表示されます。",
 } satisfies Record<keyof typeof zh, string>

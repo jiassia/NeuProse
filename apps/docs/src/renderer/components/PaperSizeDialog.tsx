@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SectionSettings } from '@neuprose/docx-engine'
+import { Dropdown } from '@neuprose/ui'
 import { useI18n } from '../i18n/locale'
 import { useMeasurement } from '../use-measurement'
 import { marginsFitPage } from './MarginDialog'
@@ -84,10 +85,15 @@ export function PaperSizeDialog({
         <div className="modal-row margin-row">
           <label>
             {t('ribbonPaperApplyTo')}
-            <select value={scope} onChange={(e) => setScope(e.target.value as PaperScope)}>
-              <option value="document">{t('ribbonPaperApplyDocument')}</option>
-              <option value="section">{t('ribbonPaperApplySection')}</option>
-            </select>
+            <Dropdown<PaperScope>
+              value={scope}
+              ariaLabel={t('ribbonPaperApplyTo')}
+              options={[
+                { value: 'document', label: t('ribbonPaperApplyDocument') },
+                { value: 'section', label: t('ribbonPaperApplySection') },
+              ]}
+              onPick={setScope}
+            />
           </label>
         </div>
         {outOfRange && (

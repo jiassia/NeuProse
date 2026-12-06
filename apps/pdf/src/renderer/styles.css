@@ -2991,9 +2991,9 @@ button {
   flex: 1;
 }
 
-.pdf-print-field select.pdf-modal-input {
+.pdf-print-field .pdf-modal-dd {
   flex: 1.6;
-  color: var(--as-text);
+  min-width: 0;
 }
 
 .pdf-print-copies {

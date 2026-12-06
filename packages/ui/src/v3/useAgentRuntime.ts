@@ -26,6 +26,7 @@ import type {
   TaskCardState,
 } from './types'
 import { RuntimeStreamProjection } from './runtime-stream-projection'
+import { inferTaskModel, type AgentTaskModel } from './infer-task-model'
 import { projectMessages } from './message-projection'
 
 export interface UseAgentRuntimeOptions {
@@ -750,7 +751,11 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
   }, [invoke, olderHistory])
 
   const send = useCallback(
-    async (text: string, taskModel: 'writing' | 'planning' = 'writing') => {
+    async (text: string, requestedTaskModel?: AgentTaskModel) => {
+      // Classify the user's own words (before quote prefixes and host prompt injection). The main
+      // process maps 'planning' to the configured planning model and falls back to the writing
+      // model when none is set, so an unconfigured planning model leaves the run unchanged.
+      const taskModel = requestedTaskModel ?? inferTaskModel(text, { selectionQuoted: Boolean(visibleSelectionQuote) })
       const current = snapshotRef.current
       const conversationId = current?.selectedConversationId
       if (

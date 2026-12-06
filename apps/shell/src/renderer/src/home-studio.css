@@ -1,0 +1,1470 @@
+/*
+ * Home "studio": folder-first start page.
+ * Colours come from tokens only; motion uses the shared duration/easing tokens and collapses under
+ * prefers-reduced-motion (tokens.css already shortens durations; transforms are removed here).
+ */
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Top bar: workspace switcher                                                                     */
+/* ---------------------------------------------------------------------------------------------- */
+
+.studio-ws-switcher {
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: min(40vw, 320px);
+  height: 36px;
+  padding: 3px;
+  box-sizing: border-box;
+  border-radius: var(--as-radius-capsule);
+  border: 1px solid var(--as-hairline);
+  background: var(--as-ribbon-tab-bg);
+}
+
+.studio-ws-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px 0 9px;
+  border: none;
+  border-radius: var(--as-radius-capsule);
+  background: transparent;
+  color: var(--as-secondary);
+  font-family: inherit;
+  font-size: var(--as-text-compact);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-out),
+    color var(--as-motion-fast) var(--as-ease-out),
+    box-shadow var(--as-motion-medium) var(--as-spring-ease),
+    transform var(--as-motion-fast) var(--as-spring-press);
+}
+
+.studio-ws-switcher.has-workspace .studio-ws-trigger {
+  background: var(--as-ribbon-tab-active);
+  color: var(--as-text);
+  box-shadow: var(--as-ribbon-tab-shadow);
+}
+
+.studio-ws-trigger:hover {
+  color: var(--as-text);
+  background: var(--as-ribbon-btn-hover);
+}
+
+.studio-ws-switcher.has-workspace .studio-ws-trigger:hover {
+  background: var(--as-ribbon-tab-active);
+}
+
+.studio-ws-trigger:active {
+  transform: scale(0.97);
+}
+
+.studio-ws-trigger:focus-visible,
+.studio-ws-add:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--as-focus-ring-strong);
+}
+
+.studio-ws-glyph {
+  display: inline-flex;
+  color: var(--as-tertiary-decorative);
+  transition: color var(--as-motion-fast) var(--as-ease-out);
+}
+
+.studio-ws-switcher.has-workspace .studio-ws-glyph {
+  color: var(--as-mod-workspace-text);
+}
+
+.studio-ws-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: studio-swap-in var(--as-motion-medium) var(--as-spring-ease);
+}
+
+.studio-ws-chevron {
+  flex: none;
+  color: var(--as-tertiary-decorative);
+  transition: transform var(--as-motion-medium) var(--as-spring-ease);
+}
+
+.studio-ws-trigger.is-open .studio-ws-chevron {
+  transform: rotate(180deg);
+}
+
+.studio-ws-divider {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin-inline: 2px;
+  background: var(--as-ribbon-divider);
+}
+
+.studio-ws-add {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--as-radius-capsule);
+  background: transparent;
+  color: var(--as-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-out),
+    color var(--as-motion-fast) var(--as-ease-out),
+    transform var(--as-motion-fast) var(--as-spring-press);
+}
+
+.studio-ws-add:hover {
+  background: var(--as-ribbon-btn-hover);
+  color: var(--as-action-text);
+}
+
+.studio-ws-add:active {
+  transform: scale(0.9);
+}
+
+button.studio-brand {
+  justify-self: start;
+  padding: 4px 8px 4px 4px;
+  margin-inline-start: -4px;
+  border: none;
+  border-radius: var(--as-radius-field);
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color var(--as-motion-fast) var(--as-ease-out);
+}
+
+button.studio-brand:hover {
+  background: var(--as-ribbon-btn-hover);
+}
+
+button.studio-brand:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--as-focus-ring-strong);
+}
+
+.studio-folder-back {
+  flex: none;
+  margin-inline-start: -8px;
+}
+
+.studio-folder-back svg,
+.studio-folder-back:hover svg {
+  transform: scaleX(-1);
+}
+
+[dir='rtl'] .studio-folder-back svg,
+[dir='rtl'] .studio-folder-back:hover svg {
+  transform: none;
+}
+
+.studio-tree-toggle.is-active {
+  background: var(--as-selection);
+  color: var(--as-selection-text);
+}
+
+.studio-tree-toggle:hover svg {
+  transform: none;
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Stage                                                                                           */
+/* ---------------------------------------------------------------------------------------------- */
+
+.studio-home {
+  position: relative;
+  padding-top: clamp(28px, 6vh, 64px);
+  background:
+    radial-gradient(
+      ellipse 70% 46% at 50% -6%,
+      color-mix(in srgb, var(--as-action) 8%, transparent) 0%,
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 40% 30% at 82% 4%,
+      color-mix(in srgb, var(--as-role-visual-accent) 9%, transparent) 0%,
+      transparent 70%
+    );
+  background-attachment: local;
+}
+
+.studio-home > * {
+  max-width: 960px;
+}
+
+.studio-home .studio-hero-stage {
+  max-width: 720px;
+  margin-block: 0 var(--as-space-xs);
+  text-align: center;
+}
+
+.studio-home .home-hero {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin-bottom: var(--as-space-xxl);
+}
+
+.studio-home .studio-hero-date {
+  margin: 0;
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-home .hero-title {
+  margin: 0;
+  font-size: clamp(30px, 4.2cqi, 40px);
+  /* 500 keeps CJK UI fonts (YaHei / PingFang) out of their synthetic-looking bold at display size. */
+  font-weight: 500;
+  line-height: 1.18;
+  letter-spacing: -0.012em;
+  color: var(--as-text);
+  background: linear-gradient(
+    180deg,
+    var(--as-text) 30%,
+    color-mix(in srgb, var(--as-text) 70%, var(--as-action)) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.studio-home .hero-ask {
+  max-width: 36em;
+  margin: 2px 0 0;
+  color: var(--as-secondary);
+  font-size: var(--as-text-body);
+  line-height: var(--as-leading-body);
+  text-wrap: balance;
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Composer                                                                                        */
+/* ---------------------------------------------------------------------------------------------- */
+
+.studio-composer-wrap {
+  display: grid;
+  gap: var(--as-space-md);
+  text-align: start;
+}
+
+.studio-composer {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  padding: 14px 12px 10px 18px;
+  border-radius: var(--as-radius-card);
+  border: 1px solid var(--as-chrome-stroke);
+  background: var(--as-surface);
+  box-shadow:
+    inset 0 1px 0 var(--as-chrome-rim),
+    var(--as-shadow-card);
+  transition:
+    border-color var(--as-motion-medium) var(--as-ease-out),
+    box-shadow var(--as-motion-medium) var(--as-spring-ease),
+    transform var(--as-motion-medium) var(--as-spring-ease);
+}
+
+.studio-composer:hover {
+  border-color: var(--as-border);
+}
+
+.studio-composer.is-focused {
+  border-color: color-mix(in srgb, var(--as-action) 46%, var(--as-chrome-stroke));
+  box-shadow:
+    0 0 0 4px var(--as-focus-ring),
+    inset 0 1px 0 var(--as-chrome-rim),
+    var(--as-shadow-popover);
+  transform: translateY(-1px);
+}
+
+.studio-composer-input {
+  display: block;
+  width: 100%;
+  min-height: calc(2 * 1.6em);
+  max-height: 168px;
+  margin: 0;
+  padding: 2px 6px 0 0;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--as-text);
+  font-family: inherit;
+  font-size: calc(var(--as-text-body) + 0.5px);
+  line-height: 1.6;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.studio-composer-input::placeholder {
+  color: var(--as-tertiary-decorative);
+}
+
+.studio-composer-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-sm);
+  min-width: 0;
+}
+
+.studio-scope-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 70%;
+  height: 28px;
+  margin-inline-start: -6px;
+  padding: 0 8px 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--as-radius-capsule);
+  background: var(--as-surface-subtle);
+  color: var(--as-secondary);
+  font-family: inherit;
+  font-size: var(--as-text-caption);
+  cursor: pointer;
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-out),
+    border-color var(--as-motion-fast) var(--as-ease-out),
+    color var(--as-motion-fast) var(--as-ease-out);
+}
+
+.studio-scope-chip:hover {
+  border-color: var(--as-hairline);
+  background: var(--as-ribbon-btn-hover);
+  color: var(--as-text);
+}
+
+.studio-scope-chip:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--as-focus-ring-strong);
+}
+
+.studio-scope-chip > svg {
+  flex: none;
+  color: var(--as-tertiary-decorative);
+}
+
+.studio-scope-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--as-radius-capsule);
+  background: var(--as-role-writing-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-role-writing-accent) 20%, transparent);
+  transition:
+    background-color var(--as-motion-medium) var(--as-ease-out),
+    box-shadow var(--as-motion-medium) var(--as-ease-out);
+}
+
+.studio-scope-chip.is-workspace .studio-scope-dot {
+  background: var(--as-success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-success) 18%, transparent);
+}
+
+.studio-scope-chip.is-unavailable {
+  background: var(--as-contextual-bg);
+}
+
+.studio-scope-chip.is-unavailable .studio-scope-dot {
+  background: var(--as-warning);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-warning) 20%, transparent);
+}
+
+.studio-scope-chip.is-unavailable .studio-scope-text {
+  color: var(--as-warning);
+}
+
+.studio-scope-prefix {
+  flex: none;
+  color: var(--as-tertiary-decorative);
+}
+
+.studio-scope-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--as-text);
+  font-weight: 550;
+  animation: studio-swap-in var(--as-motion-medium) var(--as-spring-ease);
+}
+
+.studio-composer-bar > .studio-scope-chip {
+  margin-inline-end: auto;
+}
+
+.studio-composer-hint {
+  color: var(--as-tertiary-decorative);
+  font-size: var(--as-text-caption);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity var(--as-motion-medium) var(--as-ease-out);
+}
+
+.studio-composer.is-focused .studio-composer-hint {
+  opacity: 1;
+}
+
+.studio-send {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: none;
+  border-radius: var(--as-radius-capsule);
+  background: var(--as-surface-inset);
+  color: var(--as-tertiary-decorative);
+  cursor: not-allowed;
+  transition:
+    background-color var(--as-motion-medium) var(--as-spring-ease),
+    color var(--as-motion-fast) var(--as-ease-out),
+    box-shadow var(--as-motion-medium) var(--as-spring-ease),
+    transform var(--as-motion-fast) var(--as-spring-press);
+}
+
+.studio-send svg {
+  transform: translateY(1px) scale(0.86);
+  transition: transform var(--as-motion-medium) var(--as-spring-snappy);
+}
+
+.studio-composer.can-send .studio-send {
+  background: var(--as-action);
+  color: var(--as-on-action);
+  box-shadow: var(--as-action-shadow);
+  cursor: pointer;
+}
+
+.studio-composer.can-send .studio-send svg {
+  transform: none;
+}
+
+.studio-composer.can-send .studio-send:hover {
+  background: var(--as-action-hover);
+  transform: translateY(-1px);
+}
+
+.studio-composer.can-send .studio-send:active {
+  background: var(--as-action-pressed);
+  transform: scale(0.92);
+}
+
+.studio-send:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--as-focus-ring-strong);
+}
+
+.studio-starters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--as-space-sm);
+}
+
+.studio-starter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px 0 10px;
+  border: 1px solid var(--as-chrome-stroke);
+  border-radius: var(--as-radius-capsule);
+  background: color-mix(in srgb, var(--as-surface) 72%, transparent);
+  color: var(--as-secondary);
+  font-family: inherit;
+  font-size: var(--as-text-compact);
+  cursor: pointer;
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-out),
+    border-color var(--as-motion-fast) var(--as-ease-out),
+    color var(--as-motion-fast) var(--as-ease-out),
+    box-shadow var(--as-motion-medium) var(--as-ease-out),
+    transform var(--as-motion-medium) var(--as-spring-ease);
+}
+
+.studio-starter-icon {
+  display: inline-flex;
+  color: var(--as-tertiary-decorative);
+  transition:
+    color var(--as-motion-fast) var(--as-ease-out),
+    transform var(--as-motion-medium) var(--as-spring-snappy);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .studio-starter:hover {
+    border-color: var(--as-border);
+    background: var(--as-surface);
+    color: var(--as-text);
+    box-shadow: var(--as-shadow-island);
+    transform: translateY(-1px);
+  }
+  .studio-starter:hover .studio-starter-icon {
+    color: var(--as-action-text);
+    transform: rotate(-8deg) scale(1.08);
+  }
+}
+
+.studio-starter:active {
+  transform: scale(0.97);
+}
+
+.studio-starter:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--as-focus-ring-strong);
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Sections                                                                                        */
+/* ---------------------------------------------------------------------------------------------- */
+
+.studio-section {
+  margin-top: var(--as-space-section);
+}
+
+.studio-home .studio-shelf {
+  margin-top: calc(var(--as-space-hero) + var(--as-space-xs));
+}
+
+.studio-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--as-space-md);
+  margin-bottom: var(--as-space-md);
+  padding-inline: 2px;
+}
+
+.studio-section-title {
+  margin: 0;
+  color: var(--as-secondary);
+  font-size: var(--as-text-compact);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.studio-section-note {
+  margin: 0;
+  color: var(--as-tertiary-decorative);
+  font-size: var(--as-text-caption);
+}
+
+/* Workspace cards ------------------------------------------------------------------------------ */
+
+.studio-shelf-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+  gap: 10px;
+}
+
+.studio-ws-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-md);
+  min-width: 0;
+  min-height: 68px;
+  padding: 12px 14px;
+  border: 1px solid var(--as-chrome-stroke);
+  border-radius: var(--as-radius-smallCard);
+  background: var(--as-surface);
+  color: var(--as-text);
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+  box-shadow: var(--as-shadow-island);
+  transition:
+    border-color var(--as-motion-fast) var(--as-ease-out),
+    background-color var(--as-motion-fast) var(--as-ease-out),
+    box-shadow var(--as-motion-medium) var(--as-ease-out),
+    transform var(--as-motion-medium) var(--as-spring-ease);
+}
+
+.studio-ws-card-glyph {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--as-radius-row);
+  background: var(--as-mod-workspace-wash);
+  color: var(--as-mod-workspace-text);
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-out),
+    transform var(--as-motion-medium) var(--as-spring-snappy);
+}
+
+.studio-ws-card-glyph > svg {
+  grid-area: 1 / 1;
+  transition:
+    opacity var(--as-motion-fast) var(--as-ease-out),
+    transform var(--as-motion-medium) var(--as-spring-snappy);
+}
+
+.studio-ws-card-glyph > .is-open {
+  opacity: 0;
+  transform: translateY(1px) scale(0.92);
+}
+
+.studio-ws-card-body {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.studio-ws-card-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--as-text-body);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.studio-ws-card-path {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+}
+
+.studio-ws-card-path > svg {
+  flex: none;
+}
+
+.studio-ws-card-path-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-ws-card-name,
+.studio-folder-title {
+  /* Fit the text box to the text so the shared-element morph scales glyphs, not empty space. */
+  width: fit-content;
+  max-width: 100%;
+}
+
+.studio-ws-card.is-pending {
+  cursor: progress;
+}
+
+.studio-ws-card.is-pending .studio-ws-card-glyph {
+  animation: studio-pending var(--as-motion-shimmer) var(--as-ease-out) infinite;
+}
+
+.studio-ws-trigger.is-pending .studio-ws-glyph {
+  animation: studio-pending var(--as-motion-shimmer) var(--as-ease-out) infinite;
+}
+
+.studio-ws-trigger.is-unavailable .studio-ws-glyph,
+.studio-ws-trigger.is-unavailable .studio-ws-name {
+  color: var(--as-warning);
+}
+
+@keyframes studio-pending {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.studio-ws-card-meta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.studio-ws-card-arrow {
+  color: var(--as-tertiary-decorative);
+  opacity: 0;
+  transform: translateX(-4px);
+  transition:
+    opacity var(--as-motion-fast) var(--as-ease-out),
+    transform var(--as-motion-medium) var(--as-spring-ease),
+    color var(--as-motion-fast) var(--as-ease-out);
+}
+
+.studio-ws-badge,
+.studio-ws-card-action {
+  padding: 2px 8px;
+  border-radius: var(--as-radius-capsule);
+  font-size: var(--as-text-caption);
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.studio-ws-badge {
+  background: var(--as-selection);
+  color: var(--as-selection-text);
+}
+
+.studio-ws-card-action {
+  color: var(--as-action-text);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .studio-ws-card:hover {
+    border-color: var(--as-border);
+    box-shadow: var(--as-shadow-card);
+    transform: translateY(-2px);
+  }
+  .studio-ws-card:hover .studio-ws-card-glyph > .is-closed {
+    opacity: 0;
+    transform: translateY(-1px) scale(0.92);
+  }
+  .studio-ws-card:hover .studio-ws-card-glyph > .is-open {
+    opacity: 1;
+    transform: none;
+  }
+  .studio-ws-card:hover .studio-ws-card-arrow {
+    opacity: 1;
+    transform: none;
+    color: var(--as-action-text);
+  }
+}
+
+.studio-ws-card:active {
+  transform: scale(0.985);
+}
+
+.studio-ws-card:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 3px var(--as-focus-ring-strong),
+    var(--as-shadow-card);
+}
+
+.studio-ws-card.is-current {
+  border-color: color-mix(in srgb, var(--as-action) 34%, var(--as-chrome-stroke));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--as-mod-workspace-wash) 70%, var(--as-surface)) 0%,
+    var(--as-surface) 62%
+  );
+}
+
+.studio-ws-card.is-unavailable .studio-ws-card-glyph {
+  background: var(--as-contextual-bg);
+  color: var(--as-warning);
+}
+
+.studio-ws-card.is-unavailable .studio-ws-card-name {
+  color: var(--as-secondary);
+}
+
+.studio-ws-card.is-unavailable .studio-ws-card-path {
+  color: var(--as-warning);
+}
+
+.studio-ws-card.is-open-card {
+  border-style: dashed;
+  border-color: var(--as-border);
+  background: transparent;
+  box-shadow: none;
+}
+
+.studio-ws-card.is-open-card .studio-ws-card-path {
+  white-space: normal;
+  line-height: 1.4;
+}
+
+.studio-ws-card.is-open-card .studio-ws-card-glyph {
+  background: var(--as-surface-subtle);
+  color: var(--as-secondary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .studio-ws-card.is-open-card:hover {
+    border-color: color-mix(in srgb, var(--as-action) 50%, var(--as-border));
+    background: color-mix(in srgb, var(--as-surface) 70%, transparent);
+    box-shadow: none;
+  }
+  .studio-ws-card.is-open-card:hover .studio-ws-card-glyph {
+    background: var(--as-selection);
+    color: var(--as-selection-text);
+    transform: rotate(-6deg);
+  }
+}
+
+/* Create tiles --------------------------------------------------------------------------------- */
+
+.studio-create-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.quick-card.studio-create-tile {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 96px;
+  padding: 12px 8px 10px;
+  border: 1px solid var(--as-chrome-stroke);
+  border-radius: var(--as-radius-smallCard);
+  background: var(--as-surface);
+  color: var(--as-text);
+  font-family: inherit;
+  cursor: pointer;
+  box-shadow: var(--as-shadow-island);
+  transition:
+    border-color var(--as-motion-fast) var(--as-ease-out),
+    box-shadow var(--as-motion-medium) var(--as-ease-out),
+    transform var(--as-motion-medium) var(--as-spring-ease);
+}
+
+.quick-card.studio-create-tile:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.studio-create-tile .studio-create-emblem {
+  width: 40px;
+  height: 40px;
+  margin-bottom: 2px;
+  transition:
+    transform var(--as-motion-medium) var(--as-spring-snappy),
+    background-color var(--as-motion-medium) var(--as-ease-out),
+    color var(--as-motion-medium) var(--as-ease-out),
+    box-shadow var(--as-motion-medium) var(--as-ease-out);
+}
+
+.studio-create-tile .quick-title {
+  max-width: 100%;
+  font-size: var(--as-text-compact);
+  font-weight: 550;
+}
+
+.studio-create-ext {
+  color: var(--as-tertiary-decorative);
+  font-family: var(--as-font-mono);
+  font-size: var(--as-text-micro);
+  line-height: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .quick-card.studio-create-tile:not(:disabled):hover {
+    border-color: color-mix(in srgb, var(--studio-mod-color) 38%, var(--as-chrome-stroke));
+    box-shadow: var(--as-shadow-card);
+    transform: translateY(-3px);
+  }
+  .quick-card.studio-create-tile:not(:disabled):hover .studio-create-emblem {
+    background: var(--studio-mod-color);
+    color: var(--as-on-action);
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--studio-mod-color) 32%, transparent);
+    transform: translateY(-1px) scale(1.06);
+  }
+}
+
+.quick-card.studio-create-tile:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+.quick-card.studio-create-tile:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 3px var(--as-focus-ring-strong),
+    var(--as-shadow-card);
+}
+
+/* Library -------------------------------------------------------------------------------------- */
+
+.studio-home .recents.studio-library-card {
+  box-sizing: border-box;
+  margin-top: var(--as-space-section);
+}
+
+.studio-home .recents-toolbar {
+  grid-template-columns: fit-content(42%) minmax(0, max-content) minmax(min(8rem, 42%), 1fr);
+}
+
+.studio-lib-tabs {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--as-radius-capsule);
+  background: var(--as-surface-subtle);
+}
+
+.studio-lib-indicator {
+  position: absolute;
+  z-index: -1;
+  inset-block: 3px;
+  left: 0;
+  width: var(--seg-w, 0px);
+  transform: translateX(var(--seg-x, 0px));
+  border-radius: var(--as-radius-capsule);
+  background: var(--as-surface);
+  box-shadow: var(--as-shadow-pill);
+  opacity: 0;
+  transition:
+    width var(--as-motion-medium) var(--as-spring-ease),
+    transform var(--as-motion-medium) var(--as-spring-ease),
+    opacity var(--as-motion-fast) var(--as-ease-out);
+}
+
+.studio-lib-tabs[data-indicator-ready] .studio-lib-indicator {
+  opacity: 1;
+}
+
+.studio-lib-tabs .nav-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border: none;
+  border-radius: var(--as-radius-capsule);
+  background: transparent;
+  color: var(--as-secondary);
+  font-family: inherit;
+  font-size: var(--as-text-compact);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    color var(--as-motion-fast) var(--as-ease-out),
+    transform var(--as-motion-fast) var(--as-spring-press);
+}
+
+.studio-lib-tabs .nav-item:hover,
+.studio-lib-tabs .nav-item.active {
+  color: var(--as-text);
+}
+
+.studio-lib-tabs .nav-item:active {
+  transform: scale(0.96);
+}
+
+.studio-lib-tabs .nav-item:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--as-focus-ring-strong);
+}
+
+.studio-lib-tabs .nav-item.active .nav-count {
+  background: var(--as-nav-count-active-bg);
+  color: var(--as-selection-text);
+}
+
+.studio-home .recents.is-empty .proj-empty {
+  flex-direction: row;
+  justify-content: center;
+  margin: 8px 0 0;
+  padding: 18px 20px;
+  border-style: solid;
+  border-color: transparent;
+  background: var(--as-surface-subtle);
+  gap: var(--as-space-md);
+}
+
+.studio-home .recents.is-empty .proj-empty-orb {
+  width: 34px;
+  height: 34px;
+  box-shadow: none;
+}
+
+.studio-home .recents.is-empty .empty-hint {
+  font-size: var(--as-text-control);
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Folder view header                                                                              */
+/* ---------------------------------------------------------------------------------------------- */
+
+.studio-folder-view .studio-folder-head {
+  display: grid;
+  justify-content: stretch;
+  gap: var(--as-space-lg);
+  padding: 18px 20px 16px;
+  box-sizing: border-box;
+}
+
+.studio-folder-view .recents.studio-library-card {
+  box-sizing: border-box;
+}
+
+/* Narrow stage: the create row turns into labelled icons (names stay available to assistive tech and tooltips). */
+@container studio-stage (max-width: 700px) {
+  .studio-folder-view .studio-compact-chip {
+    padding: 0 4px;
+  }
+  .studio-folder-view .studio-chip-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .studio-folder-view .studio-compact-chip.is-open-local::before {
+    margin-inline: -2px 6px;
+  }
+}
+
+.studio-folder-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-md);
+  min-width: 0;
+}
+
+.studio-folder-glyph {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--as-radius-row);
+  background: var(--as-mod-workspace-wash);
+  color: var(--as-mod-workspace-text);
+}
+
+.studio-folder-text {
+  display: grid;
+  gap: 3px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.studio-folder-title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--as-text);
+  font-size: var(--as-text-title);
+  font-weight: 600;
+  line-height: var(--as-leading-title);
+  letter-spacing: var(--as-tracking-title);
+}
+
+.studio-folder-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 4px 10px;
+  min-width: 0;
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+}
+
+.studio-folder-sub .studio-breadcrumbs {
+  gap: 2px;
+}
+
+.studio-folder-sub .studio-crumb {
+  height: 22px;
+  padding: 0 6px;
+  font-size: var(--as-text-caption);
+}
+
+.studio-folder-path {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-folder-state {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--as-warning);
+}
+
+.studio-folder-state::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: var(--as-radius-capsule);
+  background: currentColor;
+}
+
+.studio-folder-state.is-writable {
+  color: var(--as-success);
+}
+
+.studio-folder-export {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.studio-folder-view .studio-composer {
+  box-shadow: inset 0 1px 0 var(--as-chrome-rim);
+  background: var(--as-surface-subtle);
+}
+
+.studio-folder-view .studio-composer.is-focused {
+  background: var(--as-surface);
+}
+
+.studio-folder-view .studio-starters {
+  justify-content: flex-start;
+}
+
+/* Inline composer collapses (rows 1fr → 0fr) while the Agent panel is open. */
+.studio-folder-compose {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--as-motion-sheet) var(--as-spring-sheet),
+    opacity var(--as-motion-medium) var(--as-ease-out),
+    margin var(--as-motion-sheet) var(--as-spring-sheet);
+}
+
+.studio-folder-compose-inner {
+  min-height: 0;
+  overflow: hidden;
+  /* Room for the focus ring, which would otherwise be clipped by overflow. */
+  padding: 4px;
+  margin: -4px;
+}
+
+.studio-folder-compose.is-collapsed {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-block-end: calc(-1 * var(--as-space-lg));
+  transition:
+    grid-template-rows var(--as-motion-sheet) var(--as-ease-exit),
+    opacity var(--as-motion-exit) var(--as-ease-exit),
+    margin var(--as-motion-sheet) var(--as-ease-exit);
+}
+
+.studio-folder-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-sm);
+  min-width: 0;
+  padding: 9px 10px 9px 14px;
+  border-radius: var(--as-radius-row);
+  background: color-mix(in srgb, var(--as-warning) 12%, transparent);
+  color: var(--as-warning);
+  font-size: var(--as-text-control);
+  animation: studio-swap-in var(--as-motion-medium) var(--as-spring-ease);
+}
+
+.studio-folder-notice > svg {
+  flex: none;
+}
+
+.studio-folder-notice-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-folder-notice-action {
+  flex: none;
+  height: 28px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--as-radius-capsule);
+  background: var(--as-surface);
+  color: var(--as-text);
+  font-family: inherit;
+  font-size: var(--as-text-compact);
+  font-weight: 550;
+  cursor: pointer;
+  box-shadow: var(--as-shadow-island);
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-out),
+    transform var(--as-motion-fast) var(--as-spring-press);
+}
+
+.studio-folder-notice-action:hover {
+  background: var(--as-glass-card-hover);
+}
+
+.studio-folder-notice-action:active {
+  transform: scale(0.96);
+}
+
+.studio-folder-notice-action:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--as-focus-ring-strong);
+}
+
+/* One quiet row of create actions instead of stacked pills. */
+.studio-folder-view .studio-compact-creates {
+  flex-wrap: nowrap;
+  gap: 2px;
+  margin-inline: -6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.studio-folder-view .studio-compact-chip {
+  flex: none;
+  height: 30px;
+  padding: 0 10px 0 5px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--as-secondary);
+}
+
+.studio-folder-view .studio-compact-chip:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--as-ribbon-btn-hover);
+  color: var(--as-text);
+}
+
+.studio-folder-view .studio-compact-chip.is-open-local {
+  margin-inline-start: auto;
+  padding-inline: 10px;
+}
+
+.studio-folder-view .studio-compact-chip.is-open-local::before {
+  content: '';
+  width: 1px;
+  height: 16px;
+  margin-inline: -8px 8px;
+  background: var(--as-ribbon-divider);
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Prompt hand-off flight                                                                          */
+/* ---------------------------------------------------------------------------------------------- */
+
+.studio-prompt-flight {
+  position: fixed;
+  z-index: 10000;
+  box-sizing: border-box;
+  max-height: calc(3 * 1.6em + 24px);
+  padding: 12px 16px;
+  overflow: hidden;
+  border-radius: var(--as-radius-field);
+  border: 1px solid color-mix(in srgb, var(--as-action) 30%, var(--as-chrome-stroke));
+  background: var(--as-surface);
+  box-shadow: var(--as-shadow-popover);
+  color: var(--as-text);
+  font-family: var(--as-font-ui);
+  font-size: var(--as-text-body);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  transform-origin: top left;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Entrance choreography (first mount only)                                                        */
+/* ---------------------------------------------------------------------------------------------- */
+
+.studio-home.is-entering :is(.studio-hero-date, .hero-title, .hero-ask, .studio-composer, .studio-starter, .studio-section-head, .studio-ws-card, .studio-create-tile, .studio-library-card) {
+  animation: studio-rise var(--as-motion-sheet) var(--as-spring-ease) backwards;
+  animation-delay: calc(var(--as-stagger-step) * var(--studio-o, 0));
+}
+
+/* Six steps in total: hero (0–2), composer (2–3), shelf (4), create + library (5–6). */
+.studio-home.is-entering .hero-title { --studio-o: 0.7; }
+.studio-home.is-entering .hero-ask { --studio-o: 1.4; }
+.studio-home.is-entering .studio-composer { --studio-o: 2; }
+.studio-home.is-entering .studio-starter { --studio-o: calc(2.6 + min(var(--studio-i, 0), 3) * 0.25); }
+.studio-home.is-entering .studio-shelf .studio-section-head { --studio-o: 3.6; }
+.studio-home.is-entering .studio-ws-card { --studio-o: calc(4 + min(var(--studio-i, 0), 3) * 0.3); }
+.studio-home.is-entering .studio-create .studio-section-head { --studio-o: 4.6; }
+.studio-home.is-entering .studio-create-tile { --studio-o: calc(5 + min(var(--studio-i, 0), 5) * 0.15); }
+.studio-home.is-entering .studio-library-card { --studio-o: 6; }
+
+@keyframes studio-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes studio-swap-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+/* View transitions: Home ⇄ folder                                                                 */
+/* ---------------------------------------------------------------------------------------------- */
+
+/* Only the content area changes between Home and a folder; chrome, tree and Agent panel animate themselves. */
+.studio-workspace > .content {
+  view-transition-name: studio-content;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+
+::view-transition-group(studio-content) {
+  animation-duration: var(--as-motion-sheet);
+  animation-timing-function: var(--as-spring-sheet);
+}
+
+::view-transition-old(studio-content) {
+  animation: studio-vt-out var(--as-motion-exit) var(--as-ease-exit) both;
+}
+
+::view-transition-new(studio-content) {
+  animation: studio-vt-in var(--as-motion-sheet) var(--as-spring-sheet) both;
+}
+
+::view-transition-old(studio-content),
+::view-transition-new(studio-content) {
+  height: 100%;
+  object-fit: none;
+  object-position: top center;
+  overflow: clip;
+}
+
+::view-transition-group(studio-ws-title) {
+  animation-duration: var(--as-motion-sheet);
+  animation-timing-function: var(--as-spring-sheet);
+}
+
+@keyframes studio-vt-out {
+  to {
+    opacity: 0;
+    transform: scale(0.992);
+  }
+}
+
+@keyframes studio-vt-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Responsive                                                                                      */
+/* ---------------------------------------------------------------------------------------------- */
+
+@container studio-stage (max-width: 760px) {
+  .studio-create-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .studio-composer-hint {
+    display: none;
+  }
+}
+
+@container studio-stage (max-width: 560px) {
+  .studio-lib-tabs .nav-item {
+    padding-inline: 9px;
+  }
+  .studio-lib-tabs .nav-item > svg,
+  .studio-lib-tabs .nav-count {
+    display: none;
+  }
+}
+
+@container studio-stage (max-width: 320px) {
+  .studio-create-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container studio-stage (min-width: 321px) and (max-width: 460px) {
+  .studio-create-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container studio-stage (max-width: 460px) {
+  .studio-starter {
+    padding-inline: 9px 10px;
+  }
+}
+
+@media (max-width: 920px) {
+  .studio-agent-toggle span {
+    display: none;
+  }
+  .studio-agent-toggle {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Reduced motion: keep state changes, drop movement                                               */
+/* ---------------------------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-home.is-entering *,
+  .studio-ws-name,
+  .studio-scope-text {
+    animation: none !important;
+  }
+  .studio-composer.is-focused,
+  .studio-ws-card:hover,
+  .quick-card.studio-create-tile:hover,
+  .studio-starter:hover,
+  .studio-ws-card:active,
+  .quick-card.studio-create-tile:active,
+  .studio-starter:active,
+  .studio-composer.can-send .studio-send:hover,
+  .studio-composer.can-send .studio-send:active {
+    transform: none !important;
+  }
+  .quick-card.studio-create-tile:hover .studio-create-emblem,
+  .studio-starter:hover .studio-starter-icon,
+  .studio-ws-card.is-open-card:hover .studio-ws-card-glyph {
+    transform: none !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+  .studio-lib-indicator {
+    transition: none;
+  }
+  .studio-ws-card.is-pending .studio-ws-card-glyph,
+  .studio-ws-trigger.is-pending .studio-ws-glyph {
+    animation: none;
+    opacity: 0.55;
+  }
+  .studio-folder-compose,
+  .studio-folder-compose.is-collapsed {
+    transition: opacity var(--as-motion-fast) linear;
+  }
+  .studio-folder-notice {
+    animation: none;
+  }
+}

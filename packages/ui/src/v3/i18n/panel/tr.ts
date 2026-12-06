@@ -96,4 +96,6 @@ export const tr = {
   commandModeTipAsk: 'Command mode: Ask every time (commands ask for confirmation and still run sandboxed; change in Settings)',
   commandModeTipAuto: 'Command mode: Auto-approve (commands run automatically in the sandbox; change in Settings)',
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
+  workspaceTargetScope: "Kapsam: {name} ve alt klasörler · yeni dosyalar köke kaydedilir",
+  folderEmptySubtitle: "“{name}” ve alt klasörlerindeki dosyaları arayıp okuyabilir, yeni dosya taslakları yazıp sonuçları düzenleyebilirim. Her adım burada görünür.",
 } satisfies Record<keyof typeof zh, string>

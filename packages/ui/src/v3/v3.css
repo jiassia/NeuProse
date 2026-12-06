@@ -828,6 +828,15 @@
   gap: 8px;
 }
 
+.ai-v3-skills-tag-filter {
+  flex: 0 0 auto;
+  max-width: 40%;
+}
+
+.ai-v3-skills-tag-filter .gs-dd-btn {
+  font-size: var(--as-text-compact);
+}
+
 .ai-v3-skills-catalog-list,
 .ai-v3-checkpoint-list,
 .ai-v3-legacy-records {
@@ -930,13 +939,9 @@
   display: none;
 }
 
-.ai-v3-history-toolbar select {
-  height: 28px;
+.ai-v3-history-toolbar .gs-dd-btn {
+  min-height: 28px;
   padding: 0 8px;
-  border-radius: var(--as-radius-field);
-  border: 1px solid var(--as-border);
-  background: var(--as-surface);
-  color: var(--as-text);
   font-size: var(--as-text-compact);
 }
 

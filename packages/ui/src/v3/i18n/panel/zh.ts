@@ -94,4 +94,6 @@ export const zh = {
   commandModeTipAsk: '执行审批模式：每次都问（执行命令前先确认，在沙箱内运行；点击可切换）',
   commandModeTipAuto: '执行审批模式：自动审批（沙箱内自动运行，省心安全；点击可切换）',
   commandModeTipFull: '执行审批模式：全部放行（不受沙箱限制，仅用于可信任务；点击可切换）',
+  workspaceTargetScope: "范围：{name} 及其子目录 · 新文件默认保存到根目录",
+  folderEmptySubtitle: "我会在「{name}」及其子目录中查找、阅读资料，起草新文件并整理成果。每一步都会显示在这里。",
 }

@@ -618,6 +618,9 @@ const tabsApi: TabsApi = {
   async close(id) {
     await ipcRenderer.invoke(TABS_CHANNELS.close, id)
   },
+  async reloadFailed(id) {
+    await ipcRenderer.invoke(TABS_CHANNELS.reloadFailed, id)
+  },
   async showMenu(x, y) {
     await ipcRenderer.invoke(TABS_CHANNELS.showMenu, x, y)
   },

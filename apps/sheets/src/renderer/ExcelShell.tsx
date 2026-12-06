@@ -988,22 +988,17 @@ export function ExcelShell({
                 ))}
             </div>
           )}
-          <select
-            className="sheet-ribbon-tab-picker"
-            data-testid="sheet-ribbon-tab-picker"
-            aria-label={t('appScopeWorkbook')}
-            value={activeTab}
-            onChange={(event) => {
-              collapse.onTabPress(false)
-              setActiveTab(event.target.value as RibbonTab)
-            }}
-          >
-            {visibleTabs.map((tab) => (
-              <option key={tab} value={tab}>
-                {t(TAB_LABEL[tab])}
-              </option>
-            ))}
-          </select>
+          <span className="sheet-ribbon-tab-picker" data-testid="sheet-ribbon-tab-picker">
+            <Dropdown<RibbonTab>
+              ariaLabel={t('appScopeWorkbook')}
+              value={activeTab}
+              options={visibleTabs.map((tab) => ({ value: tab, label: t(TAB_LABEL[tab]) }))}
+              onPick={(tab) => {
+                collapse.onTabPress(false)
+                setActiveTab(tab)
+              }}
+            />
+          </span>
           <span className="ribbon-tabs-spacer" />
           {statusMessage ? (
             <span className="workbook-status" role="status" aria-live="polite">

@@ -2,6 +2,7 @@ import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { htmlDir, htmlLang, type Lang } from '@neuprose/i18n'
 import { App } from './App'
+import { RootErrorBoundary } from './root-error-boundary'
 import { setAuthorName } from './author-name'
 import { LocaleProvider, setModuleLang } from './i18n/locale'
 import type { DocTheme, UiTheme } from '../shared/ipc'
@@ -79,7 +80,9 @@ async function bootstrap(): Promise<void> {
     root.render(
       <LocaleProvider initial={lang}>
         <V2SpriteRoot />
-        <App />
+        <RootErrorBoundary>
+          <App />
+        </RootErrorBoundary>
       </LocaleProvider>,
     ),
   )

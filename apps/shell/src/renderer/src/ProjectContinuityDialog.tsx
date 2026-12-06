@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { ModalDialog } from '@neuprose/ui'
+import { Dropdown, ModalDialog } from '@neuprose/ui'
 import type { ContinuityCatalog, ContinuityImportResult } from '../../shared/project-continuity'
 import { useI18n } from './locale'
+import './project-dialog-fields.css'
 
 export function continuationLabels(lang: string) {
   if (lang === 'zh-TW') return {
@@ -112,12 +113,13 @@ export function ProjectContinuityDialog({ request, onClose, onOpen }: {
           {file.path} · {file.reason === 'missing' ? labels.fileMissing : labels.fileChanged}
         </p>)}
       </> : exporting ? catalog?.source ? <>
-        <label>{labels.source}
-          <select className="as-v2-input" disabled={busy} value={selected} onChange={event => setSelected(event.target.value)}>
-            <option value="">{catalog.source.conversations.length ? labels.source : labels.empty}</option>
-            {catalog.source.conversations.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-          </select>
-        </label>
+        <div className="continuity-field"><span aria-hidden="true">{labels.source}</span>
+          <Dropdown className="continuity-dropdown" ariaLabel={labels.source} disabled={busy} value={selected} onPick={setSelected}
+            options={[
+              { value: '', label: catalog.source.conversations.length ? labels.source : labels.empty },
+              ...catalog.source.conversations.map(item => ({ value: item.id, label: item.title })),
+            ]} />
+        </div>
         <label>{labels.paths}
           <textarea className="as-v2-input" rows={4} value={files} disabled={busy} onChange={event => setFiles(event.target.value)} />
         </label>
@@ -125,13 +127,14 @@ export function ProjectContinuityDialog({ request, onClose, onOpen }: {
           <input type="checkbox" checked={includeBrief} disabled={busy} onChange={event => setIncludeBrief(event.target.checked)} /> {labels.brief}
         </label>}
         <p>{labels.scope}</p>
-      </> : catalog && <p>{labels.missing}</p> : catalog && <label>{labels.destination}
-        <select className="as-v2-input" disabled={busy} value={selected} onChange={event => setSelected(event.target.value)}>
-          <option value="">{labels.destination}</option>
-          {catalog.workspaces.map(item => <option key={item.projectWorkspaceId} value={item.projectWorkspaceId}>{item.name} — {item.directory}</option>)}
-          <option value="copy">{labels.copy}</option>
-        </select>
-      </label>}
+      </> : catalog && <p>{labels.missing}</p> : catalog && <div className="continuity-field"><span aria-hidden="true">{labels.destination}</span>
+        <Dropdown className="continuity-dropdown" ariaLabel={labels.destination} disabled={busy} value={selected} onPick={setSelected}
+          options={[
+            { value: '', label: labels.destination },
+            ...catalog.workspaces.map(item => ({ value: item.projectWorkspaceId, label: `${item.name} — ${item.directory}` })),
+            { value: 'copy', label: labels.copy },
+          ]} />
+      </div>}
       <p>{labels.local}</p>
       {error && <p role="alert">{error}</p>}
     </div>

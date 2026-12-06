@@ -1,6 +1,7 @@
 import type { Lang } from '@neuprose/i18n'
 import type { AgentWorkspaceProjection, AgentUiCommand } from '../../../agent-runtime/src/ui-contracts'
 import { tV3Panel } from './i18n/strings-panel'
+import { Dropdown } from '../dropdown'
 
 type Command = Extract<AgentUiCommand, { type: 'workspace.style' }>
 export function WorkspaceWritingStyle({ folder, lang, apply }: {
@@ -12,10 +13,11 @@ export function WorkspaceWritingStyle({ folder, lang, apply }: {
   return <details className="ai-v3-workspace-facts">
     <summary>{tV3Panel(lang, 'writingStyle')}{selected ? ' · ' + selected.name : ''}</summary>
     <label>{tV3Panel(lang, 'writingStyle')}
-      <select value={selected?.name ?? ''} onChange={e => apply({ ...base, action: 'activate', name: e.target.value })}>
-        <option value="">{tV3Panel(lang, 'noWritingStyle')}</option>
-        {state?.profiles.map(style => <option key={style.name}>{style.name}</option>)}
-      </select>
+      <Dropdown ariaLabel={tV3Panel(lang, 'writingStyle')} value={selected?.name ?? ''}
+        onPick={name => { if (name !== (selected?.name ?? '')) apply({ ...base, action: 'activate', name }) }} options={[
+          { value: '', label: tV3Panel(lang, 'noWritingStyle') },
+          ...(state?.profiles ?? []).map(style => ({ value: style.name, label: style.name })),
+        ]} />
     </label>
     <form key={state?.revision ?? ''} onSubmit={event => {
       event.preventDefault()

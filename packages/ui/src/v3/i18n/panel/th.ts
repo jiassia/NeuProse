@@ -96,4 +96,6 @@ export const th = {
   commandModeTipAsk: 'Command mode: Ask every time (commands ask for confirmation and still run sandboxed; change in Settings)',
   commandModeTipAuto: 'Command mode: Auto-approve (commands run automatically in the sandbox; change in Settings)',
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
+  workspaceTargetScope: "ขอบเขต: {name} และโฟลเดอร์ย่อย · ไฟล์ใหม่บันทึกที่รากโฟลเดอร์",
+  folderEmptySubtitle: "ฉันค้นหาและอ่านไฟล์ใน “{name}” และโฟลเดอร์ย่อย ร่างไฟล์ใหม่ และจัดระเบียบผลงานได้ ทุกขั้นตอนจะแสดงที่นี่",
 } satisfies Record<keyof typeof zh, string>

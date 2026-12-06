@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Dropdown } from '@neuprose/ui'
 import { useEscOverlay } from '../esc-overlay'
 import type { RenderSlide } from '@neuprose/pptx-render'
 import { useI18n } from '../i18n/locale'
@@ -370,11 +371,16 @@ export function PrintDialog({
             </fieldset>
             <fieldset>
               <legend>{t('appPrintPrinter')}</legend>
-              <select
+              <Dropdown
                 className="print-select"
+                ariaLabel={t('appPrintPrinter')}
                 value={printDevice}
-                onChange={(e) => {
-                  const device = e.target.value
+                options={[
+                  { value: '', label: t('appPrintDefaultPrinter') },
+                  ...printers.map((p) => ({ value: p.name, label: p.displayName })),
+                  { value: PRINT_SYSTEM_DIALOG, label: t('appPrintSystemDialog') },
+                ]}
+                onPick={(device) => {
                   setPrintDevice(device)
                   setDriverChoices({})
                   setDriverOptions([])
@@ -391,15 +397,7 @@ export function PrintDialog({
                       })
                   }
                 }}
-              >
-                <option value="">{t('appPrintDefaultPrinter')}</option>
-                {printers.map((p) => (
-                  <option key={p.name} value={p.name}>
-                    {p.displayName}
-                  </option>
-                ))}
-                <option value={PRINT_SYSTEM_DIALOG}>{t('appPrintSystemDialog')}</option>
-              </select>
+              />
               {printDevice !== PRINT_SYSTEM_DIALOG && (
                 <>
                   <div className="print-copies-row">
@@ -430,40 +428,35 @@ export function PrintDialog({
                   </div>
                   <label className="print-radio">
                     {t('appPrintDuplex')}
-                    <select
+                    <Dropdown
                       className="print-select"
+                      ariaLabel={t('appPrintDuplex')}
                       value={printDuplex}
-                      onChange={(e) => setPrintDuplex(e.target.value as PrintDuplex)}
-                    >
-                      {PRINT_DUPLEX_MODES.map((m) => (
-                        <option key={m} value={m}>
-                          {t(
-                            m === 'simplex'
-                              ? 'appPrintDuplexOff'
-                              : m === 'longEdge'
-                                ? 'appPrintDuplexLong'
-                                : 'appPrintDuplexShort',
-                          )}
-                        </option>
-                      ))}
-                    </select>
+                      options={PRINT_DUPLEX_MODES.map((m) => ({
+                        value: m,
+                        label: t(
+                          m === 'simplex'
+                            ? 'appPrintDuplexOff'
+                            : m === 'longEdge'
+                              ? 'appPrintDuplexLong'
+                              : 'appPrintDuplexShort',
+                        ),
+                      }))}
+                      onPick={setPrintDuplex}
+                    />
                   </label>
                   {driverOptions.map((group) => (
                     <label key={group.name} className="print-radio">
                       {group.translation}
-                      <select
+                      <Dropdown
                         className="print-select"
-                        value={driverChoices[group.name] ?? group.defaultValue ?? group.values[0]}
-                        onChange={(e) =>
-                          setDriverChoices((c) => ({ ...c, [group.name]: e.target.value }))
+                        ariaLabel={group.translation}
+                        value={
+                          driverChoices[group.name] ?? group.defaultValue ?? group.values[0] ?? ''
                         }
-                      >
-                        {group.values.map((v) => (
-                          <option key={v} value={v}>
-                            {v}
-                          </option>
-                        ))}
-                      </select>
+                        options={group.values.map((v) => ({ value: v, label: v }))}
+                        onPick={(v) => setDriverChoices((c) => ({ ...c, [group.name]: v }))}
+                      />
                     </label>
                   ))}
                 </>

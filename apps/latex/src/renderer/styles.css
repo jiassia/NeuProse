@@ -813,7 +813,7 @@ html .workspace[data-agent-placement='left'] > .ai-dock {
 .latex-bib-row { display: flex; align-items: center; }
 .latex-bib-row > button:first-child { flex: 1 1 auto; min-width: 0; }
 .latex-bib-row > button.icon-button { flex: 0 0 28px; width: 28px; padding: 0; justify-content: center; }
-.latex-bib-search input, .latex-drawer-tools select, .latex-font-control select {
+.latex-bib-search input {
   min-height: 26px;
   padding-inline: 6px;
   border: 1px solid var(--as-border);
@@ -835,8 +835,8 @@ html .workspace[data-agent-placement='left'] > .ai-dock {
 .latex-workbench.is-resizing .latex-bottom-body { transition: none; }
 .latex-drawer-tools { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-bottom: 1px solid var(--as-separator); }
 .latex-drawer-tools > span { color: var(--as-secondary); }
-.latex-drawer-tools button { border: 1px solid var(--as-border); border-radius: var(--as-radius-field); background: var(--as-surface); min-height: 26px; padding-inline: 7px; }
-.latex-drawer-tools button:hover:not(:disabled) { background: var(--hover); }
+.latex-drawer-tools button:where(:not(.gs-dd-btn, .gs-dd-item)) { border: 1px solid var(--as-border); border-radius: var(--as-radius-field); background: var(--as-surface); min-height: 26px; padding-inline: 7px; }
+.latex-drawer-tools button:where(:not(.gs-dd-btn, .gs-dd-item)):hover:not(:disabled) { background: var(--hover); }
 .latex-problem-list, .latex-raw-log { overflow: auto; flex: 1 1 auto; min-height: 0; }
 .latex-problem { display: flex; align-items: center; gap: 6px; padding: 2px 8px; min-height: 27px; }
 .latex-count-error, .latex-problem-error > svg { color: var(--as-error); }
@@ -877,16 +877,16 @@ html .workspace[data-agent-placement='left'] > .ai-dock {
 .ribbon.latex-ribbon .np-ribbon-tight .ribbon-group:not([data-np-open]) { padding-inline: 3px; }
 .ribbon.latex-ribbon .np-ribbon-tight .ribbon-group:not([data-np-open]) :is(.ribbon-group-items, .latex-ribbon-stack > div) { gap: 2px; }
 .ribbon.latex-ribbon .np-ribbon-tight .ribbon-group:not([data-np-open]) .latex-format-dropdown > .gs-dd-btn { max-width: 11ch; }
-.ribbon.latex-ribbon .np-ribbon-tight .ribbon-group:not([data-np-open]) .latex-ribbon-stack select { max-width: 12ch; }
+.ribbon.latex-ribbon .np-ribbon-tight .ribbon-group:not([data-np-open]) .latex-main-file .gs-dd-btn { max-width: 12ch; }
 .latex-ribbon .ribbon-tab-track { flex: 0 1 auto; }
 .latex-ribbon-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 .latex-ribbon-stack > div { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-.latex-ribbon-stack label { color: var(--as-secondary); font-size: var(--as-text-caption); }
-.latex-ribbon-stack select {
-  max-width: 17ch; min-height: 25px; padding-inline: 5px;
-  color: var(--as-text); background: var(--as-surface);
-  border: 1px solid var(--as-border); border-radius: var(--as-radius-field); font: inherit;
-}
+.latex-ribbon-stack-label { color: var(--as-secondary); font-size: var(--as-text-caption); }
+.latex-main-file { display: inline-flex; min-width: 0; }
+.latex-main-file .gs-dd-btn { max-width: 17ch; }
+.latex-ribbon-dropdown { min-width: 0; }
+.latex-ribbon-dropdown > .gs-dd-btn,
+.latex-drawer-tools .gs-dd-btn { min-height: 26px; height: 26px; }
 .ribbon.latex-ribbon .latex-ribbon-stack .rb-btn { min-height: 24px; padding-inline: 6px; }
 .latex-format-dropdown { min-width: 0; }
 .latex-format-dropdown > .gs-dd-btn { min-height: 26px; height: 26px; max-width: 18ch; }
@@ -945,10 +945,10 @@ html .workspace[data-agent-placement='left'] > .ai-dock {
   .latex-ribbon .ribbon-tabs-spacer { min-width: 0; }
   .latex-format-float { flex-wrap: wrap; }
 }
-.latex-app :is(.tree-row,.outline-list button,.icon-button,.tab,.tab-close,.latex-sidebar-tabs button,.latex-bottom-tabs button,.latex-drawer-tools button,.latex-preview-tools button,.rb-btn) {
+.latex-app :is(.tree-row,.outline-list button,.icon-button,.tab,.tab-close,.latex-sidebar-tabs button,.latex-bottom-tabs button,.latex-drawer-tools button:not(.gs-dd-btn, .gs-dd-item),.latex-preview-tools button:not(.gs-dd-btn, .gs-dd-item),.rb-btn) {
   transition: background-color var(--as-motion-fast) var(--as-ease-out), color var(--as-motion-fast) var(--as-ease-out), border-color var(--as-motion-fast) var(--as-ease-out), transform var(--as-motion-fast) var(--as-spring-press);
 }
-.latex-app :is(.tree-row,.outline-list button,.icon-button,.tab-close,.latex-sidebar-tabs button,.latex-bottom-tabs button,.latex-drawer-tools button,.latex-preview-tools button,.rb-btn):active:not(:disabled) { transform: scale(0.96); }
+.latex-app :is(.tree-row,.outline-list button,.icon-button,.tab-close,.latex-sidebar-tabs button,.latex-bottom-tabs button,.latex-drawer-tools button:not(.gs-dd-btn, .gs-dd-item),.latex-preview-tools button:not(.gs-dd-btn, .gs-dd-item),.rb-btn):active:not(:disabled) { transform: scale(0.96); }
 @keyframes latex-pane-settle { from { opacity: 0.8; } to { opacity: 1; } }
 .latex-document-area.is-swapping > :is(.main-pane,.latex-pdf-pane), .dialog-scrim { animation: latex-pane-settle var(--as-motion-medium) var(--as-ease-out); }
 .latex-app :is(.dialog,.notice,.latex-format-notice) { animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease); }

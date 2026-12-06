@@ -2385,6 +2385,8 @@ export class AgentRuntimeService {
             this.enterFolder(client, projectWorkspaceId)
             this.host.index.selectWorkspace(ACCOUNT, projectWorkspaceId)
             this.syncFolderTabs(client)
+            // Other views in this window (e.g. Home chrome vs. its Agent panel) must see the switch too.
+            this.queueRefresh(client, true)
             break
           }
           if (projectWorkspaceId) {
@@ -2399,13 +2401,18 @@ export class AgentRuntimeService {
           if (command.view === 'document') {
             this.host.index.selectWorkspace(ACCOUNT)
             const docScope = { accountScope: ACCOUNT, documentId: client.document.documentId }
-            const page = this.host.index.listConversations(docScope)
-            const selected = page.items.find(item => item.status === 'active' && item.conversationId === page.selectedConversationId)
-              ?? page.items.find(item => item.status === 'active')
+            const page = this.host.index.listConversations({ ...docScope, limit: 200 })
+            // Leaving a folder must not keep showing that folder's thread: pick one that no workspace owns.
+            const standalone = (item: { status: string; conversationId: string }) =>
+              item.status === 'active' && !page.workspaceByConversationId?.[item.conversationId]
+            const selected = page.items.find(item => standalone(item) && item.conversationId === page.selectedConversationId)
+              ?? page.items.find(standalone)
               ?? this.host.index.createConversation({ ...docScope, title: '新会话', creationKey: randomUUID() })
+            if (client.selectedConversationId !== selected.conversationId) client.replacesConversationId = client.selectedConversationId
             client.selectedConversationId = selected.conversationId
             this.watch(client, selected.conversationId)
           }
+          this.queueRefresh(client, true)
           break
         }
         case 'workspace.attachConversation': {

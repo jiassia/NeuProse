@@ -1,4 +1,5 @@
 import { useMemo, useState, type CSSProperties } from 'react'
+import { Dropdown } from '@neuprose/ui'
 import type { StyleInfo, StyleParaProps, StyleRunProps, StyleUpsert } from '@neuprose/docx-engine'
 import { useI18n } from '../i18n/locale'
 import { fontFamiliesFor } from '../font-list'
@@ -183,61 +184,60 @@ export function StyleDialog({ target, initial, styles, pending, onSubmit, onClos
           </label>
           <label>
             {t('ribbonStyleDialogType')}
-            <select
+            <Dropdown
               value={values.type}
               disabled={!creating}
-              onChange={(e) => {
-                set('type', e.target.value as StyleFormValues['type'])
+              ariaLabel={t('ribbonStyleDialogType')}
+              options={[
+                { value: 'paragraph', label: t('ribbonStyleTypeParagraph') },
+                { value: 'character', label: t('ribbonStyleTypeCharacter') },
+              ]}
+              onPick={(v) => {
+                set('type', v)
                 set('basedOn', null)
               }}
-            >
-              <option value="paragraph">{t('ribbonStyleTypeParagraph')}</option>
-              <option value="character">{t('ribbonStyleTypeCharacter')}</option>
-            </select>
+            />
           </label>
         </div>
         {nameTaken && <div className="style-dialog-error">{t('ribbonStyleDialogNameTaken')}</div>}
         <div className="font-dialog-row">
           <label>
             {t('ribbonStyleDialogBasedOn')}
-            <select
+            <Dropdown
               value={values.basedOn ?? ''}
-              onChange={(e) => set('basedOn', e.target.value || null)}
-            >
-              <option value="">{t('ribbonStyleDialogNoBase')}</option>
-              {bases.map((s) => (
-                <option key={s.styleId} value={s.styleId}>
-                  {styleLabel(s, t)}
-                </option>
-              ))}
-            </select>
+              ariaLabel={t('ribbonStyleDialogBasedOn')}
+              options={[
+                { value: '', label: t('ribbonStyleDialogNoBase') },
+                ...bases.map((s) => ({ value: s.styleId, label: styleLabel(s, t) })),
+              ]}
+              onPick={(v) => set('basedOn', v || null)}
+            />
           </label>
         </div>
         <div className="font-dialog-row">
           <label>
             {t('ribbonFontLatin')}
-            <select value={values.font} onChange={(e) => set('font', e.target.value)}>
-              <option value="">{'\u2014'}</option>
-              {fonts.map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
+            <Dropdown
+              value={values.font}
+              ariaLabel={t('ribbonFontLatin')}
+              options={[
+                { value: '', label: '\u2014' },
+                ...fonts.map((f) => ({ value: f, label: f })),
+              ]}
+              onPick={(v) => set('font', v)}
+            />
           </label>
           <label>
             {t('ribbonFontEastAsia')}
-            <select
+            <Dropdown
               value={values.eastAsiaFont}
-              onChange={(e) => set('eastAsiaFont', e.target.value)}
-            >
-              <option value="">{'\u2014'}</option>
-              {eastAsiaFonts.map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
+              ariaLabel={t('ribbonFontEastAsia')}
+              options={[
+                { value: '', label: '\u2014' },
+                ...eastAsiaFonts.map((f) => ({ value: f, label: f })),
+              ]}
+              onPick={(v) => set('eastAsiaFont', v)}
+            />
           </label>
           <label className="style-dialog-num">
             {t('appFontSizeLabel')}
@@ -280,14 +280,14 @@ export function StyleDialog({ target, initial, styles, pending, onSubmit, onClos
           <div className="font-dialog-row">
             <label>
               {t('appAlignment')}
-              <select
+              <Dropdown<Align | ''>
                 value={values.align ?? ''}
-                onChange={(e) => set('align', (e.target.value || null) as Align | null)}
-              >
-                <option value="">{'\u2014'}</option>
-                {ALIGNS.map((a) => (
-                  <option key={a} value={a}>
-                    {t(
+                ariaLabel={t('appAlignment')}
+                options={[
+                  { value: '', label: '\u2014' },
+                  ...ALIGNS.map((a) => ({
+                    value: a,
+                    label: t(
                       a === 'left'
                         ? 'appAlignLeft'
                         : a === 'center'
@@ -295,10 +295,11 @@ export function StyleDialog({ target, initial, styles, pending, onSubmit, onClos
                           : a === 'right'
                             ? 'appAlignRight'
                             : 'appAlignJustify',
-                    )}
-                  </option>
-                ))}
-              </select>
+                    ),
+                  })),
+                ]}
+                onPick={(v) => set('align', v || null)}
+              />
             </label>
             <label className="style-dialog-num">
               {t('appSpaceBefore')}
@@ -322,19 +323,15 @@ export function StyleDialog({ target, initial, styles, pending, onSubmit, onClos
             </label>
             <label className="style-dialog-num">
               {t('appLineSpacingLabel')}
-              <select
-                value={values.lineSpacing ?? ''}
-                onChange={(e) =>
-                  set('lineSpacing', e.target.value === '' ? null : Number(e.target.value))
-                }
-              >
-                <option value="">{'\u2014'}</option>
-                {LINE_SPACINGS.map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
+              <Dropdown
+                value={values.lineSpacing === null ? '' : String(values.lineSpacing)}
+                ariaLabel={t('appLineSpacingLabel')}
+                options={[
+                  { value: '', label: '\u2014' },
+                  ...LINE_SPACINGS.map((v) => ({ value: String(v), label: String(v) })),
+                ]}
+                onPick={(v) => set('lineSpacing', v === '' ? null : Number(v))}
+              />
             </label>
           </div>
         )}

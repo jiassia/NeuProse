@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Dropdown } from '@neuprose/ui'
 
 import {
   buildFunctionCall,
@@ -232,23 +233,18 @@ export function FunctionArgumentsDialog({
                   )
                 ) : (
                   <span className="input-row">
-                    <select
-                      aria-label={t('appLinksSheets')}
+                    <Dropdown
+                      ariaLabel={t('appLinksSheets')}
                       value={typedSheets.get(pickTarget.index) ?? pickTarget.sheetNames[0] ?? ''}
-                      onChange={(event) =>
+                      options={pickTarget.sheetNames.map((name) => ({ value: name, label: name }))}
+                      onPick={(name) =>
                         setTypedSheets((previous) => {
                           const next = new Map(previous)
-                          next.set(pickTarget.index, event.target.value)
+                          next.set(pickTarget.index, name)
                           return next
                         })
                       }
-                    >
-                      {pickTarget.sheetNames.map((name) => (
-                        <option key={name} value={name}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
+                    />
                     <input
                       placeholder="A1:B2"
                       value={typedRange}

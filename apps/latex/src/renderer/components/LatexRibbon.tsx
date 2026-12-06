@@ -129,10 +129,10 @@ export function LatexRibbon(p: Props) {
         </>}
         {tab !== 'insert' && <>
           {group(s.compile, <div className="latex-ribbon-stack">
-            <div><label htmlFor="latex-main-file">{s.mainFile}</label>
-              <select id="latex-main-file" data-testid="latex-main-file" value={p.rootId} disabled={p.compiling || !p.roots.length} onChange={(event) => p.onRoot(event.target.value)}>
-                <option value="">{s.selectMainFile}</option>{p.roots.map((file) => <option key={file.id} value={file.id}>{file.relativePath}</option>)}
-              </select></div>
+            <div><span className="latex-ribbon-stack-label" aria-hidden="true">{s.mainFile}</span>
+              <span className="latex-main-file" data-testid="latex-main-file"><Dropdown className="latex-ribbon-dropdown" value={p.rootId} ariaLabel={s.mainFile}
+                disabled={p.compiling || !p.roots.length} onPick={p.onRoot}
+                options={[{ value: '', label: s.selectMainFile }, ...p.roots.map((file) => ({ value: file.id, label: file.relativePath }))]} /></span></div>
             <div><button type="button" className="rb-btn" ref={p.setupRef} data-testid="latex-compiler-setup" aria-label={s.compilerSetup}
               data-tip={p.setupTitle ?? s.compilerSetup} disabled={!p.canSetup} onClick={p.onSetup}><V2Icon name="settings" size={16} /><span>{s.compilerSetup}</span></button>
               {button(s.autoCompile, 'play', p.onAutoCompile, { id: 'latex-auto-compile', tip: s.autoCompileHint, pressed: p.autoCompile, disabled: p.autoCompileDisabled })}
@@ -150,9 +150,9 @@ export function LatexRibbon(p: Props) {
           {button(s.comment, 'file-code', p.onComment, { disabled: !p.canEdit, preserveFocus: true })}
           {button(s.saveAll, 'save', p.onSaveAll, { disabled: !p.canExport })}
           {button(s.wrap, 'file-code', p.onWrap, { pressed: p.wrap })}{button(s.mathHover, 'file-code', p.onMath, { pressed: p.math })}
-          <label className="latex-font-control">{s.fontSize}<select value={p.fontSize} onChange={(e) => p.onFontSize(Number(e.target.value))}>
-            {[12, 13, 14, 15, 16, 17, 18, 19, 20].map((size) => <option key={size}>{size}</option>)}
-          </select></label>
+          <span className="latex-font-control"><span aria-hidden="true">{s.fontSize}</span><Dropdown className="latex-ribbon-dropdown" value={String(p.fontSize)}
+            ariaLabel={s.fontSize} onPick={(size) => p.onFontSize(Number(size))}
+            options={[12, 13, 14, 15, 16, 17, 18, 19, 20].map((size) => ({ value: String(size), label: String(size) }))} /></span>
         </>, 'settings')}
       </div>
     </AdaptiveRibbonBody>

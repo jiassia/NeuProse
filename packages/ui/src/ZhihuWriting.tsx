@@ -25,6 +25,7 @@ import {
 } from './zhihu-material-match'
 import { OwnZhihuFeedback } from './OwnZhihuFeedback'
 import { ownFeedbackLabels } from './i18n/strings-zhihu-own-feedback'
+import { Dropdown } from './dropdown'
 import './zhihu-writing.css'
 
 export function ZhihuWriting({ surface, lang }: { surface: WritingSurface; lang: string }) {
@@ -852,17 +853,15 @@ function WritingPanel({
                 {gapResult?.empty && !gapResult.withheld && <p role="status">{l.gapEmpty}</p>}
                 <label>
                   {l.paragraph}
-                  <select
-                    aria-label={l.paragraph}
+                  <Dropdown
+                    ariaLabel={l.paragraph}
+                    disabled={!passages.length}
                     value={before}
-                    onChange={(e) => takePassage(e.target.value)}
-                  >
-                    {passages.map((p) => (
-                      <option key={p} value={p}>
-                        {p.slice(0, 100)}
-                      </option>
-                    ))}
-                  </select>
+                    onPick={(p) => {
+                      if (p !== before) takePassage(p)
+                    }}
+                    options={passages.map((p) => ({ value: p, label: p.slice(0, 100) }))}
+                  />
                 </label>
                 {!passages.length && <p>{l.empty}</p>}
                 <button
@@ -886,17 +885,18 @@ function WritingPanel({
                 </label>
                 <label>
                   {l.verify}
-                  <select
-                    aria-label={l.verify}
+                  <Dropdown
+                    ariaLabel={l.verify}
                     value={proof}
-                    onChange={(e) => setProof(e.target.value as typeof proof)}
-                  >
-                    <option value="auto">—</option>
-                    <option value="missing">{l.missing}</option>
-                    <option value="supported">{l.supported}</option>
-                    <option value="summary">{l.summary}</option>
-                    <option value="conflict">{l.conflict}</option>
-                  </select>
+                    onPick={setProof}
+                    options={[
+                      { value: 'auto', label: '—' },
+                      { value: 'missing', label: l.missing },
+                      { value: 'supported', label: l.supported },
+                      { value: 'summary', label: l.summary },
+                      { value: 'conflict', label: l.conflict },
+                    ]}
+                  />
                 </label>
                 <button disabled={locked || !before} onClick={() => review(true)}>
                   {l.model}

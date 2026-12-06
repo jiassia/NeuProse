@@ -11,6 +11,7 @@ import {
   type ToolField,
 } from './tool-invocation'
 import type { DocumentKind } from './types'
+import { Dropdown } from '../dropdown'
 
 const CATEGORY_ICON: Record<AgentToolCategory, PanelIconName> = {
   content: 'doc',
@@ -73,34 +74,33 @@ function FieldInput({
         />
       </label>
     )
+  const choice = field.kind === 'scope' || field.kind === 'enum'
   return (
-    <label className="asp-field" htmlFor={id}>
+    // Dropdown has no id prop; its trigger is the label's first labelable descendant instead.
+    <label className="asp-field" htmlFor={choice ? undefined : id}>
       {label}
-      {field.kind === 'scope' ? (
-        <select
-          id={id}
-          className="asp-field-input"
+      {choice ? (
+        <Dropdown
+          className="asp-field-dropdown"
+          ariaLabel={field.label}
           value={typeof value === 'string' ? value : ''}
-          onChange={(event) => onChange(event.target.value)}
-        >
-          <option value="">默认（当前选区）</option>
-          <option value="selection">当前选区</option>
-          <option value="document">整篇文档</option>
-        </select>
-      ) : field.kind === 'enum' ? (
-        <select
-          id={id}
-          className="asp-field-input"
-          value={typeof value === 'string' ? value : ''}
-          onChange={(event) => onChange(event.target.value)}
-        >
-          <option value="">{field.required ? '请选择' : '默认'}</option>
-          {field.options?.map((option) => (
-            <option key={option} value={option}>
-              {ENUM_LABELS[option] ?? option}
-            </option>
-          ))}
-        </select>
+          onPick={onChange}
+          options={
+            field.kind === 'scope'
+              ? [
+                  { value: '', label: '默认（当前选区）' },
+                  { value: 'selection', label: '当前选区' },
+                  { value: 'document', label: '整篇文档' },
+                ]
+              : [
+                  { value: '', label: field.required ? '请选择' : '默认' },
+                  ...(field.options ?? []).map((option) => ({
+                    value: option,
+                    label: ENUM_LABELS[option] ?? option,
+                  })),
+                ]
+          }
+        />
       ) : field.kind === 'textarea' || field.kind === 'json' ? (
         <textarea
           id={id}

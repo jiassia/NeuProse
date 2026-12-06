@@ -8,6 +8,7 @@ import {
   type DragEvent,
 } from 'react'
 import {
+  Dropdown,
   V2Icon,
   clampMenuPosition,
   clampSubmenuPosition,
@@ -528,10 +529,9 @@ export function NavPane({
       <div className="nav-body">
         {tab === 'chapters' && onChapterChange && (
           <div className="nav-chapter-card">
-            <select aria-label={t('appNavTabHeadings')} value={chapterIndex} disabled={!headings.length}
-              onChange={event => { const selected = headings[Number(event.target.value)]; if (selected) jumpToHeading(selected.pos) }}>
-              {headings.map((heading, index) => <option key={heading.pos} value={index}>{heading.text}</option>)}
-            </select>
+            <Dropdown ariaLabel={t('appNavTabHeadings')} value={headings.length ? String(chapterIndex) : ''} disabled={!headings.length}
+              options={headings.map((heading, index) => ({ value: String(index), label: heading.text }))}
+              onPick={value => { const selected = headings[Number(value)]; if (selected) jumpToHeading(selected.pos) }} />
             {chapter && chapterNode ? <>
               <label>{t('appChapterNotes')}
                 <textarea value={card?.text ?? ''} maxLength={12000} rows={7} disabled={!canEdit || !chapter.text.trim()}

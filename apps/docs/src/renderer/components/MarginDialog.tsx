@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Dropdown } from '@neuprose/ui'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { useModalKeys } from './modal-keys'
 import { LengthInput } from './LengthInput'
@@ -99,13 +100,15 @@ export function MarginDialog({
         <div className="modal-row margin-row">
           <label>
             {t('ribbonMarginPages')}
-            <select
+            <Dropdown
               value={mirror ? 'mirror' : 'normal'}
-              onChange={(e) => setMirror(e.target.value === 'mirror')}
-            >
-              <option value="normal">{t('ribbonMarginPagesNormal')}</option>
-              <option value="mirror">{t('ribbonMarginPagesMirror')}</option>
-            </select>
+              ariaLabel={t('ribbonMarginPages')}
+              options={[
+                { value: 'normal', label: t('ribbonMarginPagesNormal') },
+                { value: 'mirror', label: t('ribbonMarginPagesMirror') },
+              ]}
+              onPick={(v) => setMirror(v === 'mirror')}
+            />
           </label>
         </div>
         {tooLarge && <div className="modal-error">{t('ribbonMarginTooLarge')}</div>}

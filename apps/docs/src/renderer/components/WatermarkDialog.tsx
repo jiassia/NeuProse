@@ -7,6 +7,7 @@ import {
   type Watermark,
   type WatermarkSpec,
 } from '@neuprose/docx-engine'
+import { Dropdown } from '@neuprose/ui'
 import { useI18n } from '../i18n/locale'
 import { fontFamiliesFor } from '../font-list'
 import { hfWashoutFilter, wordArtSvgMarkup } from '../editor/hf-dom'
@@ -277,23 +278,20 @@ export function WatermarkDialog({
               {pickError && <div className="modal-error">{t('ribbonImageLoadFail')}</div>}
               <div className="wm-row">
                 <span className="wm-label">{t('ribbonWatermarkScale')}</span>
-                <select
+                <Dropdown
+                  className="wm-select"
                   disabled={!picOn}
-                  value={scale}
-                  onChange={(e) =>
-                    setScale(e.target.value === 'auto' ? 'auto' : Number(e.target.value))
-                  }
-                >
-                  <option value="auto">{t('ribbonWatermarkAuto')}</option>
-                  {(scale === 'auto' || SCALES.includes(scale)
-                    ? SCALES
-                    : [...SCALES, scale].sort((a, b) => b - a)
-                  ).map((s) => (
-                    <option key={s} value={s}>
-                      {s}%
-                    </option>
-                  ))}
-                </select>
+                  value={String(scale)}
+                  ariaLabel={t('ribbonWatermarkScale')}
+                  options={[
+                    { value: 'auto', label: t('ribbonWatermarkAuto') },
+                    ...(scale === 'auto' || SCALES.includes(scale)
+                      ? SCALES
+                      : [...SCALES, scale].sort((a, b) => b - a)
+                    ).map((s) => ({ value: String(s), label: `${s}%` })),
+                  ]}
+                  onPick={(v) => setScale(v === 'auto' ? 'auto' : Number(v))}
+                />
                 <label className="wm-check">
                   <input
                     type="checkbox"
@@ -330,34 +328,35 @@ export function WatermarkDialog({
               </div>
               <div className="wm-row">
                 <span className="wm-label">{t('ribbonWatermarkFont')}</span>
-                <select disabled={!textOn} value={font} onChange={(e) => setFont(e.target.value)}>
-                  {fontOptions.map((f) => (
-                    <option key={f} value={f} style={{ fontFamily: f }}>
-                      {f}
-                    </option>
-                  ))}
-                </select>
+                <Dropdown
+                  className="wm-select"
+                  disabled={!textOn}
+                  value={font}
+                  ariaLabel={t('ribbonWatermarkFont')}
+                  options={fontOptions.map((f) => ({
+                    value: f,
+                    label: f,
+                    render: <span style={{ fontFamily: f }}>{f}</span>,
+                  }))}
+                  onPick={setFont}
+                />
               </div>
               <div className="wm-row">
                 <span className="wm-label">{t('ribbonWatermarkSize')}</span>
-                <select
-                  className="wm-size"
+                <Dropdown
+                  className="wm-select wm-size"
                   disabled={!textOn}
-                  value={size}
-                  onChange={(e) =>
-                    setSize(e.target.value === 'auto' ? 'auto' : Number(e.target.value))
-                  }
-                >
-                  <option value="auto">{t('ribbonWatermarkAuto')}</option>
-                  {(size === 'auto' || SIZES.includes(size)
-                    ? SIZES
-                    : [...SIZES, size].sort((a, b) => a - b)
-                  ).map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
+                  value={String(size)}
+                  ariaLabel={t('ribbonWatermarkSize')}
+                  options={[
+                    { value: 'auto', label: t('ribbonWatermarkAuto') },
+                    ...(size === 'auto' || SIZES.includes(size)
+                      ? SIZES
+                      : [...SIZES, size].sort((a, b) => a - b)
+                    ).map((s) => ({ value: String(s), label: String(s) })),
+                  ]}
+                  onPick={(v) => setSize(v === 'auto' ? 'auto' : Number(v))}
+                />
                 <label className="wm-check">
                   <input
                     type="checkbox"

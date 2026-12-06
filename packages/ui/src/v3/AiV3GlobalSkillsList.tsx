@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react'
 import { X } from 'lucide-react'
 import type { DocumentKind, SkillCatalogItem, SkillPreflightResult } from './types'
+import { Dropdown } from '../dropdown'
 
 export interface AiV3GlobalSkillsListProps {
 
@@ -165,19 +166,16 @@ export function AiV3GlobalSkillsList({
             autoFocus
           />
           {allTags.length > 0 && (
-            <select
+            <Dropdown
+              className="ai-v3-skills-tag-filter"
+              ariaLabel="技能分类"
               value={tagFilter}
-              onChange={(e) => setTagFilter(e.target.value)}
-              className="ai-v3-search-input"
-              style={{ width: 'auto' }}
-            >
-              <option value="all">全部分类</option>
-              {allTags.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
+              onPick={setTagFilter}
+              options={[
+                { value: 'all', label: '全部分类' },
+                ...allTags.map((t) => ({ value: t, label: t })),
+              ]}
+            />
           )}
         </div>
 

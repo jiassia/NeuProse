@@ -193,7 +193,7 @@
 }
 
 .word-template-gallery button:focus-visible,
-.word-template-dialog :is(button, input, select, textarea):focus-visible,
+.word-template-dialog :is(button:not(.gs-dd-btn, .gs-dd-item), input, textarea):focus-visible,
 .word-format-status button:focus-visible {
   outline: 2px solid var(--as-focus);
   outline-offset: 1px;
@@ -329,7 +329,11 @@
   gap: 4px;
   margin-block: 8px;
 }
-.word-template-dialog :is(input, select, textarea):not([type='checkbox']) {
+.word-template-dialog .gs-dd {
+  display: flex;
+  width: 100%;
+}
+.word-template-dialog :is(input, textarea):not([type='checkbox']) {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Dropdown } from '@neuprose/ui'
 import type { Editor } from '@tiptap/core'
 import type { AgentTaskProjection } from '@neuprose/agent-runtime/ui-contracts'
 import { formatTaskPrompt, type FormatModule, type FormatTemplate } from '../../shared/format-task'
@@ -111,23 +112,27 @@ export function FormatTaskPanel({
         <fieldset disabled={busy || pending}>
           <label>
             {labels.template}
-            <select
+            <Dropdown<FormatTemplate>
               value={template}
-              onChange={(event) => setTemplate(event.target.value as FormatTemplate)}
-            >
-              <option value="research">{labels.research}</option>
-              <option value="official">{labels.official}</option>
-            </select>
+              ariaLabel={labels.template}
+              options={[
+                { value: 'research', label: labels.research },
+                { value: 'official', label: labels.official },
+              ]}
+              onPick={setTemplate}
+            />
           </label>
           <label>
             {labels.scope}
-            <select
+            <Dropdown
               value={selection ? 'selection' : 'document'}
-              onChange={(event) => setSelection(event.target.value === 'selection')}
-            >
-              <option value="document">{labels.document}</option>
-              <option value="selection">{labels.selection}</option>
-            </select>
+              ariaLabel={labels.scope}
+              options={[
+                { value: 'document', label: labels.document },
+                { value: 'selection', label: labels.selection },
+              ]}
+              onPick={(value) => setSelection(value === 'selection')}
+            />
           </label>
           <div role="group" aria-label={labels.modules}>
             {modules.map((id) => (

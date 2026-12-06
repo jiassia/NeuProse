@@ -469,9 +469,36 @@ const FILE_ASSOCIATIONS = [
   },
 ]
 
+/**
+ * Files inside bundled node_modules that only serve development: source maps, type declarations,
+ * build caches, changelogs and test/CI folders. The runtime never loads them, but each one costs an
+ * NSIS extract + Defender scan on install and a delete on upgrade (~14k of the ~29k Agent runtime
+ * files). LICENSE, README and docs folders stay: they are legal notices or read at runtime.
+ */
+const NODE_MODULES_DEV_ONLY = [
+  '!**/*.map',
+  '!**/*.d.ts',
+  '!**/*.d.mts',
+  '!**/*.d.cts',
+  '!**/*.tsbuildinfo',
+  '!**/*.flow',
+  '!**/{CHANGELOG,HISTORY}{,.*}',
+  '!**/{test,tests,__tests__,benchmark,benchmarks,.github}/**',
+]
+
+/**
+ * Chromium UI locales kept in the package. They cover the app's 22 interface languages; Chromium
+ * falls back to en-US for any other system locale, which is also the app's own fallback.
+ */
+const ELECTRON_LANGUAGES = [
+  'en-US', 'en-GB', 'zh-CN', 'zh-TW', 'ja', 'ko', 'fr', 'de', 'es', 'es-419', 'th', 'id', 'ru', 'ar',
+  'pt-BR', 'pt-PT', 'it', 'pl', 'cs', 'nl', 'ms', 'he', 'hi', 'vi', 'tr',
+]
+
 const config = {
   appId: 'com.neuprose.app',
   productName: 'Neuprose',
+  electronLanguages: ELECTRON_LANGUAGES,
 
   electronVersion: require('electron/package.json').version,
   directories: {
@@ -509,7 +536,7 @@ const config = {
     {
       from: '../../tools/runtime/node_modules',
       to: 'agent-runtime/node_modules',
-      filter: ['**/*', '!**/.cache/**', '!**/garbage/**'],
+      filter: ['**/*', '!**/.cache/**', '!**/garbage/**', ...NODE_MODULES_DEV_ONLY],
     },
     {
       from: 'build/THIRD-PARTY-NOTICES.txt',
@@ -592,6 +619,7 @@ const config = {
     {
       from: '../../packages/cli/dist/node_modules',
       to: 'cli/node_modules',
+      filter: ['**/*', ...NODE_MODULES_DEV_ONLY],
     },
   ],
 

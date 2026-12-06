@@ -96,4 +96,6 @@ export const es = {
   commandModeTipAsk: 'Command mode: Ask every time (commands ask for confirmation and still run sandboxed; change in Settings)',
   commandModeTipAuto: 'Command mode: Auto-approve (commands run automatically in the sandbox; change in Settings)',
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
+  workspaceTargetScope: "Alcance: {name} y subcarpetas · los archivos nuevos van a la raíz",
+  folderEmptySubtitle: "Puedo buscar y leer archivos en «{name}» y sus subcarpetas, redactar archivos nuevos y organizar resultados. Cada paso aparece aquí.",
 } satisfies Record<keyof typeof zh, string>

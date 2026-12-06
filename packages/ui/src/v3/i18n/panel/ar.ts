@@ -96,4 +96,6 @@ export const ar = {
   commandModeTipAsk: 'Command mode: Ask every time (commands ask for confirmation and still run sandboxed; change in Settings)',
   commandModeTipAuto: 'Command mode: Auto-approve (commands run automatically in the sandbox; change in Settings)',
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
+  workspaceTargetScope: "النطاق: {name} ومجلداته الفرعية · تُحفظ الملفات الجديدة في جذر المجلد",
+  folderEmptySubtitle: "يمكنني البحث في ملفات «{name}» ومجلداته الفرعية وقراءتها، وكتابة مسودات ملفات جديدة وتنظيم النتائج. تظهر كل خطوة هنا.",
 } satisfies Record<keyof typeof zh, string>

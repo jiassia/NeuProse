@@ -55,8 +55,7 @@
   align-items: baseline;
 }
 .zhihu-writing-panel input:not([type='checkbox']),
-.zhihu-writing-panel textarea,
-.zhihu-writing-panel select {
+.zhihu-writing-panel textarea {
   display: block;
   width: 100%;
   box-sizing: border-box;
@@ -71,7 +70,18 @@
   min-height: 3.6rem;
   resize: vertical;
 }
-.zhihu-writing-panel button {
+/* Paragraph / verification / own-works pickers: full-width Dropdown sized like the inputs. */
+.zhihu-writing-panel .gs-dd {
+  display: flex;
+  width: 100%;
+}
+.zhihu-writing-panel .gs-dd-btn {
+  min-height: 0;
+  padding: 0.38rem 0.48rem;
+  font-size: inherit;
+}
+/* :where() keeps the generic button look off Dropdown's trigger and options. */
+.zhihu-writing-panel button:where(:not(.gs-dd-btn, .gs-dd-item)) {
   font: inherit;
   color: var(--text);
   background: var(--surface);
@@ -81,14 +91,14 @@
   margin: 0.15rem 0.25rem 0.15rem 0;
   cursor: pointer;
 }
-.zhihu-writing-panel button:enabled:hover {
+.zhihu-writing-panel button:where(:not(.gs-dd-btn, .gs-dd-item)):enabled:hover {
   background: var(--hover);
 }
-.zhihu-writing-panel button:disabled {
+.zhihu-writing-panel button:where(:not(.gs-dd-btn, .gs-dd-item)):disabled {
   opacity: 0.5;
   cursor: default;
 }
-.zhihu-writing-panel :focus-visible {
+.zhihu-writing-panel :focus-visible:where(:not(.gs-dd-btn)) {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }

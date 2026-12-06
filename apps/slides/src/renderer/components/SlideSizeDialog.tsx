@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Dropdown } from '@neuprose/ui'
 import { useModalDialog } from './modal-dialog'
 import { useI18n } from '../i18n/locale'
 import { EMU_PER_UNIT, emuToLength, lengthToEmu, type SizeUnit } from '../slide-size'
@@ -76,13 +77,12 @@ export function SlideSizeDialog({
         </div>
         <label>
           {t('ribbonSlideSizeUnits')}
-          <select value={unit} onChange={(e) => changeUnit(e.target.value as SizeUnit)}>
-            {UNITS.map((u) => (
-              <option key={u} value={u}>
-                {u}
-              </option>
-            ))}
-          </select>
+          <Dropdown
+            ariaLabel={t('ribbonSlideSizeUnits')}
+            value={unit}
+            options={UNITS.map((u) => ({ value: u, label: u }))}
+            onPick={changeUnit}
+          />
         </label>
         {(cx === null || cy === null) && (
           <p className="dlg-note" role="alert">

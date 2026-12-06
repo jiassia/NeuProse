@@ -3,6 +3,22 @@ import type { Lang } from '@neuprose/i18n'
 import { workspaceFactSourceKey, type AgentWorkspaceFact, type AgentWorkspaceProjection } from '../../../agent-runtime/src/ui-contracts'
 import type { WorkspaceNavigation } from './types'
 import { tV3Panel } from './i18n/strings-panel'
+import { Dropdown, type DropdownOption } from '../dropdown'
+
+const STORY_KINDS = ['character', 'relationship', 'place', 'event'] as const
+
+/** Uncontrolled-form adapter: the surrounding `<form>` is re-keyed per fact revision, which
+ * remounts this field and resets the pick; the hidden input keeps `FormData.get('source')`. */
+function FactSourceField({ ariaLabel, options }: {
+  ariaLabel: string
+  options: ReadonlyArray<DropdownOption>
+}) {
+  const [source, setSource] = useState('')
+  return <>
+    <Dropdown ariaLabel={ariaLabel} value={source} onPick={setSource} options={options} />
+    <input type="hidden" name="source" value={source} />
+  </>
+}
 
 export function WorkspaceFacts({ folder, navigation, lang }: {
   folder: AgentWorkspaceProjection
@@ -24,12 +40,13 @@ export function WorkspaceFacts({ folder, navigation, lang }: {
     <details className="ai-v3-workspace-facts">
       <summary>{tV3Panel(lang, 'folderFacts')} ({folder.facts?.length ?? 0})</summary>
       <label>{tV3Panel(lang, 'folderFacts')}
-        <select aria-label={tV3Panel(lang, 'folderFacts')} value={fact?.label ?? ''} onChange={e => {
-          setEditing(e.target.value); setDraftLabel(undefined); setStoryKind(folder.facts?.find(item => item.label === e.target.value)?.storyKind)
-        }}>
-          <option value="">{tV3Panel(lang, 'newFact')}</option>
-          {orderedFacts.map(item => <option key={item.label} value={item.label}>{item.storyOrder ? `${item.storyOrder} · ` : ''}{item.label}</option>)}
-        </select>
+        <Dropdown ariaLabel={tV3Panel(lang, 'folderFacts')} value={fact?.label ?? ''} onPick={label => {
+          if (label === (fact?.label ?? '')) return
+          setEditing(label); setDraftLabel(undefined); setStoryKind(folder.facts?.find(item => item.label === label)?.storyKind)
+        }} options={[
+          { value: '', label: tV3Panel(lang, 'newFact') },
+          ...orderedFacts.map(item => ({ value: item.label, label: `${item.storyOrder ? `${item.storyOrder} · ` : ''}${item.label}` })),
+        ]} />
       </label>
       {fact?.passages?.some(passage => passage.revision !== fact.revision) && <div role="status">
         <strong>{tV3Panel(lang, 'reviewPending')}</strong>
@@ -50,10 +67,11 @@ export function WorkspaceFacts({ folder, navigation, lang }: {
           ...(storyKind ? { storyKind } : {}), ...(storyKind === 'event' && order ? { storyOrder: Number(order) } : {}),
           previous: fact?.revision ?? '', ...(exceptions ? { exceptions } : {}), ...(appliesTo ? { appliesTo } : {}), ...(sourceKey ? { sourceKey } : {}) })
       }}>
-        <label>{tV3Panel(lang, 'storyKind')}<select value={storyKind ?? ''} onChange={e => setStoryKind((e.target.value || undefined) as AgentWorkspaceFact['storyKind'])}>
-          <option value="">{tV3Panel(lang, 'folderFacts')}</option>
-          {(['character', 'relationship', 'place', 'event'] as const).map(kind => <option key={kind} value={kind}>{tV3Panel(lang, kind)}</option>)}
-        </select></label>
+        <label>{tV3Panel(lang, 'storyKind')}<Dropdown ariaLabel={tV3Panel(lang, 'storyKind')} value={storyKind ?? ''}
+          onPick={kind => setStoryKind(kind || undefined)} options={[
+            { value: '', label: tV3Panel(lang, 'folderFacts') },
+            ...STORY_KINDS.map(kind => ({ value: kind, label: tV3Panel(lang, kind) })),
+          ]} /></label>
         {storyKind === 'event' && <label>{tV3Panel(lang, 'storyOrder')}<input name="storyOrder" type="number" min={1} max={1000000} step={1} defaultValue={fact?.storyOrder ?? ''} /></label>}
         <label>{tV3Panel(lang, 'factLabel')}<input name="label" readOnly={!!fact && !canRename} value={labelText} required maxLength={120}
           onChange={event => { if (fact) setDraftLabel({ revision: fact.revision, name: event.target.value }) }} /></label>
@@ -66,12 +84,10 @@ export function WorkspaceFacts({ folder, navigation, lang }: {
         <label>{tV3Panel(lang, 'factAppliesTo')}<input name="appliesTo" defaultValue={fact?.appliesTo ?? ''} maxLength={240} /></label>
         <label>{tV3Panel(lang, 'factExceptions')}<textarea name="exceptions" defaultValue={fact?.exceptions ?? ''} rows={2} maxLength={6000} /></label>
         <label>{tV3Panel(lang, 'factSource')}
-          <select name="source" defaultValue="">
-            <option value="">{fact?.source ? [fact.source.path, fact.source.anchor, fact.source.version.slice(0, 18)].filter(Boolean).join(' · ') : tV3Panel(lang, 'manualFact')}</option>
-            {[...sources].map(([key, file]) => (
-              <option key={key} value={key}>{[file.name, file.anchor, file.version.slice(0, 18)].filter(Boolean).join(' · ')}</option>
-            ))}
-          </select>
+          <FactSourceField ariaLabel={tV3Panel(lang, 'factSource')} options={[
+            { value: '', label: fact?.source ? [fact.source.path, fact.source.anchor, fact.source.version.slice(0, 18)].filter(Boolean).join(' · ') : tV3Panel(lang, 'manualFact') },
+            ...[...sources].map(([key, file]) => ({ value: key, label: [file.name, file.anchor, file.version.slice(0, 18)].filter(Boolean).join(' · ') })),
+          ]} />
         </label>
         <button type="submit" disabled={navigation.pending}>{tV3Panel(lang, 'confirmFact')}</button>
         {fact && <button type="button" disabled={navigation.pending} onClick={() => navigation.onFact?.({

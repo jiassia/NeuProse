@@ -1,4 +1,4 @@
-import { V2Icon } from '@neuprose/ui'
+import { Dropdown, V2Icon } from '@neuprose/ui'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { TextSelection, type Transaction } from '@tiptap/pm/state'
@@ -632,44 +632,58 @@ export function FindPanel({
       {tab === 'goto' && (
         <>
           <div className="find-row">
-            <select
+            <Dropdown<GoToTarget>
               className="find-select"
-              aria-label={t('appGoToWhat')}
+              ariaLabel={t('appGoToWhat')}
               value={target}
-              onChange={(e) => {
-                setTarget(e.target.value as GoToTarget)
+              options={GOTO_TARGETS.map((k) => ({ value: k, label: t(TARGET_KEYS[k]) }))}
+              onPick={(next) => {
+                if (next === target) return
+                setTarget(next)
                 setGotoInput('')
                 setGotoMiss(false)
                 focusTabInput('goto')
               }}
-            >
-              {GOTO_TARGETS.map((k) => (
-                <option key={k} value={k}>
-                  {t(TARGET_KEYS[k])}
-                </option>
-              ))}
-            </select>
+            />
             {target === 'bookmark' ? (
-              <select
-                className="find-select find-goto-input"
-                aria-label={t('appGoToBookmark')}
-                value={gotoInput}
-                onChange={(e) => {
-                  setGotoInput(e.target.value)
-                  setGotoMiss(false)
+              // Wrapper keeps the old select's keys while the list is closed:
+              // Enter jumps (instead of opening the list), Escape closes the panel.
+              // An open list handles both keys itself and stops propagation.
+              <span
+                className="find-goto-pick"
+                onKeyDownCapture={(e) => {
+                  const trigger = e.target as HTMLElement
+                  if (
+                    e.key === 'Enter' &&
+                    trigger.classList.contains('gs-dd-btn') &&
+                    trigger.getAttribute('aria-expanded') !== 'true'
+                  ) {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    runGoTo(1, true)
+                  }
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') runGoTo(1, true)
                   if (e.key === 'Escape') close()
                 }}
               >
-                <option value="">{t('appGoToPickBookmark')}</option>
-                {gotoItems.map((i) => (
-                  <option key={`${i.pos}-${i.label}`} value={i.label}>
-                    {i.label}
-                  </option>
-                ))}
-              </select>
+                <Dropdown
+                  className="find-select find-goto-input"
+                  ariaLabel={t('appGoToBookmark')}
+                  value={gotoInput}
+                  options={[
+                    { value: '', label: t('appGoToPickBookmark') },
+                    ...[...new Set(gotoItems.map((i) => i.label))].map((label) => ({
+                      value: label,
+                      label,
+                    })),
+                  ]}
+                  onPick={(label) => {
+                    setGotoInput(label)
+                    setGotoMiss(false)
+                  }}
+                />
+              </span>
             ) : (
               <input
                 ref={gotoInputRef}

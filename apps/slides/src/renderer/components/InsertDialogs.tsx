@@ -270,17 +270,16 @@ export function EquationDialog({
         {equationCount > 1 && (
           <label>
             LaTeX
-            <select
-              value={equationIndex}
+            <Dropdown
+              ariaLabel="LaTeX"
+              value={String(equationIndex)}
               disabled={saving}
-              onChange={(e) => onEquationIndexChange?.(Number(e.target.value))}
-            >
-              {Array.from({ length: equationCount }, (_, index) => (
-                <option key={index} value={index}>
-                  {index + 1} / {equationCount}
-                </option>
-              ))}
-            </select>
+              options={Array.from({ length: equationCount }, (_, index) => ({
+                value: String(index),
+                label: `${index + 1} / ${equationCount}`,
+              }))}
+              onPick={(v) => onEquationIndexChange?.(Number(v))}
+            />
           </label>
         )}
         <div

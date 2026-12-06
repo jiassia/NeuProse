@@ -8,6 +8,7 @@ import { AiV3ResourcePreview } from './AiV3ResourcePreview'
 import { AiV3Checkpoints } from './AiV3Checkpoints'
 import { AiV3ClarifyCard } from './AiV3ClarifyCard'
 import { AgentDockContext, useAiPanelDock } from './useAiPanelDock'
+import { Dropdown } from '../dropdown'
 const EMPTY_INTERACTIONS: readonly AgentInteractionProjection[] = []
 
 export interface BackgroundWorkflowControls {
@@ -117,20 +118,20 @@ export function AiV3RuntimePanel(props: AiV3RuntimePanelProps): React.JSX.Elemen
         {!!snapshot?.legacyHistories?.length && (
           <label className="ai-v3-legacy-select-wrap">
             <span>旧会话</span>
-            <select
-              aria-label="查阅旧会话"
+            <Dropdown
+              ariaLabel="查阅旧会话"
               value=""
-              onChange={(event) => {
-                if (event.target.value) void runtime.readLegacy(event.target.value)
+              onPick={(resourceId) => {
+                if (resourceId) void runtime.readLegacy(resourceId)
               }}
-            >
-              <option value="">选择只读历史</option>
-              {snapshot.legacyHistories.map((item) => (
-                <option key={item.resourceId} value={item.resourceId}>
-                  {item.title}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: '选择只读历史' },
+                ...snapshot.legacyHistories.map((item) => ({
+                  value: item.resourceId,
+                  label: item.title,
+                })),
+              ]}
+            />
           </label>
         )}
       </div>

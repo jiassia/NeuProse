@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from 'react'
 import type { SectionSettings } from '@neuprose/docx-engine'
+import { Dropdown } from '@neuprose/ui'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { useModalKeys } from './modal-keys'
 import {
@@ -480,30 +481,30 @@ export function PageBorderDialog({
                   }
                 />
               ) : (
-                <select
+                <Dropdown
                   value={String(m.widthPt)}
-                  onChange={(e) => set({ widthPt: Number(e.target.value) })}
-                >
-                  {(LINE_WIDTHS.includes(m.widthPt) ? LINE_WIDTHS : [...LINE_WIDTHS, m.widthPt])
+                  ariaLabel={t('ribbonPbWidth')}
+                  options={(LINE_WIDTHS.includes(m.widthPt)
+                    ? LINE_WIDTHS
+                    : [...LINE_WIDTHS, m.widthPt]
+                  )
                     .sort((a, b) => a - b)
-                    .map((w) => (
-                      <option key={w} value={String(w)}>
-                        {`${w} pt`}
-                      </option>
-                    ))}
-                </select>
+                    .map((w) => ({ value: String(w), label: `${w} pt` }))}
+                  onPick={(v) => set({ widthPt: Number(v) })}
+                />
               )}
             </label>
             <label className="fld">
               {t('ribbonPbArt')}
-              <select value={m.art ?? ''} onChange={(e) => pickArt(e.target.value || null)}>
-                <option value="">{t('ribbonPbArtNone')}</option>
-                {ART_NAMES.map((name) => (
-                  <option key={name} value={name}>
-                    {artLabel(name)}
-                  </option>
-                ))}
-              </select>
+              <Dropdown
+                value={m.art ?? ''}
+                ariaLabel={t('ribbonPbArt')}
+                options={[
+                  { value: '', label: t('ribbonPbArtNone') },
+                  ...ART_NAMES.map((name) => ({ value: name as string, label: artLabel(name) })),
+                ]}
+                onPick={(v) => pickArt(v || null)}
+              />
             </label>
           </fieldset>
           <fieldset className="pb-col pb-preview-col">
@@ -553,18 +554,20 @@ export function PageBorderDialog({
             </div>
             <label className="fld">
               {t('ribbonPbApplyTo')}
-              <select
+              <Dropdown
                 value={`${m.scope}:${m.display}`}
-                onChange={(e) => {
-                  const [scope, display] = e.target.value.split(':') as [PageBorderScope, Display]
+                ariaLabel={t('ribbonPbApplyTo')}
+                options={[
+                  { value: 'whole:all', label: t('ribbonPbApplyWhole') },
+                  { value: 'section:all', label: t('ribbonPbApplySection') },
+                  { value: 'section:firstPage', label: t('ribbonPbApplyFirst') },
+                  { value: 'section:notFirstPage', label: t('ribbonPbApplyNotFirst') },
+                ]}
+                onPick={(v) => {
+                  const [scope, display] = v.split(':') as [PageBorderScope, Display]
                   set({ scope, display })
                 }}
-              >
-                <option value="whole:all">{t('ribbonPbApplyWhole')}</option>
-                <option value="section:all">{t('ribbonPbApplySection')}</option>
-                <option value="section:firstPage">{t('ribbonPbApplyFirst')}</option>
-                <option value="section:notFirstPage">{t('ribbonPbApplyNotFirst')}</option>
-              </select>
+              />
             </label>
             <button
               type="button"
@@ -600,17 +603,18 @@ export function PageBorderDialog({
                 </div>
                 <label className="fld">
                   {t('ribbonPbMeasureFrom')}
-                  <select
+                  <Dropdown<'page' | 'text'>
                     value={m.offsetFrom}
-                    onChange={(e) => {
-                      const offsetFrom = e.target.value as 'page' | 'text'
+                    ariaLabel={t('ribbonPbMeasureFrom')}
+                    options={[
+                      { value: 'text', label: t('ribbonPbMeasureText') },
+                      { value: 'page', label: t('ribbonPbMeasurePage') },
+                    ]}
+                    onPick={(offsetFrom) => {
                       const d = offsetFrom === 'page' ? 24 : 4
                       set({ offsetFrom, space: { top: d, bottom: d, left: d, right: d } })
                     }}
-                  >
-                    <option value="text">{t('ribbonPbMeasureText')}</option>
-                    <option value="page">{t('ribbonPbMeasurePage')}</option>
-                  </select>
+                  />
                 </label>
                 <label className="pb-check">
                   <input

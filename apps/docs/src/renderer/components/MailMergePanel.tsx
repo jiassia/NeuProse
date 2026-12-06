@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { Editor } from '@tiptap/core'
+import { Dropdown } from '@neuprose/ui'
 import { mergeFieldInstruction } from '@neuprose/docx-engine'
 import type { MergeDataSource, MergeOutputMode } from '../../shared/ipc'
 import type { PmNode } from '../editor/convert'
@@ -245,13 +246,15 @@ export function MailMergePanel({
                 )}
                 {labelStock === 'custom' && (
                   <div className="modal-row">
-                    <select
+                    <Dropdown<'letter' | 'a4'>
                       value={paper}
-                      onChange={(e) => setPaper(e.target.value as 'letter' | 'a4')}
-                    >
-                      <option value="letter">Letter</option>
-                      <option value="a4">A4</option>
-                    </select>
+                      ariaLabel={t('ribbonPaperSizeDialogTitle')}
+                      options={[
+                        { value: 'letter', label: 'Letter' },
+                        { value: 'a4', label: 'A4' },
+                      ]}
+                      onPick={setPaper}
+                    />
                     <label>
                       {t('ribbonMailingsLabelColumns')}
                       <input
@@ -280,15 +283,17 @@ export function MailMergePanel({
               <>
                 <label className="mailmerge-pattern">
                   {t('ribbonMailingsEnvelopeSize')}
-                  <select
+                  <Dropdown<EnvelopePresetId>
                     value={envelopeSize}
-                    onChange={(e) => setEnvelopeSize(e.target.value as EnvelopePresetId)}
-                  >
-                    <option value="size10">Size 10</option>
-                    <option value="dl">DL</option>
-                    <option value="c5">C5</option>
-                    <option value="c6">C6</option>
-                  </select>
+                    ariaLabel={t('ribbonMailingsEnvelopeSize')}
+                    options={[
+                      { value: 'size10', label: 'Size 10' },
+                      { value: 'dl', label: 'DL' },
+                      { value: 'c5', label: 'C5' },
+                      { value: 'c6', label: 'C6' },
+                    ]}
+                    onPick={setEnvelopeSize}
+                  />
                 </label>
                 <div className="mailmerge-note">{t('ribbonMailingsEnvelopeNote')}</div>
               </>

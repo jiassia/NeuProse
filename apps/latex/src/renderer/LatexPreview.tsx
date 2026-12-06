@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent, ReactNode, RefObject } from 'react'
 import type { Lang } from '@neuprose/i18n'
-import { V2Icon } from '@neuprose/ui'
+import { Dropdown, V2Icon } from '@neuprose/ui'
 import { getDocument, GlobalWorkerOptions, PDFWorker, TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PageViewport, PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
@@ -839,17 +839,17 @@ export function LatexPreview({ document: input, compiling, lang, onExport, onDis
           <span className="latex-preview-separator" />
           <button type="button" title={labels.zoomOut} aria-label={labels.zoomOut}
             disabled={!loaded || scale <= MIN_SCALE} onClick={() => changeZoom(clamp(scale / 1.2, MIN_SCALE, MAX_SCALE))}><V2Icon name="zoom-out" size={16} /></button>
-          <select className="latex-preview-zoom-select" aria-label={labels.zoom} disabled={!loaded} value={zoomChoice}
-             onChange={event => {
-               const value = event.target.value
+          <Dropdown className="latex-preview-zoom-select" ariaLabel={labels.zoom} disabled={!loaded} value={zoomChoice}
+             onPick={value => {
                if (value === 'fit' || value === 'page') changeZoom(value)
                else if (value !== 'custom') changeZoom(Number(value))
-             }}>
-             <option value="fit">{labels.fitWidth}</option>
-             <option value="page">{labels.fitPage}</option>
-             {zoomChoice === 'custom' && <option value="custom">{Math.round(scale * 100)}%</option>}
-             {ZOOM_PRESETS.map(value => <option key={value} value={value}>{Math.round(value * 100)}%</option>)}
-           </select>
+             }}
+             options={[
+               { value: 'fit', label: labels.fitWidth },
+               { value: 'page', label: labels.fitPage },
+               ...(zoomChoice === 'custom' ? [{ value: 'custom', label: `${Math.round(scale * 100)}%` }] : []),
+               ...ZOOM_PRESETS.map(value => ({ value: String(value), label: `${Math.round(value * 100)}%` })),
+             ]} />
            <output className="latex-preview-zoom" aria-label={labels.zoom}>{Math.round(scale * 100)}%</output>
           <button type="button" title={labels.zoomIn} aria-label={labels.zoomIn}
             disabled={!loaded || scale >= MAX_SCALE} onClick={() => changeZoom(clamp(scale * 1.2, MIN_SCALE, MAX_SCALE))}><V2Icon name="zoom-in" size={16} /></button>

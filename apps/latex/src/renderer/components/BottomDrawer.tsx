@@ -1,5 +1,5 @@
 import { useState, type RefObject } from 'react'
-import { V2Icon } from '@neuprose/ui'
+import { Dropdown, V2Icon } from '@neuprose/ui'
 import type { LatexCompileResult, LatexDiagnostic } from '../../shared/ipc'
 import type { LxStrings } from '../workbench-strings'
 
@@ -50,9 +50,8 @@ export function BottomDrawer({ s, open, tab, onTab, onToggle, result, status, de
     <div id="latex-drawer-content" className="latex-bottom-body" ref={bodyRef} inert={!open} aria-hidden={!open} style={{ height: open ? height : 0 }}>
       {tab === 'problems' ? <>
         <div className="latex-drawer-tools">
-          <select aria-label={s.severity} value={filter} onChange={(event) => setFilter(event.target.value as SeverityFilter)}>
-            <option value="all">{s.allProblems}</option><option value="error">{s.errors}</option><option value="warning">{s.warnings}</option><option value="info">{s.info}</option>
-          </select>
+          <Dropdown<SeverityFilter> ariaLabel={s.severity} value={filter} onPick={setFilter}
+            options={[{ value: 'all', label: s.allProblems }, { value: 'error', label: s.errors }, { value: 'warning', label: s.warnings }, { value: 'info', label: s.info }]} />
           {staleDiagnostics && <span>{s.staleDiagnostics}</span>}
           {fixAll}
         </div>

@@ -13,7 +13,7 @@ import {
 } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { copyFile, mkdtemp, rm } from 'node:fs/promises'
+import { appendFile, copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { rendererUrl } from '@neuprose/electron-utils/renderer-scheme'
 import {
@@ -3904,6 +3904,12 @@ function createShellWindow(): void {
   tabManager = manager
   scheduleActiveTabPrewarm()
   manager.setClosedListener((closed) => recentlyClosed.push(closed))
+  // Keep evidence for blank-tab reports: which editor failed, how, and on which URL.
+  manager.setFailureListener((failure) => {
+    const line = JSON.stringify({ at: new Date().toISOString(), ...failure, title: undefined })
+    console.warn(`[shell] tab view failure ${line}`)
+    void appendFile(join(app.getPath('userData'), 'tab-failures.log'), `${line}\n`).catch(() => {})
+  })
   const stopSleepSweeper = manager.startSleepSweeper(tabSleepEnabled)
   win.once('closed', stopSleepSweeper)
 
@@ -5331,6 +5337,10 @@ function registerTabsIpc(): void {
   ipcMain.handle(TABS_CHANNELS.close, (_event, id: unknown) => {
     if (typeof id !== 'string' || !id) return
     return tabManager?.closeTab(id)
+  })
+  ipcMain.handle(TABS_CHANNELS.reloadFailed, (_event, id: unknown) => {
+    if (typeof id !== 'string' || !id) return
+    tabManager?.reloadFailedTab(id)
   })
   ipcMain.handle(TABS_CHANNELS.reorder, (_event, id: string, toIndex: number) => {
     if (typeof id === 'string' && Number.isInteger(toIndex)) tabManager?.reorderTab(id, toIndex)

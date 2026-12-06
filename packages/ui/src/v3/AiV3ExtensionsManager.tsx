@@ -22,6 +22,7 @@ import type {
   AgentToolMacroStep,
   AgentUserToolCreateInput,
 } from '../../../agent-runtime/src/extension-contracts'
+import { Dropdown } from '../dropdown'
 import './extensions-manager.css'
 
 function ExtIcon({
@@ -1297,13 +1298,15 @@ export function AiV3ExtensionsManager({
                   </label>
                   <label>
                     {l.transport}
-                    <select
+                    <Dropdown
+                      ariaLabel={l.transport}
                       value={kind}
-                      onChange={(event) => setKind(event.target.value as 'http' | 'stdio')}
-                    >
-                      <option value="http">{l.http}</option>
-                      <option value="stdio">{l.stdio}</option>
-                    </select>
+                      onPick={setKind}
+                      options={[
+                        { value: 'http', label: l.http },
+                        { value: 'stdio', label: l.stdio },
+                      ]}
+                    />
                   </label>
                   {kind === 'http' ? (
                     <label>
@@ -1655,13 +1658,15 @@ export function AiV3ExtensionsManager({
               </label>
               <label>
                 {l.toolEffect}
-                <select
+                <Dropdown
+                  ariaLabel={l.toolEffect}
                   value={toolEffect}
-                  onChange={(event) => setToolEffect(event.target.value as 'read' | 'write')}
-                >
-                  <option value="read">{l.effectRead}</option>
-                  <option value="write">{l.effectWrite}</option>
-                </select>
+                  onPick={setToolEffect}
+                  options={[
+                    { value: 'read', label: l.effectRead },
+                    { value: 'write', label: l.effectWrite },
+                  ]}
+                />
               </label>
               <label>
                 {l.toolInputSchema}
@@ -1744,17 +1749,18 @@ export function AiV3ExtensionsManager({
                 <>
                   <label>
                     {l.toolRuntime}
-                    <select
+                    <Dropdown
+                      ariaLabel={l.toolRuntime}
                       value={scriptRuntime}
-                      onChange={(event) => {
-                        const next = event.target.value === 'node' ? 'node' : 'python'
+                      onPick={(next) => {
                         setScriptRuntime(next)
                         if (scriptCode === DEFAULT_NODE_SCRIPT || scriptCode === DEFAULT_PYTHON_SCRIPT) setScriptCode(next === 'node' ? DEFAULT_NODE_SCRIPT : DEFAULT_PYTHON_SCRIPT)
                       }}
-                    >
-                      <option value="node">{l.toolRuntimeNode}</option>
-                      <option value="python">{l.toolRuntimePython}</option>
-                    </select>
+                      options={[
+                        { value: 'node', label: l.toolRuntimeNode },
+                        { value: 'python', label: l.toolRuntimePython },
+                      ]}
+                    />
                   </label>
                   <label>
                     {l.toolScriptCode}

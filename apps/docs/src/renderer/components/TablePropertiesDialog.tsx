@@ -3,6 +3,7 @@ import type { Editor } from '@tiptap/core'
 import type { Command } from '@tiptap/pm/state'
 import { isInTable, selectedRect } from '@tiptap/pm/tables'
 import type { TableAutoFitMode } from '@neuprose/docx-engine'
+import { Dropdown } from '@neuprose/ui'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { setTableAutoFit, updateSelectedTableAttrs } from '../editor/table-properties'
 import { setSelectedColumnWidth } from '../editor/table-sizing'
@@ -573,14 +574,17 @@ export function TablePropertiesDialog({
                 })}
                 <label>
                   {t('ribbonRowHeightIs')}
-                  <select
+                  <Dropdown<RowValue['rule']>
+                    className="table-row-rule"
                     value={row.rule}
                     disabled={!row.specifyHeight}
-                    onChange={(e) => updateRow({ rule: e.target.value as RowValue['rule'] })}
-                  >
-                    <option value="atLeast">{t('ribbonHeightAtLeast')}</option>
-                    <option value="exact">{t('ribbonHeightExactly')}</option>
-                  </select>
+                    ariaLabel={t('ribbonRowHeightIs')}
+                    options={[
+                      { value: 'atLeast', label: t('ribbonHeightAtLeast') },
+                      { value: 'exact', label: t('ribbonHeightExactly') },
+                    ]}
+                    onPick={(rule) => updateRow({ rule })}
+                  />
                 </label>
               </div>
               <label className="table-dialog-check">

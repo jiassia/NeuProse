@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { ModalDialog } from '@neuprose/ui'
+import { Dropdown, ModalDialog } from '@neuprose/ui'
 import type { MarkdownOrganizerPreview, MarkdownOrganizerRequest } from '../../shared/markdown-organizer'
 import { useI18n } from './locale'
+import './project-dialog-fields.css'
 
 export function markdownOrganizerLabels(lang: string) {
   if (lang === 'zh-TW') return {
@@ -91,11 +92,11 @@ export function MarkdownOrganizerDialog({ root, paths, onClose }: { root: string
         </label>
         {mode === 'merge' ? <label>{labels.name}
           <input className="as-v2-input" value={name} disabled={busy} onChange={event => { setName(event.target.value); invalidate() }} />
-        </label> : <label>{labels.level}
-          <select className="as-v2-input" value={level} disabled={busy} onChange={event => { setLevel(Number(event.target.value)); invalidate() }}>
-            {[1, 2, 3, 4, 5, 6].map(depth => <option key={depth} value={depth}>H{depth}</option>)}
-          </select>
-        </label>}
+        </label> : <div className="markdown-organizer-field"><span aria-hidden="true">{labels.level}</span>
+          <Dropdown className="markdown-organizer-dropdown" ariaLabel={labels.level} value={String(level)} disabled={busy}
+            onPick={value => { setLevel(Number(value)); invalidate() }}
+            options={[1, 2, 3, 4, 5, 6].map(depth => ({ value: String(depth), label: `H${depth}` }))} />
+        </div>}
         {preview && <>
           <p>{labels.links} · {preview.linkChanges}</p>
           {preview.outputs.map(output => <details key={output.path}>

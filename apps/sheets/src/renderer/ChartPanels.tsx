@@ -545,16 +545,15 @@ export function SelectDataDialog({
                       onChange={(event) => patchRow(index, { categoriesRange: event.target.value })}
                     />
                     {isCombo && (
-                      <select
-                        aria-label={t('appSeriesType')}
+                      <Dropdown<SeriesRow['plot']>
+                        ariaLabel={t('appSeriesType')}
                         value={row.plot}
-                        onChange={(event) =>
-                          patchRow(index, { plot: event.target.value as SeriesRow['plot'] })
-                        }
-                      >
-                        <option value="column">{t('appChartColumn')}</option>
-                        <option value="line">{t('appChartLine')}</option>
-                      </select>
+                        options={[
+                          { value: 'column', label: t('appChartColumn') },
+                          { value: 'line', label: t('appChartLine') },
+                        ]}
+                        onPick={(plot) => patchRow(index, { plot })}
+                      />
                     )}
                     {isCombo && (
                       <input

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Dropdown } from '@neuprose/ui'
 
 import type { PrinterInfo } from '../shared/desktop-api'
 import type { PageSetupJournalState } from './edit-journal'
@@ -259,15 +260,19 @@ export function PrintDialog({
           <div className="print-settings dialog-grid">
             <label className="dialog-span">
               {t('dlgPrintPrinter')}
-              <select value={deviceName} onChange={(event) => setDeviceName(event.target.value)}>
-                <option value={DEFAULT_PRINTER}>{t('dlgPrintDefaultPrinter')}</option>
-                {printers.map((printer) => (
-                  <option key={printer.name} value={printer.name}>
-                    {printer.displayName}
-                  </option>
-                ))}
-                <option value={SYSTEM_DIALOG}>{t('dlgPrintSystemDialog')}</option>
-              </select>
+              <Dropdown
+                ariaLabel={t('dlgPrintPrinter')}
+                value={deviceName}
+                options={[
+                  { value: DEFAULT_PRINTER, label: t('dlgPrintDefaultPrinter') },
+                  ...printers.map((printer) => ({
+                    value: printer.name,
+                    label: printer.displayName,
+                  })),
+                  { value: SYSTEM_DIALOG, label: t('dlgPrintSystemDialog') },
+                ]}
+                onPick={setDeviceName}
+              />
             </label>
             <label>
               {t('dlgPrintCopies')}
@@ -291,27 +296,33 @@ export function PrintDialog({
             </label>
             <label className="dialog-span">
               {t('dlgPrintRange')}
-              <select
+              <Dropdown<PrintRange>
+                ariaLabel={t('dlgPrintRange')}
                 value={range}
-                onChange={(event) => setRange(event.target.value as PrintRange)}
-              >
-                <option value="active">{t('dlgPrintActiveSheets')}</option>
-                <option value="workbook">{t('dlgPrintEntireWorkbook')}</option>
-                <option value="selection" disabled={!host.hasSelection}>
-                  {t('dlgPrintSelection')}
-                </option>
-              </select>
+                options={[
+                  { value: 'active', label: t('dlgPrintActiveSheets') },
+                  { value: 'workbook', label: t('dlgPrintEntireWorkbook') },
+                  {
+                    value: 'selection',
+                    label: t('dlgPrintSelection'),
+                    disabled: !host.hasSelection,
+                  },
+                ]}
+                onPick={setRange}
+              />
             </label>
             <label className="dialog-span">
               {t('dlgPrintPages')}
               <span className="print-pages-row">
-                <select
+                <Dropdown<'all' | 'range'>
+                  ariaLabel={t('dlgPrintPages')}
                   value={pagesMode}
-                  onChange={(event) => setPagesMode(event.target.value as 'all' | 'range')}
-                >
-                  <option value="all">{t('dlgPrintAllPages')}</option>
-                  <option value="range">{t('dlgPrintPageRange')}</option>
-                </select>
+                  options={[
+                    { value: 'all', label: t('dlgPrintAllPages') },
+                    { value: 'range', label: t('dlgPrintPageRange') },
+                  ]}
+                  onPick={setPagesMode}
+                />
                 <input
                   type="number"
                   min={1}
@@ -334,73 +345,76 @@ export function PrintDialog({
             </label>
             <label>
               {t('dlgPrintOrientation')}
-              <select
+              <Dropdown<Settings['orientation']>
+                ariaLabel={t('dlgPrintOrientation')}
                 value={settings.orientation}
-                onChange={(event) => {
-                  const orientation = event.target.value as Settings['orientation']
-                  update({ orientation }, `orientation:${orientation}`)
-                }}
-              >
-                <option value="portrait">{t('dlgPrintPortrait')}</option>
-                <option value="landscape">{t('dlgPrintLandscape')}</option>
-              </select>
+                options={[
+                  { value: 'portrait', label: t('dlgPrintPortrait') },
+                  { value: 'landscape', label: t('dlgPrintLandscape') },
+                ]}
+                onPick={(orientation) => update({ orientation }, `orientation:${orientation}`)}
+              />
             </label>
             <label>
               {t('dlgPrintPaper')}
-              <select
-                value={settings.paperSize}
-                onChange={(event) => {
-                  const paperSize = Number(event.target.value)
+              <Dropdown
+                ariaLabel={t('dlgPrintPaper')}
+                value={String(settings.paperSize)}
+                options={[
+                  ...PAPERS.map((entry) => ({ value: String(entry.code), label: entry.label })),
+                  ...(PAPERS.some((entry) => entry.code === settings.paperSize)
+                    ? []
+                    : [{ value: String(settings.paperSize), label: t('dlgPrintPaperFromFile') }]),
+                ]}
+                onPick={(value) => {
+                  const paperSize = Number(value)
                   update({ paperSize }, `paper:${paperSize}`)
                 }}
-              >
-                {PAPERS.map((entry) => (
-                  <option key={entry.code} value={entry.code}>
-                    {entry.label}
-                  </option>
-                ))}
-                {PAPERS.some((entry) => entry.code === settings.paperSize) ? null : (
-                  <option value={settings.paperSize}>{t('dlgPrintPaperFromFile')}</option>
-                )}
-              </select>
+              />
             </label>
             <label>
               {t('dlgPrintMargins')}
-              <select
+              <Dropdown<MarginsPreset>
+                ariaLabel={t('dlgPrintMargins')}
                 value={settings.margins}
-                onChange={(event) => {
-                  const margins = event.target.value as MarginsPreset
+                options={[
+                  { value: 'normal', label: t('dlgPrintMarginsNormal') },
+                  { value: 'wide', label: t('dlgPrintMarginsWide') },
+                  { value: 'narrow', label: t('dlgPrintMarginsNarrow') },
+                  ...(host.marginsPreset === 'custom'
+                    ? [{ value: 'custom' as const, label: t('dlgPrintMarginsCustom') }]
+                    : []),
+                ]}
+                onPick={(margins) =>
                   update({ margins }, margins === 'custom' ? null : `margins:${margins}`)
-                }}
-              >
-                <option value="normal">{t('dlgPrintMarginsNormal')}</option>
-                <option value="wide">{t('dlgPrintMarginsWide')}</option>
-                <option value="narrow">{t('dlgPrintMarginsNarrow')}</option>
-                {host.marginsPreset === 'custom' && (
-                  <option value="custom">{t('dlgPrintMarginsCustom')}</option>
-                )}
-              </select>
+                }
+              />
             </label>
             <label>
               {t('dlgPrintScaling')}
-              <select
+              <Dropdown<Scaling>
+                ariaLabel={t('dlgPrintScaling')}
                 value={settings.scaling}
-                onChange={(event) => setScaling(event.target.value as Scaling)}
-              >
-                <option value="none">{t('dlgPrintNoScaling')}</option>
-                <option value="sheet">{t('dlgPrintFitSheet')}</option>
-                <option value="columns">{t('dlgPrintFitColumns')}</option>
-                <option value="rows">{t('dlgPrintFitRows')}</option>
-                {host.setup.fitToPage && (
-                  <option value="fit-file">
-                    {t('dlgPrintFitFile', {
-                      width: host.setup.fitToWidth || '*',
-                      height: host.setup.fitToHeight || '*',
-                    })}
-                  </option>
-                )}
-                <option value="custom">{t('dlgPrintCustomScale')}</option>
-              </select>
+                options={[
+                  { value: 'none', label: t('dlgPrintNoScaling') },
+                  { value: 'sheet', label: t('dlgPrintFitSheet') },
+                  { value: 'columns', label: t('dlgPrintFitColumns') },
+                  { value: 'rows', label: t('dlgPrintFitRows') },
+                  ...(host.setup.fitToPage
+                    ? [
+                        {
+                          value: 'fit-file' as const,
+                          label: t('dlgPrintFitFile', {
+                            width: host.setup.fitToWidth || '*',
+                            height: host.setup.fitToHeight || '*',
+                          }),
+                        },
+                      ]
+                    : []),
+                  { value: 'custom', label: t('dlgPrintCustomScale') },
+                ]}
+                onPick={(scaling) => setScaling(scaling)}
+              />
             </label>
             {settings.scaling === 'custom' && (
               <label className="dialog-span">

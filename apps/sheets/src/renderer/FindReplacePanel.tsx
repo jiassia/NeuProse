@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { V2Icon } from '@neuprose/ui'
+import { Dropdown, V2Icon } from '@neuprose/ui'
 import type { Observable } from 'rxjs'
 import type { Workbook } from '@univerjs/core'
 import {
@@ -350,33 +350,39 @@ export function FindReplacePanel({
         <div className="fr-options">
           <label>
             {t('dlgFrScope')}
-            <select
+            <Dropdown<FindScope>
+              ariaLabel={t('dlgFrScope')}
               value={state.findScope}
-              onChange={(event) => service.changeFindScope(event.target.value as FindScope)}
-            >
-              <option value={FindScope.SUBUNIT}>{t('dlgFrScopeSheet')}</option>
-              <option value={FindScope.UNIT}>{t('dlgFrScopeWorkbook')}</option>
-            </select>
+              options={[
+                { value: FindScope.SUBUNIT, label: t('dlgFrScopeSheet') },
+                { value: FindScope.UNIT, label: t('dlgFrScopeWorkbook') },
+              ]}
+              onPick={(scope) => service.changeFindScope(scope)}
+            />
           </label>
           <label>
             {t('dlgFrOrder')}
-            <select
+            <Dropdown<FindDirection>
+              ariaLabel={t('dlgFrOrder')}
               value={state.findDirection}
-              onChange={(event) => service.changeFindDirection(event.target.value as FindDirection)}
-            >
-              <option value={FindDirection.ROW}>{t('dlgFrOrderRow')}</option>
-              <option value={FindDirection.COLUMN}>{t('dlgFrOrderColumn')}</option>
-            </select>
+              options={[
+                { value: FindDirection.ROW, label: t('dlgFrOrderRow') },
+                { value: FindDirection.COLUMN, label: t('dlgFrOrderColumn') },
+              ]}
+              onPick={(direction) => service.changeFindDirection(direction)}
+            />
           </label>
           <label>
             {t('dlgFrLookIn')}
-            <select
+            <Dropdown<FindBy>
+              ariaLabel={t('dlgFrLookIn')}
               value={state.findBy}
-              onChange={(event) => service.changeFindBy(event.target.value as FindBy)}
-            >
-              <option value={FindBy.VALUE}>{t('dlgFrLookInValue')}</option>
-              <option value={FindBy.FORMULA}>{t('dlgFrLookInFormula')}</option>
-            </select>
+              options={[
+                { value: FindBy.VALUE, label: t('dlgFrLookInValue') },
+                { value: FindBy.FORMULA, label: t('dlgFrLookInFormula') },
+              ]}
+              onPick={(findBy) => service.changeFindBy(findBy)}
+            />
           </label>
         </div>
         <div className="fr-checks">

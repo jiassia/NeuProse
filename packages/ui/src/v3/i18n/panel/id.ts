@@ -96,4 +96,6 @@ export const id = {
   commandModeTipAsk: 'Command mode: Ask every time (commands ask for confirmation and still run sandboxed; change in Settings)',
   commandModeTipAuto: 'Command mode: Auto-approve (commands run automatically in the sandbox; change in Settings)',
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
+  workspaceTargetScope: "Cakupan: {name} dan subfolder · berkas baru disimpan di akar folder",
+  folderEmptySubtitle: "Saya dapat mencari dan membaca berkas di “{name}” dan subfoldernya, membuat draf berkas baru, dan merapikan hasil. Setiap langkah tampil di sini.",
 } satisfies Record<keyof typeof zh, string>

@@ -1,0 +1,27 @@
+import type { Lang } from '@neuprose/i18n'
+import zh from './tab-recovery/zh'
+import zhTW from './tab-recovery/zh-TW'
+import en from './tab-recovery/en'
+import ja from './tab-recovery/ja'
+import ko from './tab-recovery/ko'
+import fr from './tab-recovery/fr'
+import de from './tab-recovery/de'
+import es from './tab-recovery/es'
+import th from './tab-recovery/th'
+import id from './tab-recovery/id'
+import ru from './tab-recovery/ru'
+import ar from './tab-recovery/ar'
+import pt from './tab-recovery/pt'
+import it from './tab-recovery/it'
+import pl from './tab-recovery/pl'
+import cs from './tab-recovery/cs'
+import nl from './tab-recovery/nl'
+import ms from './tab-recovery/ms'
+import he from './tab-recovery/he'
+import hi from './tab-recovery/hi'
+import vi from './tab-recovery/vi'
+import tr from './tab-recovery/tr'
+
+export const tabRecoveryLabels = {
+  zh, 'zh-TW': zhTW, en, ja, ko, fr, de, es, th, id, ru, ar, pt, it, pl, cs, nl, ms, he, hi, vi, tr,
+} satisfies Record<Lang, typeof zh>

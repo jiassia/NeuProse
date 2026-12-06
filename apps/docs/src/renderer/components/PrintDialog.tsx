@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Dropdown } from '@neuprose/ui'
 import type { PrintDuplex, PrintPaper, PrinterInfo } from '../../shared/ipc'
 import { useI18n } from '../i18n/locale'
 import { parsePrintRange } from '../print-range'
@@ -198,20 +199,17 @@ export function PrintDialog({
           <div className="print-options">
             <div className="print-section" role="group" aria-label={t('appPrintPrinter')}>
               <div className="print-section-title">{t('appPrintPrinter')}</div>
-              <select
+              <Dropdown
                 className="print-select"
-                aria-label={t('appPrintPrinter')}
+                ariaLabel={t('appPrintPrinter')}
                 value={deviceName}
-                onChange={(e) => setDeviceName(e.target.value)}
-              >
-                <option value={DEFAULT_PRINTER}>{t('appPrintDefaultPrinter')}</option>
-                {printers.map((p) => (
-                  <option key={p.name} value={p.name}>
-                    {p.displayName}
-                  </option>
-                ))}
-                <option value={SYSTEM_DIALOG}>{t('appPrintSystemDialog')}</option>
-              </select>
+                options={[
+                  { value: DEFAULT_PRINTER, label: t('appPrintDefaultPrinter') },
+                  ...printers.map((p) => ({ value: p.name, label: p.displayName })),
+                  { value: SYSTEM_DIALOG, label: t('appPrintSystemDialog') },
+                ]}
+                onPick={setDeviceName}
+              />
               <label className="print-field">
                 <span>{t('appPrintCopies')}</span>
                 <input
@@ -237,24 +235,23 @@ export function PrintDialog({
               </label>
               <label className="print-field">
                 <span>{t('appPrintDuplex')}</span>
-                <select
+                <Dropdown
                   className="print-select"
+                  ariaLabel={t('appPrintDuplex')}
                   value={duplex}
                   disabled={systemDialog}
-                  onChange={(e) => setDuplex(e.target.value as PrintDuplex)}
-                >
-                  {DUPLEX_MODES.map((m) => (
-                    <option key={m} value={m}>
-                      {t(
-                        m === 'simplex'
-                          ? 'appPrintDuplexOff'
-                          : m === 'longEdge'
-                            ? 'appPrintDuplexLong'
-                            : 'appPrintDuplexShort',
-                      )}
-                    </option>
-                  ))}
-                </select>
+                  options={DUPLEX_MODES.map((m) => ({
+                    value: m,
+                    label: t(
+                      m === 'simplex'
+                        ? 'appPrintDuplexOff'
+                        : m === 'longEdge'
+                          ? 'appPrintDuplexLong'
+                          : 'appPrintDuplexShort',
+                    ),
+                  }))}
+                  onPick={setDuplex}
+                />
               </label>
             </div>
             <div className="print-section" role="group" aria-label={t('appPrintRange')}>

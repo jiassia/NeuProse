@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
-import { clampMenuPosition, useDismissablePopover } from '@neuprose/ui'
+import { Dropdown, clampMenuPosition, useDismissablePopover } from '@neuprose/ui'
 import type { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import {
@@ -340,11 +340,16 @@ export function StylesPane({
       <div className="styles-pane-foot">
         <label>
           {t('ribbonStylesList')}
-          <select value={show} onChange={(e) => setShow(e.target.value as Show)}>
-            <option value="recommended">{t('ribbonStylesShowRecommended')}</option>
-            <option value="all">{t('ribbonStylesShowAll')}</option>
-            <option value="inUse">{t('ribbonStylesShowInUse')}</option>
-          </select>
+          <Dropdown<Show>
+            value={show}
+            ariaLabel={t('ribbonStylesList')}
+            options={[
+              { value: 'recommended', label: t('ribbonStylesShowRecommended') },
+              { value: 'all', label: t('ribbonStylesShowAll') },
+              { value: 'inUse', label: t('ribbonStylesShowInUse') },
+            ]}
+            onPick={setShow}
+          />
         </label>
       </div>
       {menu && (

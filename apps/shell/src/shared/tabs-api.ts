@@ -1,6 +1,8 @@
 export type TabKind = 'home' | 'docs' | 'sheets' | 'slides' | 'pdf' | 'markdown' | 'latex'
 
 export type DocumentTabKind = Exclude<TabKind, 'home'>
+/** Why a tab's editor view is not showing: renderer crashed, main-frame load failed, or no DOM yet. */
+export type TabFailure = 'crashed' | 'load-failed' | 'stalled'
 
 export interface TabSummary {
   id: string
@@ -16,6 +18,7 @@ export interface TabSummary {
   pinned?: boolean
 
   dirty?: boolean
+  failure?: TabFailure
 }
 
 export interface OpenDocumentTab {
@@ -31,6 +34,8 @@ export interface TabsApi {
   list(): Promise<TabSummary[]>
   activate(id: string): Promise<void>
   close(id: string): Promise<void>
+  /** Reload a tab whose view crashed, failed to load, or stalled. */
+  reloadFailed(id: string): Promise<void>
 
   showMenu(x: number, y: number): Promise<void>
 
@@ -69,6 +74,7 @@ export const TABS_CHANNELS = {
   list: 'tabs:list',
   activate: 'tabs:activate',
   close: 'tabs:close',
+  reloadFailed: 'tabs:reload-failed',
   showMenu: 'tabs:show-menu',
   showNewMenu: 'tabs:show-new-menu',
   showTabMenu: 'tabs:show-tab-menu',

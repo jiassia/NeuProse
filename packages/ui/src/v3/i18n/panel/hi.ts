@@ -96,4 +96,6 @@ export const hi = {
   commandModeTipAsk: 'Command mode: Ask every time (commands ask for confirmation and still run sandboxed; change in Settings)',
   commandModeTipAuto: 'Command mode: Auto-approve (commands run automatically in the sandbox; change in Settings)',
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
+  workspaceTargetScope: "दायरा: {name} और उप-फ़ोल्डर · नई फ़ाइलें मूल फ़ोल्डर में",
+  folderEmptySubtitle: "मैं “{name}” और उसके उप-फ़ोल्डरों में फ़ाइलें खोज और पढ़ सकता हूँ, नई फ़ाइलों का मसौदा लिख सकता हूँ और परिणाम व्यवस्थित कर सकता हूँ। हर कदम यहाँ दिखेगा।",
 } satisfies Record<keyof typeof zh, string>

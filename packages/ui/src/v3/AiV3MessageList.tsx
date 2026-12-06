@@ -18,6 +18,7 @@ import { AiV3SubagentGroup } from './AiV3SubagentGroup'
 import { resolveToolPhase } from './AiV3ToolCallRow'
 import { formatSavedRevision, groupConversationTurns } from './turn-grouping'
 import { AiV3TodoChecklist } from './AiV3TodoChecklist'
+import { tV3Panel } from './i18n/strings-panel'
 import { latestTodoChecklist } from './todo-checklist'
 
 interface PromptSuggestion {
@@ -63,6 +64,12 @@ const MODULE_SUGGESTIONS: Record<string, readonly PromptSuggestion[]> = {
     { icon: 'list', label: '提炼行动清单与待办', prompt: '请综合分析知识库内容，提炼下一步关键行动清单与待确认事项。' },
   ],
 }
+
+const FOLDER_SUGGESTIONS: readonly PromptSuggestion[] = [
+  { icon: 'search', label: '梳理文件夹里的资料', prompt: '请查看当前文件夹的目录结构，按主题梳理现有资料，并说明每份资料的用途。' },
+  { icon: 'sparkles', label: '结合资料起草报告', prompt: '请结合当前文件夹中的相关资料起草一份分析报告，保存为新文件，并为关键结论标注来源文件。' },
+  { icon: 'list', label: '生成汇报提纲', prompt: '请根据当前文件夹中的资料生成一份汇报提纲，写成新的 Markdown 文件。' },
+]
 
 const LATEX_SUGGESTIONS_EN: readonly PromptSuggestion[] = [
   { icon: 'pencil', label: 'Polish and format', prompt: 'Polish the prose and make section formatting consistent in the current LaTeX file. Preserve the preamble and citations.' },
@@ -114,6 +121,8 @@ export interface AiV3MessageListProps {
   readonly documentKind?: DocumentKind | 'workspace' | undefined
   readonly conversationId?: string | undefined
   readonly lang?: Lang | undefined
+  /** Set when the conversation belongs to a folder workspace; switches the empty state to folder wording. */
+  readonly folderTitle?: string | undefined
   readonly messages: readonly AiV3Message[]
   readonly conversationExtra?: React.ReactNode | undefined
   readonly task?: TaskCardState | undefined
@@ -309,6 +318,7 @@ export function AiV3MessageList({
   onOpenTranscript,
   onOpenFile,
   onPromptSuggestion,
+  folderTitle,
 }: AiV3MessageListProps): React.JSX.Element {
   const [expandedToolId, setExpandedToolId] = useState<string | null>(null)
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
@@ -405,9 +415,12 @@ export function AiV3MessageList({
           Boolean(task!.missingDataNotice))))
 
   const isChinese = lang === 'zh' || lang === 'zh-TW'
-  const suggestions = documentKind === 'latex' && !isChinese
-    ? LATEX_SUGGESTIONS_EN
-    : (MODULE_SUGGESTIONS[documentKind] ?? MODULE_SUGGESTIONS.workspace!)
+  const inFolder = documentKind === 'workspace' && !!folderTitle
+  const suggestions = inFolder
+    ? FOLDER_SUGGESTIONS
+    : documentKind === 'latex' && !isChinese
+      ? LATEX_SUGGESTIONS_EN
+      : (MODULE_SUGGESTIONS[documentKind] ?? MODULE_SUGGESTIONS.workspace!)
 
   const subagentGroup = (groupId: string, subs: readonly SubagentTask[]) =>
     subs.length > 0 ? (
@@ -433,7 +446,9 @@ export function AiV3MessageList({
           </div>
           <h2 className="ai-v3-empty-title asp-empty-title">想让我做什么？</h2>
           <p className="ai-v3-empty-subtitle asp-empty-subtitle">
-            {documentKind === 'workspace'
+            {inFolder
+              ? tV3Panel(lang, 'folderEmptySubtitle', { name: folderTitle })
+              : documentKind === 'workspace'
               ? '我可以检索并综合分析你的星标知识库资料，跨文档提炼结论、回答问题并附上来源。'
               : '我可以阅读、撰写、排版和检查当前文档。每一步都会显示在这里，修改可以随时撤销。'}
           </p>

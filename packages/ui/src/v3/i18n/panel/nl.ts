@@ -96,4 +96,6 @@ export const nl = {
   commandModeTipAsk: 'Command mode: Ask every time (commands ask for confirmation and still run sandboxed; change in Settings)',
   commandModeTipAuto: 'Command mode: Auto-approve (commands run automatically in the sandbox; change in Settings)',
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
+  workspaceTargetScope: "Bereik: {name} en submappen · nieuwe bestanden in de hoofdmap",
+  folderEmptySubtitle: "Ik kan bestanden in “{name}” en submappen zoeken en lezen, nieuwe bestanden opstellen en resultaten ordenen. Elke stap verschijnt hier.",
 } satisfies Record<keyof typeof zh, string>

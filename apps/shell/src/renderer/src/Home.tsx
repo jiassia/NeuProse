@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type {
   CSSProperties,
   DragEvent as ReactDragEvent,
@@ -11,7 +12,6 @@ import type {
 import {
   ArrowDown,
   ArrowUp,
-  ArrowUpRight,
   ChevronRight,
   Clock,
   FileCode2,
@@ -41,6 +41,23 @@ import { continuationLabels, ProjectContinuityDialog, type ContinuityDialogMode 
 import { markdownOrganizerLabels, MarkdownOrganizerDialog } from './MarkdownOrganizerDialog'
 import type { ContinuityImportResult } from '../../shared/project-continuity'
 import { KbAskPanel } from './KbAskPanel'
+import {
+  CreateTiles,
+  LibraryTabs,
+  StudioComposer,
+  WorkspaceShelf,
+  WorkspaceSwitcher,
+  WS_TITLE_TRANSITION,
+  clipName,
+  workspaceMenuItems,
+  flyPrompt,
+  settledComposerRect,
+  shortParent,
+  withViewTransition,
+  type CreateItem,
+} from './HomeStudio'
+import { useHomeAgentScope, type HomeWorkspace } from './home-agent-scope'
+import { tHome } from './i18n/strings-home-studio'
 import { FileBadge, moduleOfExt, type HomeModule } from './file-badge'
 import type {
   FolderEntry,
@@ -62,7 +79,7 @@ import {
   tV3Panel,
   type MenuEntry,
 } from '@neuprose/ui'
-import { fileCountLabel, visiblePageCount } from './counts'
+import { visiblePageCount } from './counts'
 import { useI18n } from './locale'
 import type { I18n, StringKey } from './locale'
 import { SettingsModal } from './SettingsModal'
@@ -81,15 +98,6 @@ declare global {
 }
 
 const PAGE_SIZE = 50
-
-const GREET_ASK_KEYS = [
-  'greetAsk1',
-  'greetAsk2',
-  'greetAsk3',
-  'greetAsk4',
-  'greetAsk5',
-  'greetAsk6',
-] as const satisfies readonly StringKey[]
 
 const OPEN_LOCAL_EXTENSIONS =
   '.docx / .doc / .dot / .odt / .ott / .hwpx / .hwp / .xlsx / .xlsm / .xls / .csv / .tsv / .ods / .ots / .pptx / .odp / .otp / .pdf / .md / .tex'
@@ -242,6 +250,35 @@ function rootOf(path: string, roots: readonly FolderRoot[]): FolderRoot | null {
     if (isUnder(root.path, path) && (!best || root.path.length > best.path.length)) best = root
   }
   return best
+}
+
+/** Folder identity for display matching only (Windows paths are case-insensitive; separators vary). */
+function samePath(a: string, b: string): boolean {
+  const norm = (value: string) => value.replace(/[\\/]+/g, '/').replace(/\/$/, '')
+  const x = norm(a)
+  const y = norm(b)
+  return /^[a-z]:\//i.test(x) ? x.toLowerCase() === y.toLowerCase() : x === y
+}
+
+/** True when `child` is `parent` or lies inside it (separator- and, on Windows, case-insensitive). */
+function containsPath(parent: string, child: string): boolean {
+  const norm = (value: string) => {
+    const x = value.replace(/[\\/]+/g, '/').replace(/\/$/, '')
+    return /^[a-z]:\//i.test(x) ? x.toLowerCase() : x
+  }
+  const p = norm(parent)
+  const c = norm(child)
+  return c === p || c.startsWith(`${p}/`)
+}
+
+function owningWorkspace<T extends { directory: string; unavailable?: boolean }>(
+  dir: string,
+  workspaces: readonly T[],
+): T | undefined {
+  // Unreachable workspaces cannot own anything; the next reachable ancestor does.
+  return workspaces
+    .filter((ws) => !ws.unavailable && containsPath(ws.directory, dir))
+    .sort((a, b) => b.directory.length - a.directory.length)[0]
 }
 
 function locationLabel(path: string, roots: readonly FolderRoot[]): string {
@@ -946,18 +983,6 @@ function FilterPills({ label, activeKey, layoutKey, children }: {
   )
 }
 
-function updateCardHighlight(event: ReactPointerEvent<HTMLButtonElement>) {
-  if (event.pointerType !== 'mouse' || !window.matchMedia(
-    '(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)',
-  ).matches) return
-  const card = event.currentTarget
-  const { left, top, width, height } = card.getBoundingClientRect()
-  if (!width || !height) return
-  const percent = (offset: number, size: number) => `${Math.max(0, Math.min(100, offset / size * 100)).toFixed(1)}%`
-  card.style.setProperty('--mx', percent(event.clientX - left, width))
-  card.style.setProperty('--my', percent(event.clientY - top, height))
-}
-
 export function Home() {
   const i18n = useI18n()
   const { t, lang } = i18n
@@ -973,11 +998,18 @@ export function Home() {
   const companionDockRef = useRef<HTMLDivElement>(null)
   const sidebarRef = useRef<HTMLElement>(null)
   const initialStageAnimated = useRef(false)
-  const segmentNavRef = useRef<HTMLElement>(null)
   const [view, setView] = useState<'recent' | 'starred'>('recent')
-  const [askMode, setAskMode] = useState(false)
   const [folderDrawerOpen, setFolderDrawerOpen] = useState(false)
   const [companionOpen, setCompanionOpen] = useState(false)
+  const {
+    scope: agentScope,
+    latest: latestAgentScope,
+    run: runAgent,
+    refreshAvailability,
+  } = useHomeAgentScope()
+  const [pendingWorkspaceId, setPendingWorkspaceId] = useState<string | null>(null)
+  const [handoff, setHandoff] = useState<{ text: string; nonce: number } | null>(null)
+  const [scopeMenuAnchor, setScopeMenuAnchor] = useState<HTMLElement | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTarget, setSettingsTarget] = useState<SettingsTarget | null>(null)
   const openSettings = useCallback((to: SettingsTarget | null) => {
@@ -985,9 +1017,10 @@ export function Home() {
     setSettingsOpen(true)
   }, [])
   useEffect(() => {
+    // Long enough for the whole entrance stagger (≈9 steps + one sheet duration) to finish.
     const id = window.setTimeout(() => {
       initialStageAnimated.current = true
-    }, 500)
+    }, 900)
     return () => window.clearTimeout(id)
   }, [])
   const [filter, setFilter] = useState('all')
@@ -1040,9 +1073,6 @@ export function Home() {
   const [confirmDelete, setConfirmDelete] = useState<string[] | null>(null)
   const [confirmMissing, setConfirmMissing] = useState<RecentEntry | null>(null)
   const [errorAlert, setErrorAlert] = useState<string | null>(null)
-  const [greetAskKey] = useState(
-    () => GREET_ASK_KEYS[Math.floor(Math.random() * GREET_ASK_KEYS.length)]!,
-  )
 
   const [roots, setRoots] = useState<FolderRoot[]>([])
   const root = roots[0] ?? null
@@ -1326,7 +1356,6 @@ export function Home() {
   const changeView = (next: 'recent' | 'starred') => {
     setView(next)
     setSelectedFolder(null)
-    setAskMode(false)
     setSelected(new Set())
     closeAllMenus()
     setGroupFilter(null)
@@ -1344,29 +1373,132 @@ export function Home() {
     closeAllMenus()
   }
 
-  const selectFolder = (dir: string) => {
+  /**
+   * @param follow When true (user browsing), the Agent follows into the workspace that owns `dir`, so the
+   * header, switcher and conversation never describe different folders. Pass false when the runtime has
+   * just bound the folder itself.
+   */
+  const selectFolder = (dir: string, follow = true) => {
     setSelectedFolder(dir)
-    setAskMode(false)
     setSelected(new Set())
     closeAllMenus()
+    if (!follow) return
+    const scope = latestAgentScope()
+    // The deepest workspace containing the folder owns it; browsing a plain subfolder of the current
+    // workspace therefore never switches.
+    const owner = owningWorkspace(dir, scope.workspaces)
+    if (owner && !owner.unavailable && scope.current?.id !== owner.id) {
+      setPendingWorkspaceId(owner.id)
+      void runAgent({ type: 'workspace.select', projectWorkspaceId: owner.id, view: 'workspace' })
+        .catch(reportError)
+        .finally(() => setPendingWorkspaceId((id) => (id === owner.id ? null : id)))
+    }
+  }
+
+  const clearTransitionNames = () =>
+    document
+      .querySelectorAll<HTMLElement>('.studio-ws-card-name')
+      .forEach((node) => node.style.removeProperty('view-transition-name'))
+
+  const reportError = (error: unknown) =>
+    setErrorAlert(error instanceof Error ? error.message : String(error))
+
+  /** Shows a folder that the Agent runtime just bound, morphing from Home into the folder view. */
+  const showWorkspaceFolder = async (directory: string) => {
+    const nextRoots = await window.aiOffice.folderRoots()
+    const inTree = rootOf(directory, nextRoots)?.readable === true
+    withViewTransition(() =>
+      flushSync(() => {
+        setRoots(nextRoots)
+        if (inTree) {
+          setExpanded((previous) => new Set(previous).add(directory))
+          selectFolder(directory, false)
+          setFolderDrawerOpen(true)
+        }
+        setCompanionOpen(true)
+      }),
+    )
   }
 
   const openProjectFolder = async () => {
     try {
-      const reply = await window.agentRuntime?.invoke({ type: 'workspace.create' })
-      if (!reply) throw new Error(t('askUnknownError'))
-      if (!reply.ok) throw new Error(reply.error.message)
-      const snapshot = reply.snapshot
+      const snapshot = await runAgent({ type: 'workspace.create' })
       const folder = snapshot?.workspaces?.find(item => item.projectWorkspaceId === snapshot.projectWorkspaceId)
       if (!folder) return
-      setRoots(await window.aiOffice.folderRoots())
-      setExpanded(previous => new Set(previous).add(folder.directory))
-      selectFolder(folder.directory)
-      setFolderDrawerOpen(true)
-      setCompanionOpen(true)
+      await showWorkspaceFolder(folder.directory)
     } catch (error) {
-      setErrorAlert(error instanceof Error ? error.message : String(error))
+      reportError(error)
     }
+  }
+
+  const enterWorkspace = async (workspace: HomeWorkspace) => {
+    setPendingWorkspaceId(workspace.id)
+    try {
+      await runAgent({ type: 'workspace.select', projectWorkspaceId: workspace.id, view: 'workspace' })
+      await showWorkspaceFolder(workspace.directory)
+    } catch (error) {
+      clearTransitionNames()
+      reportError(error)
+    } finally {
+      setPendingWorkspaceId(null)
+    }
+  }
+
+  const relinkWorkspace = async (workspace: HomeWorkspace) => {
+    setPendingWorkspaceId(workspace.id)
+    try {
+      await runAgent({ type: 'workspace.relink', projectWorkspaceId: workspace.id })
+      // Relink keeps the workspace id, so availability must be re-read explicitly.
+      await refreshAvailability()
+      const relinked = latestAgentScope().workspaces.find((ws) => ws.id === workspace.id)
+      if (relinked && !relinked.unavailable) await enterWorkspace(relinked)
+    } catch (error) {
+      reportError(error)
+    } finally {
+      setPendingWorkspaceId(null)
+    }
+  }
+
+  const leaveWorkspace = async () => {
+    try {
+      await runAgent({ type: 'workspace.select', view: 'document' })
+      withViewTransition(() => flushSync(() => setSelectedFolder(null)))
+    } catch (error) {
+      reportError(error)
+    }
+  }
+
+  /** Back to the Home overview. The Agent keeps its current folder and conversation. */
+  const goHome = () => {
+    if (!selectedFolder) return
+    withViewTransition(() =>
+      flushSync(() => {
+        setSelectedFolder(null)
+        setSelected(new Set())
+        setSearchQuery('')
+        closeAllMenus()
+      }),
+    )
+  }
+
+  const submitHomePrompt = (text: string, source: HTMLTextAreaElement) => {
+    const from = source.getBoundingClientRect()
+    setCompanionOpen(true)
+    // The prompt is delivered when the flight lands (immediately under reduced motion), so the message
+    // appears in the transcript as a consequence of the animation rather than before it.
+    flyPrompt(text, from, () => settledComposerRect(companionDockRef.current), () =>
+      setHandoff((previous) => ({ text, nonce: (previous?.nonce ?? 0) + 1 })),
+    )
+  }
+
+  const workspaceMenuProps = {
+    lang,
+    scope: agentScope,
+    onOpenFolder: () => void openProjectFolder(),
+    onSelect: (workspace: HomeWorkspace) => void enterWorkspace(workspace),
+    onRelink: (workspace: HomeWorkspace) => void relinkWorkspace(workspace),
+    onLeave: () => void leaveWorkspace(),
+    onImport: () => setContinuity({ mode: 'import' }),
   }
 
   const openContinuedProject = async ({ workspace, conversationId }: ContinuityImportResult) => {
@@ -1810,64 +1942,13 @@ export function Home() {
   const newFileOpts = selectedFolder ? { dir: selectedFolder } : undefined
   const cannotCreateInSelectedFolder = !!selectedFolder && rootOf(selectedFolder, roots)?.usable !== true
 
-  const isZh = lang === 'zh' || lang === 'zh-TW'
-
-  const NEW_ITEMS: Array<{
-    ext: string
-    moduleId: HomeModule
-    title: string
-    sub: string
-    tagline: string
-    action: () => Promise<unknown>
-  }> = [
-    {
-      ext: 'docx',
-      moduleId: 'docs',
-      title: t('newDoc'),
-      sub: '.docx',
-      tagline: isZh ? '智能排版、长文撰写与文献审校' : 'Editorial writing, formatting & review',
-      action: () => window.aiOffice.newDoc(newFileOpts),
-    },
-    {
-      ext: 'pptx',
-      moduleId: 'slides',
-      title: t('newSlide'),
-      sub: '.pptx',
-      tagline: isZh ? '叙事大纲、视觉版式与丝滑演示' : 'Visual decks, layouts & smooth motion',
-      action: () => window.aiOffice.newSlide(newFileOpts),
-    },
-    {
-      ext: 'xlsx',
-      moduleId: 'sheets',
-      title: t('newSheet'),
-      sub: '.xlsx',
-      tagline: isZh ? '公式建模与数据透视' : 'Formulas & data modeling',
-      action: () => window.aiOffice.newSheet(newFileOpts),
-    },
-    {
-      ext: 'md',
-      moduleId: 'markdown',
-      title: t('newMarkdown'),
-      sub: '.md',
-      tagline: isZh ? '轻量写作与知识笔记' : 'Notes & knowledge links',
-      action: () => window.aiOffice.newMarkdown(newFileOpts),
-    },
-    {
-      ext: 'tex',
-      moduleId: 'latex',
-      title: t('newLatex'),
-      sub: '.tex',
-      tagline: isZh ? '源码编辑与项目管理' : 'Source editing & projects',
-      action: () => window.aiOffice.newLatex(newFileOpts),
-    },
-    {
-      ext: 'pdf',
-      moduleId: 'pdf',
-      title: t('newPdf'),
-      sub: '.pdf',
-      tagline: isZh ? '精准阅览、批注与编辑' : 'Reading, markup & editing',
-      action: () => window.aiOffice.newPdf(newFileOpts),
-    },
+  const NEW_ITEMS: CreateItem[] = [
+    { ext: 'docx', moduleId: 'docs', title: t('newDoc'), sub: '.docx', action: () => window.aiOffice.newDoc(newFileOpts) },
+    { ext: 'pptx', moduleId: 'slides', title: t('newSlide'), sub: '.pptx', action: () => window.aiOffice.newSlide(newFileOpts) },
+    { ext: 'xlsx', moduleId: 'sheets', title: t('newSheet'), sub: '.xlsx', action: () => window.aiOffice.newSheet(newFileOpts) },
+    { ext: 'md', moduleId: 'markdown', title: t('newMarkdown'), sub: '.md', action: () => window.aiOffice.newMarkdown(newFileOpts) },
+    { ext: 'tex', moduleId: 'latex', title: t('newLatex'), sub: '.tex', action: () => window.aiOffice.newLatex(newFileOpts) },
+    { ext: 'pdf', moduleId: 'pdf', title: t('newPdf'), sub: '.pdf', action: () => window.aiOffice.newPdf(newFileOpts) },
   ]
 
   function renderQuickCards(compact = false) {
@@ -1880,57 +1961,30 @@ export function Home() {
               key={item.ext}
               className="studio-compact-chip"
               data-module={item.moduleId}
+              data-tip={item.title}
               disabled={cannotCreateInSelectedFolder}
               onClick={() => void item.action()}
             >
               <span className="studio-chip-emblem" data-module={item.moduleId}>
                 <StudioModuleGlyph moduleId={item.moduleId} size={15} />
               </span>
-              <span>{item.title}</span>
+              <span className="studio-chip-label">{item.title}</span>
             </button>
           ))}
           <button
             type="button"
             className="studio-compact-chip is-open-local"
             onClick={() => void window.aiOffice.browse()}
-            data-tip={OPEN_LOCAL_EXTENSIONS}
+            data-tip={`${t('openLocal')} · ${OPEN_LOCAL_EXTENSIONS}`}
           >
             <FolderOpen size={15} strokeWidth={1.75} aria-hidden="true" />
-            <span>{t('openLocal')}</span>
+            <span className="studio-chip-label">{t('openLocal')}</span>
           </button>
         </div>
       )
     }
 
-    return (
-      <div className="quick-cards studio-bento-grid">
-        {NEW_ITEMS.map((item, idx) => (
-          <button
-            type="button"
-            key={item.ext}
-            className={`quick-card studio-bento-card${initialStageAnimated.current ? '' : ' is-initial-enter'}`}
-            data-module={item.moduleId}
-            style={{ '--studio-stagger': idx } as CSSProperties}
-            onPointerMove={updateCardHighlight}
-            onClick={() => void item.action()}
-          >
-            <span className="studio-bento-emblem" data-module={item.moduleId}>
-              <StudioModuleGlyph moduleId={item.moduleId} size={22} />
-            </span>
-            <span className="studio-bento-body">
-              <span className="studio-bento-title-row">
-                <span className="quick-title">{item.title}</span>
-                <span className="studio-bento-ext">{item.sub}</span>
-              </span>
-              <span className="studio-bento-tagline">{item.tagline}</span>
-            </span>
-            <span className="studio-bento-arrow" aria-hidden="true">
-              <ArrowUpRight size={15} strokeWidth={1.75} />
-            </span>
-          </button>
-        ))}
-      </div>
-    )
+    return <CreateTiles lang={lang} items={NEW_ITEMS} />
   }
 
   const addFolderRoot = () => {
@@ -2492,30 +2546,104 @@ export function Home() {
     const sortedFiles = fileSort === 'oldest' ? [...folderFiles].reverse() : folderFiles
     const activeRoot = selectedFolder ? rootOf(selectedFolder, roots) : null
     const crumbs = activeRoot && selectedFolder ? crumbsOf(activeRoot, selectedFolder) : []
+    const folderWorkspace = selectedFolder ? owningWorkspace(selectedFolder, agentScope.workspaces) ?? null : null
+    const isAgentFolder = !!folderWorkspace && agentScope.current?.id === folderWorkspace.id
+    const isWorkspaceRoot = !!folderWorkspace && !!selectedFolder && samePath(folderWorkspace.directory, selectedFolder)
+    const folderTitle = crumbs[crumbs.length - 1]?.name ?? activeRoot?.name ?? ''
+    const writable = activeRoot?.usable === true
     return (
-      <main className="content studio-stage">
+      <main className="content studio-stage studio-folder-view">
         <section className="studio-folder-stage" aria-label={t('folders')}>
           <div className="studio-folder-head">
-            <nav className="studio-breadcrumbs" aria-label={t('folders')}>
-              {crumbs.map((c, idx) => (
-                <span key={c.path} className="studio-crumb-wrap">
-                  {idx > 0 && <ChevronRight size={13} strokeWidth={1.75} aria-hidden="true" />}
-                  <button
-                    type="button"
-                    className={`studio-crumb${idx === crumbs.length - 1 ? ' is-current' : ''}`}
-                    aria-current={idx === crumbs.length - 1 ? 'location' : undefined}
-                    onClick={() => selectFolder(c.path)}
-                  >
-                    {c.name}
-                  </button>
+            <div className="studio-folder-identity">
+              <button
+                type="button"
+                className="studio-icon-btn studio-folder-back"
+                aria-label={tHome(lang, 'backHome')}
+                data-tip={tHome(lang, 'backHome')}
+                data-testid="home-back"
+                onClick={goHome}
+              >
+                <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+              <span className="studio-folder-glyph" aria-hidden="true">
+                <FolderOpen size={20} strokeWidth={1.6} />
+              </span>
+              <div className="studio-folder-text">
+                <h1
+                  className="studio-folder-title"
+                  style={
+                    isAgentFolder && isWorkspaceRoot
+                      ? ({ viewTransitionName: WS_TITLE_TRANSITION } as CSSProperties)
+                      : undefined
+                  }
+                >
+                  {folderTitle}
+                </h1>
+                <div className="studio-folder-sub">
+                  {crumbs.length > 1 ? (
+                    <nav className="studio-breadcrumbs" aria-label={t('folders')}>
+                      {crumbs.map((c, idx) => (
+                        <span key={c.path} className="studio-crumb-wrap">
+                          {idx > 0 && <ChevronRight size={12} strokeWidth={1.75} aria-hidden="true" />}
+                          <button
+                            type="button"
+                            className={`studio-crumb${idx === crumbs.length - 1 ? ' is-current' : ''}`}
+                            aria-current={idx === crumbs.length - 1 ? 'location' : undefined}
+                            onClick={() => selectFolder(c.path)}
+                          >
+                            {c.name}
+                          </button>
+                        </span>
+                      ))}
+                    </nav>
+                  ) : (
+                    activeRoot && <span className="studio-folder-path" title={activeRoot.path}>{shortParent(activeRoot.path)}</span>
+                  )}
+                  <span className={`studio-folder-state${writable ? ' is-writable' : ''}`}>
+                    {tHome(lang, writable ? 'folderWritable' : 'folderReadOnly')}
+                  </span>
+                </div>
+              </div>
+              {activeRoot && <button type="button" className="studio-pill-toggle studio-folder-export" onClick={() => setContinuity({
+                mode: 'export',
+                root: activeRoot.path,
+                paths: folderSelectedPaths.map(path => path.slice(activeRoot.path.replace(/[\\/]+$/, '').length + 1).replaceAll('\\', '/')),
+              })}>
+                <Upload size={14} strokeWidth={1.75} aria-hidden="true" />
+                {continuationLabels(lang).export}
+              </button>}
+            </div>
+            {isAgentFolder ? (
+              // With the Agent panel open, the panel is the composer; never show two inputs side by side.
+              <div className={`studio-folder-compose${companionOpen ? ' is-collapsed' : ''}`} inert={companionOpen || undefined}>
+                <div className="studio-folder-compose-inner">
+                  <StudioComposer
+                    lang={lang}
+                    scope={agentScope}
+                    starredCount={navCounts.starred}
+                    disabled={!window.agentRuntime}
+                    scopeMenuOpen={scopeMenuAnchor !== null}
+                    onSubmit={submitHomePrompt}
+                    onScopeClick={(anchor) => setScopeMenuAnchor(anchor)}
+                  />
+                </div>
+              </div>
+            ) : agentScope.current && pendingWorkspaceId === null ? (
+              <div className="studio-folder-notice" role="status">
+                <Sparkles size={14} strokeWidth={1.75} aria-hidden="true" />
+                <span className="studio-folder-notice-text">
+                  {tHome(lang, 'agentElsewhere', { name: clipName(agentScope.current.title, 24) })}
                 </span>
-              ))}
-            </nav>
-            {activeRoot && <button type="button" className="studio-pill-toggle" onClick={() => setContinuity({
-              mode: 'export',
-              root: activeRoot.path,
-              paths: folderSelectedPaths.map(path => path.slice(activeRoot.path.replace(/[\\/]+$/, '').length + 1).replaceAll('\\', '/')),
-            })}>{continuationLabels(lang).export}</button>}
+                <button
+                  type="button"
+                  className="studio-folder-notice-action"
+                  onClick={() => agentScope.current && void enterWorkspace(agentScope.current)}
+                >
+                  {tHome(lang, 'backToWorkspace', { name: clipName(agentScope.current.title, 14) })}
+                </button>
+              </div>
+            ) : null}
             {renderQuickCards(true)}
           </div>
         </section>
@@ -2641,69 +2769,41 @@ export function Home() {
             : 'greetEvening'
     const cjk = lang === 'zh' || lang === 'zh-TW' || lang === 'ja'
     const greeting = `${t(greetKey)}${cjk ? '。' : '. '}`
+    const animateEntry = !initialStageAnimated.current
     return (
-      <main className="content studio-stage">
-        <section
-          className={`quick-start studio-hero-stage${initialStageAnimated.current ? '' : ' is-initial-enter'}`}
-          aria-label={t('secQuickStart')}
-        >
-          <div className="studio-hero-header">
-            <div className="home-hero">
-              <div className="studio-hero-date">
-                <Clock size={14} strokeWidth={1.75} aria-hidden="true" />
-                {new Date().toLocaleDateString(i18n.dateLocale, {
-                  weekday: 'long', month: 'long', day: 'numeric',
-                })}
-              </div>
-              <h1 className="hero-title">{greeting}</h1>
-              <p className="hero-ask">{t(greetAskKey)}</p>
+      <main className={`content studio-stage studio-home${animateEntry ? ' is-entering' : ''}`}>
+        <section className="quick-start studio-hero-stage" aria-label={t('secQuickStart')}>
+          <div className="home-hero">
+            <div className="studio-hero-date">
+              {now.toLocaleDateString(i18n.dateLocale, { weekday: 'long', month: 'long', day: 'numeric' })}
             </div>
-            <div className="studio-hero-actions">
-              <button
-                type="button"
-                className="studio-hero-primary"
-                onClick={() => void window.aiOffice.browse()}
-                data-tip={OPEN_LOCAL_EXTENSIONS}
-              >
-                <FolderOpen size={15} strokeWidth={1.75} aria-hidden="true" />
-                <span>{t('openLocal')}</span>
-              </button>
-              <button
-                type="button"
-                className="studio-hero-secondary"
-                onClick={() => {
-                  setAskMode(true)
-                  setSelectedFolder(null)
-                  setSelected(new Set())
-                  closeAllMenus()
-                }}
-              >
-                <Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />
-                <span>{t('navAsk')}</span>
-              </button>
-            </div>
+            <h1 className="hero-title">{greeting}</h1>
+            <p className="hero-ask">{tHome(lang, 'greetSub')}</p>
           </div>
-          <dl className="studio-hero-stats" aria-label={isZh ? '工作台概览' : 'Workspace overview'}>
-            {[
-              { label: isZh ? '最近记录' : 'Recent history', value: navCounts.recent },
-              { label: t('navStarred'), value: navCounts.starred },
-              { label: t('folders'), value: roots.length },
-            ].map(({ label, value }) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value.toLocaleString(i18n.dateLocale)}</dd>
-              </div>
-            ))}
-          </dl>
-          <div className="studio-launchpad-head">
-            <h2 className="section-label">{t('secQuickStart')}</h2>
-            <span>{isZh ? '选择一种文件格式开始' : 'Choose a file format to get started'}</span>
-          </div>
-          {renderQuickCards()}
+          <StudioComposer
+            lang={lang}
+            scope={agentScope}
+            starredCount={navCounts.starred}
+            disabled={!window.agentRuntime}
+            scopeMenuOpen={scopeMenuAnchor !== null}
+            onSubmit={submitHomePrompt}
+            onScopeClick={(anchor) => setScopeMenuAnchor(anchor)}
+          />
         </section>
 
+        <WorkspaceShelf
+          lang={lang}
+          scope={agentScope}
+          pendingId={pendingWorkspaceId}
+          onOpenFolder={workspaceMenuProps.onOpenFolder}
+          onSelect={workspaceMenuProps.onSelect}
+          onRelink={workspaceMenuProps.onRelink}
+        />
+
+        {renderQuickCards()}
+
         <section
-          className="recents studio-library-card"
+          className={`recents studio-library-card${entries.length === 0 && !searchActive ? ' is-empty' : ''}`}
           aria-label={view === 'recent' ? t('secRecent') : t('secStarred')}
         >
           <div className="recents-toolbar">
@@ -2801,10 +2901,16 @@ export function Home() {
               renderSearchHeading()
             ) : (
               <div className="recents-heading">
-                <span className="section-label">
-                  {view === 'recent' ? t('secRecent') : t('secStarred')}
-                </span>
-                <span className="file-count">{fileCountLabel(listTotal, lang, t)}</span>
+                <LibraryTabs
+                  view={view}
+                  labels={{
+                    recent: t('navRecent'),
+                    starred: t('navStarred'),
+                    aria: `${t('navRecent')} / ${t('navStarred')}`,
+                  }}
+                  counts={navCounts}
+                  onChange={changeView}
+                />
               </div>
             )}
           </div>
@@ -2881,8 +2987,6 @@ export function Home() {
       return parent?.folders.some((f) => f.path === p) ?? false
     })
 
-  const activeNav = !selectedFolder ? (askMode ? 'ask' : view) : null
-  useSlidingIndicator(segmentNavRef, '.nav-item', '--seg', activeNav, lang)
 
   const onSidebarResizeStart = (e: ReactPointerEvent<HTMLDivElement>) => {
     const startX = e.clientX
@@ -2968,84 +3072,42 @@ export function Home() {
     <div className="home">
 
       <header className="studio-topbar">
-        <div className="studio-brand">
+        <button
+          type="button"
+          className="studio-brand"
+          aria-label={tHome(lang, 'backHome')}
+          onClick={goHome}
+        >
           <img className="logo-lockup" src={appIcon} alt="" />
           <span className="logo-name">Neuprose</span>
-        </div>
+        </button>
 
-        <nav ref={segmentNavRef} className="sidebar-nav studio-seg-nav" aria-label={isZh ? '工作台导航' : 'Studio navigation'}>
-          <span className="studio-seg-indicator" aria-hidden="true" />
-          <button
-            type="button"
-            className={`nav-item${activeNav === 'recent' ? ' active' : ''}`}
-            aria-current={activeNav === 'recent' ? 'page' : undefined}
-            onClick={() => changeView('recent')}
-          >
-            <Clock size={15} strokeWidth={1.75} aria-hidden="true" />
-            <span className="nav-label">{t('navRecent')}</span>
-            <span className="nav-count">{navCounts.recent}</span>
-          </button>
-          <button
-            type="button"
-            className={`nav-item${activeNav === 'starred' ? ' active' : ''}`}
-            aria-current={activeNav === 'starred' ? 'page' : undefined}
-            onClick={() => changeView('starred')}
-          >
-            <Star size={15} strokeWidth={1.75} aria-hidden="true" />
-            <span className="nav-label">{t('navStarred')}</span>
-            <span className="nav-count">{navCounts.starred}</span>
-          </button>
-          <button
-            type="button"
-            className={`nav-item${activeNav === 'ask' ? ' active' : ''}`}
-            aria-current={activeNav === 'ask' ? 'page' : undefined}
-            onClick={() => {
-              setAskMode(true)
-              setSelectedFolder(null)
-              setSelected(new Set())
-              closeAllMenus()
-            }}
-          >
-            <Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />
-            <span className="nav-label">{t('navAsk')}</span>
-          </button>
-        </nav>
+        <WorkspaceSwitcher {...workspaceMenuProps} pending={pendingWorkspaceId !== null} />
 
         <div className="studio-topbar-actions">
-          <button type="button" className="studio-pill-toggle" data-testid="open-project-folder" onClick={() => void openProjectFolder()}>
-            <FolderOpen size={15} strokeWidth={1.75} aria-hidden="true" />
-            <span>{tV3Panel(lang, 'openProjectFolder')}</span>
-          </button>
-          <button type="button" className="studio-pill-toggle" aria-label={continuationLabels(lang).import}
-            title={continuationLabels(lang).import} onClick={() => setContinuity({ mode: 'import' })}>
-            <Upload size={15} strokeWidth={1.75} aria-hidden="true" />
-            <span className="handoff-import-label">{continuationLabels(lang).import}</span>
-          </button>
           <button
             type="button"
-            className={`studio-pill-toggle${folderDrawerOpen ? ' is-active' : ''}`}
+            className={`studio-icon-btn studio-tree-toggle${folderDrawerOpen ? ' is-active' : ''}`}
             aria-expanded={folderDrawerOpen}
             aria-label={t('folders')}
+            data-tip={tHome(lang, 'toggleTree')}
+            data-testid="home-tree-toggle"
             onClick={() => setFolderDrawerOpen((prev) => !prev)}
           >
-            <FolderTree size={15} strokeWidth={1.75} aria-hidden="true" />
-            <span>{t('folders')}</span>
-            {roots.length > 0 && <span className="studio-toggle-count">{roots.length}</span>}
+            <FolderTree size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
 
-          {!askMode && (
-            <button
-              type="button"
-              className={`studio-agent-toggle${companionOpen ? ' is-active' : ''}`}
-              aria-expanded={companionOpen}
-              aria-label="Agent"
-              data-testid="home-agent-toggle"
-              onClick={() => setCompanionOpen((prev) => !prev)}
-            >
-              <Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />
-              <span>Agent</span>
-            </button>
-          )}
+          <button
+            type="button"
+            className={`studio-agent-toggle${companionOpen ? ' is-active' : ''}`}
+            aria-expanded={companionOpen}
+            aria-label="Agent"
+            data-testid="home-agent-toggle"
+            onClick={() => setCompanionOpen((prev) => !prev)}
+          >
+            <Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />
+            <span>Agent</span>
+          </button>
 
           <SettingsTriggerButton
             open={settingsOpen}
@@ -3083,17 +3145,11 @@ export function Home() {
 
         {selectedFolder && rootOf(selectedFolder, roots)?.readable ? (
           renderFolderContent()
-        ) : askMode ? (
-          <KbAskPanel
-            onOpenPath={(path) => void window.aiOffice.openPath(path)}
-            onGoToRecents={() => changeView('recent')}
-            onOpenModelSettings={() => openSettings({ section: 'aiModel' })}
-          />
         ) : (
           renderGlobalContent()
         )}
 
-        {!askMode && companionOpen && (
+        {companionOpen && (
           <div
             className="sidebar-resizer companion-resizer"
             role="separator"
@@ -3136,8 +3192,7 @@ export function Home() {
           />
         )}
 
-        {!askMode && (
-          <div
+        <div
             ref={companionDockRef}
             className={`home-agent-companion-dock${companionOpen ? '' : ' collapsed'}${companionResizing ? ' is-resizing' : ''}`}
             style={
@@ -3150,16 +3205,24 @@ export function Home() {
           >
             <aside className="home-agent-companion" aria-label={t('navAsk')}>
               <KbAskPanel
-                variant="companion"
+                handoff={handoff}
                 onOpenPath={(path) => void window.aiOffice.openPath(path)}
-                onGoToRecents={() => changeView('recent')}
                 onOpenModelSettings={() => openSettings({ section: 'aiModel' })}
               />
             </aside>
           </div>
-        )}
       </div>
 
+
+      <MenuPopover
+        open={scopeMenuAnchor !== null}
+        anchorEl={scopeMenuAnchor}
+        align="start"
+        ariaLabel={tHome(lang, 'switcherAria')}
+        className="studio-ws-menu"
+        items={workspaceMenuItems(workspaceMenuProps)}
+        onClose={() => setScopeMenuAnchor(null)}
+      />
 
       <MenuPopover
         open={sortAnchorEl !== null}

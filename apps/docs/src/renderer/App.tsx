@@ -1995,7 +1995,20 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [editor, readMode, isProtected])
 
-  const completionDocumentKey = doc?.filePath ?? doc?.hash
+  // A new blank document has neither a path nor a content hash; give it a session-stable key so inline
+  // completion still attaches (and its cache stays per-document) before the first save.
+  const untitledCompletionKeys = useRef(new WeakMap<object, string>())
+  const untitledCompletionKey = (parsed: object): string => {
+    let key = untitledCompletionKeys.current.get(parsed)
+    if (!key) {
+      key = `untitled:${crypto.randomUUID()}`
+      untitledCompletionKeys.current.set(parsed, key)
+    }
+    return key
+  }
+  const completionDocumentKey = doc
+    ? doc.filePath || doc.hash || untitledCompletionKey(doc.parsed)
+    : undefined
   useEffect(() => {
     if (!editor || !window.inlineCompletion || !completionDocumentKey || docLoading || tornDown ||
         readMode || isProtected || viewMode === 'outline' || revisionDisplay === 'original') return

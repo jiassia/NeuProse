@@ -1,3 +1,4 @@
+import { Dropdown } from '@neuprose/ui'
 import { useI18n } from '../i18n/locale'
 import { MEASUREMENT_UNITS, setMeasurementUnit, isMeasurementUnit } from '../units'
 import { UNIT_NAME_KEYS, useMeasurementUnit } from '../use-measurement'
@@ -24,19 +25,15 @@ export function PreferencesDialog({ onClose }: { onClose: () => void }) {
         <h2>{t('appPrefsTitle')}</h2>
         <label className="fld prefs-field">
           <span>{t('appPrefsUnitsLabel')}</span>
-          <select
+          <Dropdown
+            className="prefs-select"
             value={unit}
-            aria-label={t('appPrefsUnitsLabel')}
-            onChange={(e) => {
-              if (isMeasurementUnit(e.target.value)) setMeasurementUnit(e.target.value)
+            ariaLabel={t('appPrefsUnitsLabel')}
+            options={MEASUREMENT_UNITS.map((u) => ({ value: u, label: t(UNIT_NAME_KEYS[u]) }))}
+            onPick={(v) => {
+              if (isMeasurementUnit(v)) setMeasurementUnit(v)
             }}
-          >
-            {MEASUREMENT_UNITS.map((u) => (
-              <option key={u} value={u}>
-                {t(UNIT_NAME_KEYS[u])}
-              </option>
-            ))}
-          </select>
+          />
         </label>
         <div className="modal-actions">
           <button className="btn-primary" onClick={onClose}>

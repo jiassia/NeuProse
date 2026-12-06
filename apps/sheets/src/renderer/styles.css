@@ -1583,17 +1583,22 @@ html.neuprose-popover-open .ribbon-tabs {
 
 .sheet-tabs-adaptive > .sheet-ribbon-tab-picker {
   display: block;
+  flex-shrink: 0;
   min-width: 82px;
   max-width: min(160px, 28vw);
-  height: 30px;
-  padding: 0 22px 0 9px;
-  border: 1px solid var(--as-chrome-stroke);
-  border-radius: var(--as-radius-field);
-  background: var(--as-surface);
-  color: var(--as-text);
-  font-family: var(--as-font-ui);
-  font-size: var(--as-text-compact);
   -webkit-app-region: no-drag;
+}
+
+.sheet-ribbon-tab-picker .gs-dd {
+  width: 100%;
+}
+
+.sheet-ribbon-tab-picker .gs-dd-btn {
+  min-height: 30px;
+  height: 30px;
+  padding: 0 7px 0 9px;
+  border-color: var(--as-chrome-stroke);
+  font-size: var(--as-text-compact);
 }
 
 .ribbon-tabs.sheet-quick-compact .sheet-quick-toggle {
@@ -3349,20 +3354,18 @@ textarea:not(.asp-input):focus {
   opacity: 0.7;
 }
 
-.select-data-row select {
+.select-data-row .gs-dd {
+  width: 100%;
   min-width: 0;
-  height: 26px;
-  padding: 0 4px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-small);
-  font-size: var(--as-text-caption);
-  color: var(--text);
-  background: var(--surface);
 }
 
-.select-data-row select:focus {
-  outline: none;
-  border-color: var(--accent);
+.select-data-row .gs-dd-btn {
+  min-height: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border-color: var(--border-strong);
+  border-radius: var(--radius-small);
+  font-size: var(--as-text-caption);
 }
 
 .select-data-row input[type='checkbox'] {
@@ -4151,6 +4154,11 @@ textarea:not(.asp-input):focus {
 .input-row input {
   flex: 1;
   min-width: 0;
+}
+
+.fn-args-external .input-row .gs-dd {
+  flex: 0 1 140px;
+  min-width: 96px;
 }
 
 .reference-list {
@@ -5314,8 +5322,7 @@ span.watch-gone {
   font-size: var(--as-text-control);
 }
 
-.find-replace-panel .fr-grid input:not([type='checkbox']),
-.find-replace-panel .fr-options select {
+.find-replace-panel .fr-grid input:not([type='checkbox']) {
   width: 100%;
   min-width: 0;
   height: 32px;
@@ -5327,11 +5334,20 @@ span.watch-gone {
   background: var(--as-surface);
 }
 
-.find-replace-panel .fr-grid input:not([type='checkbox']):focus,
-.find-replace-panel .fr-options select:focus {
+.find-replace-panel .fr-grid input:not([type='checkbox']):focus {
   outline: none;
   border-color: var(--as-accent);
   box-shadow: 0 0 0 3px var(--as-focus-ring);
+}
+
+.find-replace-panel .fr-options .gs-dd {
+  width: 100%;
+  min-width: 0;
+}
+
+.find-replace-panel .fr-options .gs-dd-btn {
+  height: 32px;
+  padding: 0 8px 0 10px;
 }
 
 .find-replace-panel .fr-options {

@@ -1,0 +1,13 @@
+/* Field dropdowns in the continuation and Markdown organizer dialogs span the dialog width,
+   matching the textarea / input fields beside them. */
+.continuity-fields > .continuity-field,
+.markdown-organizer-fields > .markdown-organizer-field {
+  display: block;
+  min-width: 0;
+}
+.continuity-fields .gs-dd.continuity-dropdown,
+.markdown-organizer-fields .gs-dd.markdown-organizer-dropdown {
+  display: flex;
+  width: 100%;
+  margin-top: 0.25rem;
+}

@@ -10445,17 +10445,23 @@ export default function App() {
               >
                 <label className="pdf-modal-row pdf-print-field">
                   <span>{t('printPrinter')}</span>
-                  <select
-                    className="pdf-modal-input"
+                  <Dropdown
+                    className="pdf-modal-dd"
+                    ariaLabel={t('printPrinter')}
                     value={printDevice}
-                    onChange={(e) => {
+                    options={[
+                      { value: '', label: t('printDefaultPrinter') },
+                      ...printers.map((p) => ({ value: p.name, label: p.displayName })),
+                      { value: PRINT_SYSTEM_DIALOG, label: t('printSystemDialog') },
+                    ]}
+                    onPick={(device) => {
                       const request = ++driverOptionsRequest.current
-                      setPrintDevice(e.target.value)
+                      setPrintDevice(device)
                       setDriverChoices({})
                       setDriverOptions([])
-                      if (e.target.value && IS_MAC)
+                      if (device && IS_MAC)
                         void window.pdfApi
-                          .printerOptions(e.target.value)
+                          .printerOptions(device)
                           .then((options) => {
                             if (request === driverOptionsRequest.current)
                               setDriverOptions(options)
@@ -10464,15 +10470,7 @@ export default function App() {
                             if (request === driverOptionsRequest.current) setDriverOptions([])
                           })
                     }}
-                  >
-                    <option value="">{t('printDefaultPrinter')}</option>
-                    {printers.map((p) => (
-                      <option key={p.name} value={p.name}>
-                        {p.displayName}
-                      </option>
-                    ))}
-                    <option value={PRINT_SYSTEM_DIALOG}>{t('printSystemDialog')}</option>
-                  </select>
+                  />
                 </label>
                 <div className="pdf-modal-row pdf-print-field">
                   <label className="pdf-print-copies">
@@ -10501,41 +10499,36 @@ export default function App() {
                 </div>
                 <label className="pdf-modal-row pdf-print-field">
                   <span>{t('printDuplex')}</span>
-                  <select
-                    className="pdf-modal-input"
+                  <Dropdown
+                    className="pdf-modal-dd"
+                    ariaLabel={t('printDuplex')}
                     value={printDuplex}
                     disabled={printDevice === PRINT_SYSTEM_DIALOG}
-                    onChange={(e) => setPrintDuplex(e.target.value as PrintDuplex)}
-                  >
-                    {PRINT_DUPLEX_MODES.map((m) => (
-                      <option key={m} value={m}>
-                        {t(
-                          m === 'simplex'
-                            ? 'printDuplexOff'
-                            : m === 'longEdge'
-                              ? 'printDuplexLong'
-                              : 'printDuplexShort',
-                        )}
-                      </option>
-                    ))}
-                  </select>
+                    options={PRINT_DUPLEX_MODES.map((m) => ({
+                      value: m,
+                      label: t(
+                        m === 'simplex'
+                          ? 'printDuplexOff'
+                          : m === 'longEdge'
+                            ? 'printDuplexLong'
+                            : 'printDuplexShort',
+                      ),
+                    }))}
+                    onPick={setPrintDuplex}
+                  />
                 </label>
                 {driverOptions.map((group) => (
                   <label key={group.name} className="pdf-modal-row pdf-print-field">
                     <span>{group.translation}</span>
-                    <select
-                      className="pdf-modal-input"
-                      value={driverChoices[group.name] ?? group.defaultValue ?? group.values[0]}
-                      onChange={(e) =>
-                        setDriverChoices((c) => ({ ...c, [group.name]: e.target.value }))
+                    <Dropdown
+                      className="pdf-modal-dd"
+                      ariaLabel={group.translation}
+                      value={
+                        driverChoices[group.name] ?? group.defaultValue ?? group.values[0] ?? ''
                       }
-                    >
-                      {group.values.map((v) => (
-                        <option key={v} value={v}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
+                      options={group.values.map((v) => ({ value: v, label: v }))}
+                      onPick={(v) => setDriverChoices((c) => ({ ...c, [group.name]: v }))}
+                    />
                   </label>
                 ))}
                 <div className="pdf-print-divider" />
@@ -10591,18 +10584,20 @@ export default function App() {
                 )}
                 <label className="pdf-modal-row pdf-print-field">
                   <span>{t('printSubset')}</span>
-                  <select
-                    className="pdf-modal-input"
+                  <Dropdown<PageParity>
+                    className="pdf-modal-dd"
+                    ariaLabel={t('printSubset')}
                     value={printParity}
-                    onChange={(e) => {
-                      setPrintParity(e.target.value as PageParity)
+                    options={[
+                      { value: 'all', label: t('printSubsetAll') },
+                      { value: 'odd', label: t('printSubsetOdd') },
+                      { value: 'even', label: t('printSubsetEven') },
+                    ]}
+                    onPick={(v) => {
+                      setPrintParity(v)
                       setPrintInvalid(false)
                     }}
-                  >
-                    <option value="all">{t('printSubsetAll')}</option>
-                    <option value="odd">{t('printSubsetOdd')}</option>
-                    <option value="even">{t('printSubsetEven')}</option>
-                  </select>
+                  />
                 </label>
                 {printInvalid && printMode !== 'custom' && (
                   <div className="pdf-modal-hint pdf-print-empty">{t('printSubsetEmpty')}</div>

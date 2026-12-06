@@ -96,4 +96,6 @@ export const pl = {
   commandModeTipAsk: 'Command mode: Ask every time (commands ask for confirmation and still run sandboxed; change in Settings)',
   commandModeTipAuto: 'Command mode: Auto-approve (commands run automatically in the sandbox; change in Settings)',
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
+  workspaceTargetScope: "Zakres: {name} i podfoldery · nowe pliki trafiają do katalogu głównego",
+  folderEmptySubtitle: "Mogę wyszukiwać i czytać pliki w „{name}” i podfolderach, tworzyć szkice nowych plików i porządkować wyniki. Każdy krok pojawi się tutaj.",
 } satisfies Record<keyof typeof zh, string>

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Dropdown } from '@neuprose/ui'
 import { useI18n } from '../i18n/locale'
 import {
   BALLOON_WIDTH_MAX,
@@ -77,30 +78,35 @@ export function TrackChangesOptionsDialog({ options, onApply, onClose }: Props) 
   const set = <K extends keyof TrackChangesOptions>(k: K, v: TrackChangesOptions[K]) =>
     setO((prev) => ({ ...prev, [k]: v }))
 
-  const markSelect = (k: keyof TrackChangesOptions, name: string) => (
-    <select name={name} value={o[k] as RevMark} onChange={(e) => set(k, e.target.value as never)}>
-      {MARKS.map((m) => (
-        <option key={m} value={m}>
-          {t(MARK_KEYS[m])}
-        </option>
-      ))}
-    </select>
+  const markSelect = (k: keyof TrackChangesOptions, name: string, ariaLabel: string) => (
+    <Dropdown
+      className={`tco-dd tco-${name}`}
+      value={o[k] as RevMark}
+      ariaLabel={ariaLabel}
+      options={MARKS.map((m) => ({ value: m, label: t(MARK_KEYS[m]) }))}
+      onPick={(v) => set(k, v as never)}
+    />
   )
   const colorSelect = (
     k: keyof TrackChangesOptions,
     name: string,
     first: { value: RevColor | LineColor; label: TKey } | null,
+    ariaLabel: string,
     names: readonly CellColorName[] = REV_COLOR_NAMES,
   ) => (
-    <select name={name} value={o[k] as string} onChange={(e) => set(k, e.target.value as never)}>
-      {first && <option value={first.value}>{t(first.label)}</option>}
-      {names.map((c) => (
-        <option key={c} value={c}>
-          {t(COLOR_KEYS[c])}
-        </option>
-      ))}
-    </select>
+    <Dropdown
+      className={`tco-dd tco-${name}`}
+      value={o[k] as string}
+      ariaLabel={ariaLabel}
+      options={[
+        ...(first ? [{ value: first.value as string, label: t(first.label) }] : []),
+        ...names.map((c) => ({ value: c as string, label: t(COLOR_KEYS[c]) })),
+      ]}
+      onPick={(v) => set(k, v as never)}
+    />
   )
+  const colorName = (label: TKey) =>
+    `${t(label)} \u2013 ${t('ribbonTcColor').replace(/[:\uFF1A]\s*$/, '')}`
   const byAuthor = { value: 'author', label: 'ribbonTcColorByAuthor' } as const
   const colorLabel = <span className="tco-color-cell">{t('ribbonTcColor')}</span>
   const row = (
@@ -111,9 +117,9 @@ export function TrackChangesOptionsDialog({ options, onApply, onClose }: Props) 
   ) => (
     <>
       <span>{t(label)}</span>
-      {markSelect(markK, `${name}-mark`)}
+      {markSelect(markK, `${name}-mark`, t(label))}
       {colorLabel}
-      {colorSelect(colorK, `${name}-color`, byAuthor)}
+      {colorSelect(colorK, `${name}-color`, byAuthor, colorName(label))}
     </>
   )
   const check = (label: TKey, k: 'trackMoves' | 'trackFormatting' | 'balloonLines') => (
@@ -151,26 +157,27 @@ export function TrackChangesOptionsDialog({ options, onApply, onClose }: Props) 
             {row('ribbonTcInsertions', 'insMark', 'insColor', 'ins')}
             {row('ribbonTcDeletions', 'delMark', 'delColor', 'del')}
             <span>{t('ribbonTcChangedLines')}</span>
-            <select
-              name="lines-position"
+            <Dropdown
+              className="tco-dd tco-lines-position"
               value={o.changedLines}
-              onChange={(e) => set('changedLines', e.target.value as ChangedLines)}
-            >
-              {(Object.keys(LINE_KEYS) as ChangedLines[]).map((v) => (
-                <option key={v} value={v}>
-                  {t(LINE_KEYS[v])}
-                </option>
-              ))}
-            </select>
+              ariaLabel={t('ribbonTcChangedLines')}
+              options={(Object.keys(LINE_KEYS) as ChangedLines[]).map((v) => ({
+                value: v,
+                label: t(LINE_KEYS[v]),
+              }))}
+              onPick={(v) => set('changedLines', v)}
+            />
             {colorLabel}
-            {colorSelect('changedLinesColor', 'lines-color', {
-              value: 'auto',
-              label: 'ribbonAuto',
-            })}
+            {colorSelect(
+              'changedLinesColor',
+              'lines-color',
+              { value: 'auto', label: 'ribbonAuto' },
+              colorName('ribbonTcChangedLines'),
+            )}
             <span>{t('ribbonTcComments')}</span>
             <span />
             {colorLabel}
-            {colorSelect('commentColor', 'comment-color', byAuthor)}
+            {colorSelect('commentColor', 'comment-color', byAuthor, colorName('ribbonTcComments'))}
           </div>
         </fieldset>
         <fieldset>
@@ -185,13 +192,25 @@ export function TrackChangesOptionsDialog({ options, onApply, onClose }: Props) 
           <legend>{t('ribbonTcCellHighlight')}</legend>
           <div className="tco-grid">
             <span>{t('ribbonTcInsertedCells')}</span>
-            {colorSelect('cellIns', 'cell-ins', null, CELL_COLOR_NAMES)}
+            {colorSelect('cellIns', 'cell-ins', null, t('ribbonTcInsertedCells'), CELL_COLOR_NAMES)}
             <span>{t('ribbonTcMergedCells')}</span>
-            {colorSelect('cellMerge', 'cell-merge', null, CELL_COLOR_NAMES)}
+            {colorSelect(
+              'cellMerge',
+              'cell-merge',
+              null,
+              t('ribbonTcMergedCells'),
+              CELL_COLOR_NAMES,
+            )}
             <span>{t('ribbonTcDeletedCells')}</span>
-            {colorSelect('cellDel', 'cell-del', null, CELL_COLOR_NAMES)}
+            {colorSelect('cellDel', 'cell-del', null, t('ribbonTcDeletedCells'), CELL_COLOR_NAMES)}
             <span>{t('ribbonTcSplitCells')}</span>
-            {colorSelect('cellSplit', 'cell-split', null, CELL_COLOR_NAMES)}
+            {colorSelect(
+              'cellSplit',
+              'cell-split',
+              null,
+              t('ribbonTcSplitCells'),
+              CELL_COLOR_NAMES,
+            )}
           </div>
         </fieldset>
         <fieldset>
@@ -214,14 +233,16 @@ export function TrackChangesOptionsDialog({ options, onApply, onClose }: Props) 
               onBlur={() => setWidth(String(clampBalloonWidth(Number(width))))}
             />
             <span className="tco-color-cell">{t('ribbonTcBalloonMargin')}</span>
-            <select
-              name="balloon-margin"
+            <Dropdown
+              className="tco-dd tco-balloon-margin"
               value={o.balloonMargin}
-              onChange={(e) => set('balloonMargin', e.target.value as 'right' | 'left')}
-            >
-              <option value="right">{t('ribbonTcMarginRight')}</option>
-              <option value="left">{t('ribbonTcMarginLeft')}</option>
-            </select>
+              ariaLabel={t('ribbonTcBalloonMargin')}
+              options={[
+                { value: 'right', label: t('ribbonTcMarginRight') },
+                { value: 'left', label: t('ribbonTcMarginLeft') },
+              ]}
+              onPick={(v) => set('balloonMargin', v)}
+            />
           </div>
           {check('ribbonTcBalloonLines', 'balloonLines')}
         </fieldset>

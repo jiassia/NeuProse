@@ -30,7 +30,8 @@
 .latex-dialog__row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .latex-dialog__path-row { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
 .latex-dialog__field { display: grid; gap: 4px; min-width: 0; }
-.latex-dialog input, .latex-dialog select, .latex-symbol-popover input {
+.latex-dialog__field > .gs-dd { display: flex; width: 100%; min-width: 0; }
+.latex-dialog input, .latex-symbol-popover input {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -42,7 +43,7 @@
   color: var(--as-text);
   font: inherit;
 }
-.latex-dialog button, .latex-symbol-popover button {
+.latex-dialog button:where(:not(.gs-dd-btn, .gs-dd-item)), .latex-symbol-popover button {
   min-height: 32px;
   padding: 4px 10px;
   border: 1px solid var(--as-border);
@@ -51,10 +52,10 @@
   color: var(--as-text);
   font: inherit;
 }
-.latex-dialog button:enabled:hover, .latex-symbol-popover button:enabled:hover { background: var(--hover); }
-.latex-dialog button:enabled, .latex-symbol-popover button:enabled { cursor: pointer; }
-.latex-dialog button:disabled { opacity: .55; }
-.latex-dialog :focus-visible, .latex-symbol-popover :focus-visible { outline: 2px solid var(--as-focus); outline-offset: 2px; }
+.latex-dialog button:where(:not(.gs-dd-btn, .gs-dd-item)):enabled:hover, .latex-symbol-popover button:enabled:hover { background: var(--hover); }
+.latex-dialog button:where(:not(.gs-dd-btn, .gs-dd-item)):enabled, .latex-symbol-popover button:enabled { cursor: pointer; }
+.latex-dialog button:where(:not(.gs-dd-btn, .gs-dd-item)):disabled { opacity: .55; }
+.latex-dialog :focus-visible:where(:not(.gs-dd-btn)), .latex-symbol-popover :focus-visible { outline: 2px solid var(--as-focus); outline-offset: 2px; }
 .latex-dialog button.latex-dialog__close, .latex-symbol-popover button.latex-dialog__close { padding: 0; width: 32px; border-color: transparent; font-size: 18px; }
 .latex-dialog button.latex-dialog__primary:enabled { background: var(--as-action); border-color: var(--as-action); color: var(--as-on-action); }
 .latex-dialog button.latex-dialog__delete:enabled, .latex-dialog p.latex-dialog__error { color: var(--as-error); }

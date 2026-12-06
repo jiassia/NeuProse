@@ -73,7 +73,7 @@
 }
 
 .ai-v3-conversation-scope button,
-.ai-v3-workspace-actions :is(button, select) {
+.ai-v3-workspace-actions > button {
   min-height: 28px;
   padding: 0 7px;
   border: 1px solid var(--as-border);
@@ -88,9 +88,27 @@
   flex: 1 1 auto;
 }
 
-.ai-v3-workspace-actions select {
+.ai-v3-workspace-actions > .gs-dd {
   flex: 1 1 100px;
   min-width: 0;
+}
+
+/* Compact Dropdown triggers: match the 28px action buttons / the inline facts inputs. */
+.ai-v3-workspace-actions .gs-dd-btn {
+  min-height: 28px;
+  padding: 0 7px;
+  font-size: var(--as-text-caption);
+}
+
+.ai-v3-workspace-facts .gs-dd {
+  display: flex;
+  min-width: 0;
+}
+
+.ai-v3-workspace-facts .gs-dd-btn {
+  min-height: 0;
+  padding: 4px 6px;
+  font-size: inherit;
 }
 
 .ai-v3-conversation-scope button[aria-pressed='true'] {
@@ -114,7 +132,7 @@
   font-size: var(--as-text-caption);
 }
 
-.ai-v3-workspace-facts :is(input, select, textarea),
+.ai-v3-workspace-facts :is(input, textarea),
 .ai-v3-workspace-navigation form textarea {
   box-sizing: border-box;
   width: 100%;
@@ -137,6 +155,17 @@
   font-size: var(--as-text-caption);
 }
 
+.ai-v3-composer-target.is-workspace-scope span::before {
+  content: '';
+  display: inline-block;
+  margin-inline: 2px 7px;
+  vertical-align: 1px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--as-radius-capsule);
+  background: var(--as-success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-success) 16%, transparent);
+}
 .ai-v3-composer-target span {
   overflow: hidden;
   max-width: 100%;

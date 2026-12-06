@@ -24,7 +24,7 @@
   margin-block: 5px;
 }
 
-.docs-format-task :is(select, textarea, button) {
+.docs-format-task :is(textarea, button:not(.gs-dd-btn, .gs-dd-item)) {
   font: inherit;
   border: 1px solid var(--border);
   border-radius: 5px;
@@ -33,13 +33,18 @@
   color: var(--text);
 }
 
-.docs-format-task :is(select, textarea) {
+.docs-format-task textarea {
   display: block;
   box-sizing: border-box;
   width: 100%;
 }
 
-.docs-format-task button {
+.docs-format-task .gs-dd {
+  display: flex;
+  width: 100%;
+}
+
+.docs-format-task button:not(.gs-dd-btn, .gs-dd-item) {
   margin-inline-end: 6px;
 }
 

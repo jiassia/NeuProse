@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { createPortal } from 'react-dom'
 import { BookOpen, ChevronDown, FileText, Globe, MoreHorizontal, Pencil, Plus } from 'lucide-react'
 import {
+  Dropdown,
   MenuPopover,
   type BackgroundDocumentWorkflow,
   type BackgroundWorkflowControls,
@@ -771,25 +772,29 @@ export function WordFormatGallery({
                   </label>}
                   <label>
                     {labels.category}
-                    <select
+                    <Dropdown<TemplateCategory>
                       value={draft.category}
-                      onChange={(event) =>
-                        setDraft({ ...draft, category: event.target.value as TemplateCategory })
-                      }
-                    >
-                      {templateCategories.map((category) => (
-                        <option key={category} value={category}>
-                          {labels[category]}
-                        </option>
-                      ))}
-                    </select>
+                      ariaLabel={labels.category}
+                      options={templateCategories.map((category) => ({
+                        value: category,
+                        label: labels[category],
+                      }))}
+                      onPick={(category) => setDraft({ ...draft, category })}
+                    />
                   </label>
                   <label>
                     {labels.bodyLine}
-                    <select
+                    <Dropdown<'exact' | 'auto' | ''>
                       value={draft.rules.bodyLineRule ?? ''}
-                      onChange={(event) => {
-                        const mode = event.target.value as 'exact' | 'auto' | ''
+                      ariaLabel={labels.bodyLine}
+                      options={[
+                        { value: '', label: labels.inherit },
+                        { value: 'exact', label: labels.exact },
+                        { value: 'auto', label: labels.multiple },
+                      ]}
+                      onPick={(mode) => {
+                        // Re-picking the current mode must not reset the typed value.
+                        if (mode === (draft.rules.bodyLineRule ?? '')) return
                         const { bodyLine: _line, bodyLineRule: _mode, ...rest } = draft.rules
                         changeRules(
                           mode
@@ -802,11 +807,7 @@ export function WordFormatGallery({
                           'bodyLine',
                         )
                       }}
-                    >
-                      <option value="">{labels.inherit}</option>
-                      <option value="exact">{labels.exact}</option>
-                      <option value="auto">{labels.multiple}</option>
-                    </select>
+                    />
                   </label>
                   {draft.rules.bodyLineRule && (
                     <label>
@@ -840,16 +841,20 @@ export function WordFormatGallery({
                   {(['bodyAlign', 'captionAlign'] as const).map((key) => (
                     <label key={key}>
                       {labels[key]}
-                      <select value={draft.rules[key] ?? ''} onChange={(event) => {
-                        const { [key]: _old, ...rest } = draft.rules
-                        const value = paragraphAlignments.find((alignment) => alignment === event.target.value)
-                        changeRules(value ? { ...rest, [key]: value } : rest, key)
-                      }}>
-                        <option value="">{labels.inherit}</option>
-                        {paragraphAlignments.map((value) => (
-                          <option key={value} value={value}>{labels[value]}</option>
-                        ))}
-                      </select>
+                      <Dropdown
+                        value={draft.rules[key] ?? ''}
+                        ariaLabel={labels[key]}
+                        options={[
+                          { value: '', label: labels.inherit },
+                          ...paragraphAlignments.map((value) => ({ value, label: labels[value] })),
+                        ]}
+                        onPick={(picked) => {
+                          if (picked === (draft.rules[key] ?? '')) return
+                          const { [key]: _old, ...rest } = draft.rules
+                          const value = paragraphAlignments.find((alignment) => alignment === picked)
+                          changeRules(value ? { ...rest, [key]: value } : rest, key)
+                        }}
+                      />
                     </label>
                   ))}
                   {(['bodyAfter', 'headingBefore', 'headingAfter', 'captionBefore', 'captionAfter'] as const).map((key) => (

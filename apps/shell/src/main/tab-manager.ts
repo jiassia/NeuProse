@@ -40,7 +40,13 @@ import {
   setActiveSlidesWebContents,
   slidesIsDirty,
 } from '../../../slides/src/main/slides-main'
-import type { DocumentTabKind, OpenDocumentTab, TabKind, TabSummary } from '../shared/tabs-api'
+import type {
+  DocumentTabKind,
+  OpenDocumentTab,
+  TabFailure,
+  TabKind,
+  TabSummary,
+} from '../shared/tabs-api'
 import { isSettledRect, tabStripHeight } from '../shared/tab-drag-geometry'
 import {
   DEFAULT_IDLE_MS,
@@ -50,6 +56,14 @@ import {
   SLEEP_SWEEP_INTERVAL_MS,
   type SleepPolicy,
 } from './tab-hibernation'
+
+export interface TabFailureEvent {
+  kind: TabKind
+  title: string
+  failure: TabFailure
+  url: string
+  detail?: Record<string, string | number>
+}
 
 export interface DetachedTab {
   view: WebContentsView
@@ -71,9 +85,21 @@ interface TabRecord {
   pinned?: boolean
 
   dormant?: boolean
+
+  /** Set while the tab's renderer has crashed, failed to load, or is stuck before its first DOM. */
+  failure?: TabFailure
 }
 
 const HOME_ID = 'home'
+
+/** How long a tab may sit between navigation start and `dom-ready` before it counts as stalled. */
+export const TAB_LOAD_STALL_MS = 15_000
+
+/** Chromium's ERR_ABORTED: a navigation replaced by another one, not a real failure. */
+const ERR_ABORTED = -3
+
+/** Prefix an editor renderer logs (console.error) when its React root crashed. */
+export const RENDERER_CRASH_MARKER = '[neuprose-renderer-crash]'
 
 export class TabManager {
   private readonly tabs: TabRecord[] = [
@@ -90,6 +116,9 @@ export class TabManager {
   private closedListener: ((tab: { kind: TabKind; filePath: string }) => void) | null = null
 
   private readonly fullScreenTracked = new WeakSet<WebContentsView>()
+
+  private readonly healthTracked = new WeakSet<WebContentsView>()
+  private failureListener: ((event: TabFailureEvent) => void) | null = null
 
   private spareSheetsView: WebContentsView | null = null
   private spareSheetsTimer: ReturnType<typeof setTimeout> | null = null
@@ -180,6 +209,113 @@ export class TabManager {
     this.layout()
   }
 
+  setFailureListener(listener: ((event: TabFailureEvent) => void) | null): void {
+    this.failureListener = listener
+  }
+
+  /**
+   * A tab view whose renderer crashed, failed its main-frame load, or never reached `dom-ready`
+   * paints nothing, so the user would only see the shell's empty content area. Track those
+   * states, hide the broken view and let the shell renderer show a reload/close panel instead.
+   */
+  private trackViewHealth(view: WebContentsView): void {
+    if (this.healthTracked.has(view)) return
+    this.healthTracked.add(view)
+    const wc = view.webContents
+    let stallTimer: ReturnType<typeof setTimeout> | null = null
+    // A failure stays until a fresh main-frame navigation reaches dom-ready, so Chromium's
+    // own error-page commit cannot clear it.
+    let navigatedSinceFailure = true
+    const clearStall = () => {
+      if (stallTimer) clearTimeout(stallTimer)
+      stallTimer = null
+    }
+    const fail = (failure: TabFailure, detail?: Record<string, string | number>) => {
+      clearStall()
+      if (this.markFailure(view, failure, detail)) navigatedSinceFailure = false
+    }
+    wc.on('did-start-navigation', (details) => {
+      if (!details.isMainFrame || details.isSameDocument) return
+      navigatedSinceFailure = true
+      clearStall()
+      stallTimer = setTimeout(() => {
+        stallTimer = null
+        if (!this.tabs.find((t) => t.view === view)?.failure) fail('stalled')
+      }, TAB_LOAD_STALL_MS)
+      stallTimer.unref?.()
+    })
+    // The editors' root error boundaries print this marker when React tore the whole tree down,
+    // which leaves a live renderer with an empty page.
+    wc.on('console-message', (event) => {
+      const details = event as unknown as Partial<Electron.WebContentsConsoleMessageEventParams>
+      if (details.level !== 'error' || !details.message?.startsWith(RENDERER_CRASH_MARKER)) return
+      fail('crashed', {
+        reason: 'react-root-error',
+        message: details.message.slice(RENDERER_CRASH_MARKER.length, 600).trim(),
+      })
+    })
+    wc.on('dom-ready', () => {
+      clearStall()
+      const failure = this.tabs.find((t) => t.view === view)?.failure
+      if (failure === 'stalled' || (failure && navigatedSinceFailure)) this.clearFailure(view)
+    })
+    wc.on(
+      'did-fail-load',
+      (
+        _event: unknown,
+        errorCode: number,
+        errorDescription: string,
+        validatedURL: string,
+        isMainFrame: boolean,
+      ) => {
+        if (!isMainFrame || errorCode === ERR_ABORTED) return
+        fail('load-failed', { errorCode, errorDescription, url: validatedURL })
+      },
+    )
+    wc.on('render-process-gone', (_event: unknown, details: Electron.RenderProcessGoneDetails) => {
+      fail('crashed', { reason: details.reason, exitCode: details.exitCode })
+    })
+    wc.once('destroyed', clearStall)
+  }
+
+  private markFailure(
+    view: WebContentsView,
+    failure: TabFailure,
+    detail?: Record<string, string | number>,
+  ): boolean {
+    const tab = this.tabs.find((t) => t.view === view)
+    if (!tab || tab.failure === failure) return false
+    // A crash or a hard load failure is more specific than "still loading".
+    if (failure === 'stalled' && tab.failure) return false
+    tab.failure = failure
+    view.setVisible(false)
+    let url = ''
+    try {
+      url = view.webContents.isDestroyed() ? '' : view.webContents.getURL()
+    } catch {
+      /* destroyed between the check and the call */
+    }
+    this.failureListener?.({ kind: tab.kind, title: tab.title, failure, url, detail })
+    this.onChanged()
+    return true
+  }
+
+  private clearFailure(view: WebContentsView): void {
+    const tab = this.tabs.find((t) => t.view === view)
+    if (!tab?.failure) return
+    tab.failure = undefined
+    if (tab.id === this.activeId) {
+      view.setVisible(true)
+      this.layout()
+    }
+    this.onChanged()
+  }
+
+  private trackView(view: WebContentsView): void {
+    this.trackHtmlFullScreen(view)
+    this.trackViewHealth(view)
+  }
+
   private trackHtmlFullScreen(view: WebContentsView): void {
     if (this.fullScreenTracked.has(view)) return
     this.fullScreenTracked.add(view)
@@ -228,6 +364,7 @@ export class TabManager {
       ...(t.dormant ? { dormant: true } : {}),
       ...(t.kind === 'latex' && t.view && latexIsDirty(t.view.webContents.id) ? { dirty: true } : {}),
       ...(t.pinned ? { pinned: true } : {}),
+      ...(t.failure && t.view ? { failure: t.failure } : {}),
     }))
   }
 
@@ -247,7 +384,8 @@ export class TabManager {
 
   private async tabIsDirty(tab: TabRecord): Promise<boolean> {
     const wc = tab.view?.webContents
-    if (!wc || wc.isDestroyed()) return false
+    // A crashed or never-loaded renderer holds no edits and cannot answer a dirty query.
+    if (!wc || wc.isDestroyed() || tab.failure) return false
     switch (tab.kind) {
       case 'sheets':
         return sheetsPendingEditCount(wc.id) > 0
@@ -280,7 +418,7 @@ export class TabManager {
     if (options?.aiContent) queueDocsAiContent(view.webContents.id, options.aiContent)
     this.shellWindow.contentView.addChildView(view)
     view.setVisible(false)
-    this.trackHtmlFullScreen(view)
+    this.trackView(view)
     this.tabs.push({
       id,
       lastActiveAt: Date.now(),
@@ -308,7 +446,7 @@ export class TabManager {
       this.shellWindow.contentView.addChildView(view)
       view.setVisible(false)
     }
-    this.trackHtmlFullScreen(view)
+    this.trackView(view)
     this.tabs.push({
       id,
       lastActiveAt: Date.now(),
@@ -326,7 +464,7 @@ export class TabManager {
     const id = `t${this.nextId++}`
     this.shellWindow.contentView.addChildView(view)
     view.setVisible(false)
-    this.trackHtmlFullScreen(view)
+    this.trackView(view)
     this.tabs.push({
       id,
       lastActiveAt: Date.now(),
@@ -344,7 +482,7 @@ export class TabManager {
     const id = `t${this.nextId++}`
     this.shellWindow.contentView.addChildView(view)
     view.setVisible(false)
-    this.trackHtmlFullScreen(view)
+    this.trackView(view)
     this.tabs.push({
       id,
       kind: 'pdf',
@@ -365,12 +503,38 @@ export class TabManager {
     wc.reload()
   }
 
+  /** Reload a tab whose renderer crashed, failed to load, or stalled (the shell's recovery panel). */
+  reloadFailedTab(id: string): boolean {
+    const tab = this.tabs.find((t) => t.id === id)
+    if (!tab?.failure || !tab.view) return false
+    // A file-backed editor may already have consumed its one-shot "open this path" request, so a
+    // plain reload could come back as a blank document under the file's tab title. Rebuild it.
+    const fresh = tab.filePath ? createViewFor(tab.kind, tab.filePath) : null
+    if (fresh) {
+      const broken = tab.view
+      this.shellWindow.contentView.addChildView(fresh)
+      fresh.setVisible(false)
+      this.trackView(fresh)
+      tab.view = fresh
+      tab.failure = undefined
+      broken.setVisible(false)
+      this.shellWindow.contentView.removeChildView(broken)
+      destroyView(tab.kind, broken)
+      if (this.activeId === id) this.activateTab(id)
+      else this.onChanged()
+      return true
+    }
+    if (tab.view.webContents.isDestroyed()) return false
+    this.reloadTab(id)
+    return true
+  }
+
   openMarkdownTab(openPath?: string): string {
     const view = createMarkdownView(openPath)
     const id = `t${this.nextId++}`
     this.shellWindow.contentView.addChildView(view)
     view.setVisible(false)
-    this.trackHtmlFullScreen(view)
+    this.trackView(view)
     this.tabs.push({
       id,
       lastActiveAt: Date.now(),
@@ -388,7 +552,7 @@ export class TabManager {
     const id = `t${this.nextId++}`
     this.shellWindow.contentView.addChildView(view)
     view.setVisible(false)
-    this.trackHtmlFullScreen(view)
+    this.trackView(view)
     this.tabs.push({
       id,
       lastActiveAt: Date.now(),
@@ -409,7 +573,7 @@ export class TabManager {
     const previous = this.tabs.find((t) => t.id === this.activeId)
     if (previous) previous.lastActiveAt = now
     target.lastActiveAt = now
-    for (const t of this.tabs) t.view?.setVisible(t.id === id)
+    for (const t of this.tabs) t.view?.setVisible(t.id === id && !t.failure)
     const bounds = this.contentBounds()
 
     if (target.view && isSettledRect(bounds)) target.view.setBounds(bounds)
@@ -565,6 +729,11 @@ export class TabManager {
     if (id === HOME_ID) return
     const tab = this.tabs.find((t) => t.id === id)
     if (!tab || this.closingIds.has(id)) return
+    if (tab.failure) {
+      // Nothing to save, and a dead renderer would only stall the unsaved-changes query.
+      this.removeTab(id)
+      return
+    }
     let closeGuard =
       tab.view &&
       (tab.kind === 'sheets' && sheetsPendingEditCount(tab.view.webContents.id) > 0
@@ -672,7 +841,7 @@ export class TabManager {
     if (!view) return
     this.shellWindow.contentView.addChildView(view)
     view.setVisible(false)
-    this.trackHtmlFullScreen(view)
+    this.trackView(view)
     tab.view = view
     tab.dormant = false
     tab.lastActiveAt = Date.now()
@@ -760,7 +929,7 @@ export class TabManager {
     const { view } = record
     this.shellWindow.contentView.addChildView(view)
     view.setVisible(false)
-    this.trackHtmlFullScreen(view)
+    this.trackView(view)
     const slot =
       index === undefined || !Number.isFinite(index)
         ? this.tabs.length

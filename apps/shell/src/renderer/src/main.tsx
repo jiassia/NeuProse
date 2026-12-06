@@ -12,6 +12,7 @@ import '@neuprose/ui/ai-model-picker.css'
 import '@neuprose/ui/ai-usage.css'
 import '@neuprose/ui/ai-skills.css'
 import './home.css'
+import './home-studio.css'
 import './tabbar.css'
 import { installScreenTips, V2SpriteRoot } from '@neuprose/ui'
 

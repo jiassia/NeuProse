@@ -6,7 +6,6 @@ import { PanelIcon } from './panel-icons'
 import { AiV3ToolPalette } from './AiV3ToolPalette'
 import { tV3Panel } from './i18n/strings-panel'
 import type { AiV3PanelProps, DocumentKind, QuotedMessageItem } from './types'
-import { agentModelLabels } from '../agent-model-labels'
 
 export interface AiV3ComposerProps {
   readonly fileRail?: React.ReactNode
@@ -23,6 +22,8 @@ export interface AiV3ComposerProps {
   readonly disabled?: boolean | undefined
   readonly editTarget?: AiV3PanelProps['editTarget']
   readonly activeEditTarget?: AiV3PanelProps['activeEditTarget']
+  /** Shown instead of the "no edit target" line while a folder conversation has no explicit target. */
+  readonly workspaceScopeLabel?: string | undefined
 
   readonly scopeQuote?: AiV3PanelProps['scopeQuote']
 
@@ -461,6 +462,7 @@ export function AiV3Composer({
   disabled = false,
   editTarget,
   activeEditTarget,
+  workspaceScopeLabel,
   scopeQuote,
   quotedMessage,
   onDismissQuotedMessage,
@@ -492,9 +494,8 @@ export function AiV3Composer({
   }, [prompt])
 
   const canSend = !disabled && Boolean(prompt.trim())
-  const [taskModel, setTaskModel] = useState<'writing' | 'planning'>('writing')
-  const modelLabels = agentModelLabels(lang)
-  const submit = (text: string) => taskModel === 'planning' ? onSend(text, taskModel) : onSend(text)
+  // The task model (writing vs long-form planning) is matched automatically per run in useAgentRuntime.send.
+  const submit = (text: string) => onSend(text)
   const send = () => {
     if (canSend) submit(prompt.trim())
   }
@@ -524,9 +525,14 @@ export function AiV3Composer({
         />
       )}
       {editTarget !== undefined && (
-        <div className="ai-v3-composer-target" aria-live="polite">
-          <span title={editTarget?.title}>
-            {editTarget ? `本轮编辑：${editTarget.title}` : '未选定编辑目标'}
+        <div
+          className={`ai-v3-composer-target${!editTarget && workspaceScopeLabel ? ' is-workspace-scope' : ''}`}
+          aria-live="polite"
+        >
+          <span title={editTarget?.title ?? workspaceScopeLabel}>
+            {editTarget
+              ? `本轮编辑：${editTarget.title}`
+              : (workspaceScopeLabel ?? '未选定编辑目标')}
           </span>
           {activeEditTarget && activeEditTarget.documentId !== editTarget?.documentId && (
             <span title={activeEditTarget.title}>运行中的编辑目标：{activeEditTarget.title}</span>
@@ -635,11 +641,6 @@ export function AiV3Composer({
               onOpenTools={openPalette}
             />
             {renderModelPicker && <div className="asp-model-slot">{renderModelPicker()}</div>}
-            <select className="as-v2-input as-v2-input--compact asp-task-model" data-testid="agent-task-model" aria-label={modelLabels.task} title={modelLabels[taskModel]}
-              value={taskModel} disabled={busy} onChange={event => setTaskModel(event.currentTarget.value === 'planning' ? 'planning' : 'writing')}>
-              <option value="writing">{modelLabels.writing}</option>
-              <option value="planning">{modelLabels.planning}</option>
-            </select>
           </div>
           <div className="asp-composer-trailing">
             {commandMode && (

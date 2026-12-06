@@ -111,9 +111,8 @@
   padding: var(--as-space-lg) var(--as-space-xxl) var(--as-space-xxl);
 }
 
-.ai-v3-extensions button,
+.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item)),
 .ai-v3-extensions input,
-.ai-v3-extensions select,
 .ai-v3-extensions textarea {
   font-family: inherit;
   font-size: var(--as-text-control);
@@ -124,7 +123,7 @@
   padding: 6px 11px;
 }
 
-.ai-v3-extensions button {
+.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -138,22 +137,21 @@
     transform var(--as-motion-fast) var(--as-spring-press);
 }
 
-.ai-v3-extensions button:hover:not(:disabled) {
+.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item)):hover:not(:disabled) {
   background: var(--as-surface-subtle);
 }
 
-.ai-v3-extensions button:active:not(:disabled) {
+.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item)):active:not(:disabled) {
   background: var(--as-surface-inset);
 }
 
-.ai-v3-extensions button:disabled {
+.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item)):disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
-.ai-v3-extensions button:focus-visible,
+.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item)):focus-visible,
 .ai-v3-extensions input:focus-visible,
-.ai-v3-extensions select:focus-visible,
 .ai-v3-extensions textarea:focus-visible {
   outline: 2px solid var(--as-focus);
   outline-offset: 2px;

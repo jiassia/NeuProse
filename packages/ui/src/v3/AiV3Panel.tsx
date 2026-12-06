@@ -524,6 +524,7 @@ export function AiV3Panel({
           onOpenTranscript={setSelectedTranscriptChild}
           {...(onOpenFile ? { onOpenFile } : {})}
           onPromptSuggestion={suggestPrompt}
+          {...(folder && !folder.unavailable ? { folderTitle: folder.title } : {})}
           {...(navs ? { navs } : {})}
           {...(onUndoLastAction ? { onUndo: onUndoLastAction } : {})}
           {...(onBranchFromMessage ? { onBranchFromMessage } : {})}
@@ -550,6 +551,9 @@ export function AiV3Panel({
           disabled={!canSend}
           editTarget={editTarget}
           activeEditTarget={activeEditTarget}
+          {...(folder && !folder.unavailable
+            ? { workspaceScopeLabel: tV3Panel(resolvedLang, 'workspaceTargetScope', { name: folder.title }) }
+            : {})}
           {...(scopeQuote ? { scopeQuote } : {})}
           {...(quotedMessage ? { quotedMessage } : {})}
           {...(onDismissQuotedMessage ? { onDismissQuotedMessage } : {})}

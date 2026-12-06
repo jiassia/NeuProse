@@ -2824,16 +2824,18 @@ th[data-rev-fmt] {
   min-width: 0;
 }
 
-.styles-pane-foot select {
+.styles-pane-foot .gs-dd {
   flex: 1;
   min-width: 0;
+}
+.styles-pane-foot .gs-dd-btn {
   height: 30px;
+  min-height: 30px;
+  padding-block: 0;
+  padding-inline: 8px;
   font-size: var(--as-text-compact);
-  color: var(--as-text);
   background: var(--as-surface-subtle);
-  border: 1px solid var(--as-separator);
-  border-radius: var(--as-radius-field);
-  padding: 0 8px;
+  border-color: var(--as-separator);
 }
 
 .styles-pane-new {
@@ -9546,18 +9548,16 @@ body.docs-crop-active
   border-color: var(--danger);
 }
 
-.print-options .print-select {
-  display: block;
+.print-options .gs-dd.print-select {
   width: 100%;
-  box-sizing: border-box;
-  height: 32px;
   margin: 0 0 10px;
-  border: 1px solid var(--as-border);
-  border-radius: var(--as-radius-field);
+}
+
+.print-options .print-select .gs-dd-btn {
+  height: 32px;
+  min-height: 32px;
   padding: 0 8px;
   font-size: var(--as-text-compact);
-  background: var(--as-surface);
-  color: var(--as-text);
 }
 
 .print-options .print-field {
@@ -9579,7 +9579,7 @@ body.docs-crop-active
   white-space: nowrap;
 }
 
-.print-options .print-field .print-select {
+.print-options .print-field .gs-dd.print-select {
   width: 100%;
   margin: 0;
 }
@@ -9598,7 +9598,7 @@ body.docs-crop-active
   color: var(--as-text);
 }
 
-.print-options .print-select:disabled,
+.print-options .print-select .gs-dd-btn:disabled,
 .print-options .print-copies:disabled,
 .print-options .print-radio input:disabled {
   opacity: 0.55;
@@ -9818,13 +9818,17 @@ body.docs-crop-active
 }
 
 .find-select {
+  min-width: 112px;
+}
+.find-select .gs-dd-btn {
   height: 30px;
-  border: 1px solid var(--as-border);
-  border-radius: var(--as-radius-field);
-  padding: 0 8px;
+  min-height: 30px;
+  padding-block: 0;
+  padding-inline: 8px;
   font-size: var(--as-text-caption);
-  background: var(--as-surface);
-  color: var(--as-text);
+}
+.find-goto-pick {
+  display: contents;
 }
 
 .find-goto-input {
@@ -10901,9 +10905,11 @@ ruby.doc-ruby rt {
   margin: 12px 0 4px;
 }
 
-.prefs-field select {
+.modal .prefs-field .gs-dd {
   align-self: flex-start;
+  width: auto;
   min-width: 180px;
+  margin-top: 0;
 }
 
 .prompt-textarea {
@@ -12718,11 +12724,16 @@ tr > .page-gap-cut {
   accent-color: var(--as-accent);
 }
 
-.tco-dialog .tco-grid select,
+.tco-dialog .tco-grid .gs-dd,
 .tco-dialog .tco-grid input {
   margin-top: 0;
   height: 30px;
   min-width: 0;
+}
+
+.tco-dialog .tco-grid .gs-dd-btn {
+  height: 30px;
+  min-height: 30px;
 }
 
 .tco-color-cell {
@@ -12841,6 +12852,11 @@ tr > .page-gap-cut {
 
 .table-properties-inline input[type='number'] {
   width: 76px;
+}
+
+.table-properties-inline .gs-dd.table-row-rule {
+  min-width: 120px;
+  margin-top: 0;
 }
 
 .table-properties-card .table-dialog-check {
@@ -13136,8 +13152,9 @@ tr > .page-gap-cut {
 }
 
 .pb-dialog .fld input,
-.pb-dialog .fld select {
+.pb-dialog .fld .gs-dd-btn {
   height: 30px;
+  min-height: 30px;
 }
 
 .pb-dialog .modal-desc {
@@ -13469,17 +13486,21 @@ tr > .page-gap-cut {
 }
 
 .watermark-dialog .wm-row input,
-.watermark-dialog .wm-row select {
+.watermark-dialog .wm-row .gs-dd {
   margin-top: 0;
 }
 
-.watermark-dialog .wm-row select {
+.watermark-dialog .wm-row .gs-dd {
   width: auto;
   min-width: 160px;
-  height: 30px;
 }
 
-.watermark-dialog .wm-row select.wm-size {
+.watermark-dialog .wm-row .gs-dd-btn {
+  height: 30px;
+  min-height: 30px;
+}
+
+.watermark-dialog .wm-row .gs-dd.wm-size {
   min-width: 90px;
 }
 
@@ -13641,7 +13662,8 @@ tr > .page-gap-cut {
 
 .nav-chapter-card { display: grid; gap: 12px; padding: 12px; color: var(--text); }
 .nav-chapter-card label { display: block; }
-.nav-chapter-card select, .nav-chapter-card textarea {
+.nav-chapter-card .gs-dd { display: flex; width: 100%; }
+.nav-chapter-card textarea {
   display: block; box-sizing: border-box; width: 100%; color: var(--text); background: var(--surface);
   font: inherit; border: 1px solid var(--border); border-radius: 4px; padding: 6px;
 }

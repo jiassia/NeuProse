@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ownFeedbackLabels } from './i18n/strings-zhihu-own-feedback'
 import { writingLabels } from './i18n/strings-zhihu-writing'
+import { Dropdown } from './dropdown'
 import type { ZhihuFailureCode, ZhihuOwnWork, ZhihuOwnWorks, ZhihuPage, ZhihuResult, ZhihuSource } from './zhihu-knowledge'
 
 export function OwnZhihuFeedback({ lang, disabled, onAdd }: {
@@ -103,14 +104,15 @@ export function OwnZhihuFeedback({ lang, disabled, onAdd }: {
     {problem && <p role="alert">{actions.unavailable} <bdi>({problem})</bdi></p>}
     {works && <>
       {!works.items.length && <p>{labels.emptyWorks}</p>}
-      {works.items.length > 0 && <select aria-label={labels.list} value={workId} disabled={busy} onChange={event => {
-        setWorkId(event.currentTarget.value)
+      {works.items.length > 0 && <Dropdown ariaLabel={labels.list} value={workId} disabled={busy} onPick={id => {
+        if (id === workId) return
+        setWorkId(id)
         setComments(undefined)
         setProblem(undefined)
-      }}>
-        <option value="" disabled>{labels.list}</option>
-        {works.items.map(item => <option key={item.selectionId} value={item.selectionId}>{item.title ?? item.url}</option>)}
-      </select>}
+      }} options={[
+        { value: '', label: labels.list, disabled: true },
+        ...works.items.map(item => ({ value: item.selectionId, label: item.title ?? item.url })),
+      ]} />}
       {works.nextCursor
         ? <button type="button" disabled={busy} onClick={() => readWorks(works.nextCursor)}>{actions.more}</button>
         : !works.complete && <p role="status">{labels.partial}</p>}

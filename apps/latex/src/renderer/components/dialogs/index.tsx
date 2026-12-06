@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import type { Lang } from '@neuprose/i18n'
+import { Dropdown } from '@neuprose/ui'
 import { LATEX_TEMPLATES } from '../../templates'
 import type { LatexTemplate } from '../../templates'
 import { labelsFor } from './dialog-strings'
@@ -246,9 +247,8 @@ export function BibEntryModal({ lang, onClose, onInsert }: InsertProps) {
       <div className="latex-dialog__body">
         <p>{labels.bibHelp}</p>
         <div className="latex-dialog__row">
-          <label className="latex-dialog__field">{labels.entryType}<select value={type} onChange={event => setType(event.target.value as BibType)}>
-            {BIB_TYPES.map(value => <option key={value} value={value}>{labels[value]}</option>)}
-          </select></label>
+          <div className="latex-dialog__field"><span aria-hidden="true">{labels.entryType}</span><Dropdown<BibType> value={type} onPick={setType}
+            ariaLabel={labels.entryType} options={BIB_TYPES.map(value => ({ value, label: labels[value] }))} /></div>
           <label className="latex-dialog__field">{labels.citationKey}<input data-dialog-initial required value={key} onChange={event => setKey(event.target.value)} /></label>
         </div>
         <div className="latex-dialog__row">{visible.map(field => <label className="latex-dialog__field" key={field}>{labels[field]}

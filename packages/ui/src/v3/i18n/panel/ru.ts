@@ -96,4 +96,6 @@ export const ru = {
   commandModeTipAsk: 'Command mode: Ask every time (commands ask for confirmation and still run sandboxed; change in Settings)',
   commandModeTipAuto: 'Command mode: Auto-approve (commands run automatically in the sandbox; change in Settings)',
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
+  workspaceTargetScope: "Область: {name} и вложенные папки · новые файлы — в корень папки",
+  folderEmptySubtitle: "Я могу искать и читать файлы в «{name}» и вложенных папках, писать черновики новых файлов и упорядочивать результаты. Каждый шаг отображается здесь.",
 } satisfies Record<keyof typeof zh, string>
