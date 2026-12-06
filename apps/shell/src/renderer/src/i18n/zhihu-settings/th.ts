@@ -10,6 +10,7 @@ const labels = {
   savedTest: "ทดสอบข้อมูลรับรองที่บันทึก",
   sessionStorage: "ใช้ได้เฉพาะเซสชันนี้ โปรดกรอกใหม่หลังเริ่มแอปอีกครั้ง",
   systemStorage: "เข้ารหัสโดยระบบ",
+  refreshQuota: "รีเฟรชโควตา",
   quota: "โควตาฟรีวันนี้",
   unknown: "ไม่ทราบ",
   off: "ปิดใช้งาน",
@@ -27,6 +28,7 @@ const labels = {
   hotList: "รายการยอดนิยม Zhihu",
   creator: "เนื้อหาและความคิดเห็นของฉัน",
   zhida: "Zhihu Zhida",
+  connection: "สถานะการเชื่อมต่อ",
 } satisfies Record<keyof typeof zh, string>
 
 export default labels

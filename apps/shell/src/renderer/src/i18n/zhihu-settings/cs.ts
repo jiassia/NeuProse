@@ -10,6 +10,7 @@ const labels = {
   savedTest: "Otestovat uložený klíč",
   sessionStorage: "Pouze pro tuto relaci. Po restartu zadejte klíč znovu.",
   systemStorage: "Zašifrováno systémem",
+  refreshQuota: "Obnovit kvótu",
   quota: "Dnešní bezplatná kvóta",
   unknown: "Neznámé",
   off: "Vypnuto",
@@ -27,6 +28,7 @@ const labels = {
   hotList: "Trendy Zhihu",
   creator: "Můj obsah a komentáře",
   zhida: "Zhihu Zhida",
+  connection: "Připojení",
 } satisfies Record<keyof typeof zh, string>
 
 export default labels

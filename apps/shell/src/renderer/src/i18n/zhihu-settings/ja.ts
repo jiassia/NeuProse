@@ -10,6 +10,7 @@ const labels = {
   savedTest: "保存済みの認証情報をテスト",
   sessionStorage: "このセッションのみ。再起動後に入力してください。",
   systemStorage: "システムで暗号化",
+  refreshQuota: "クォータを更新",
   quota: "本日の無料利用枠",
   unknown: "不明",
   off: "無効",
@@ -27,6 +28,7 @@ const labels = {
   hotList: "知乎の人気ランキング",
   creator: "自分の投稿とコメント",
   zhida: "知乎直答",
+  connection: "接続状態",
 } satisfies Record<keyof typeof zh, string>
 
 export default labels

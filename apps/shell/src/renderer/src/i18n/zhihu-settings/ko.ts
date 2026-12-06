@@ -10,6 +10,7 @@ const labels = {
   savedTest: "저장된 자격 증명 테스트",
   sessionStorage: "이 세션에만 저장됩니다. 다시 시작하면 새로 입력하세요.",
   systemStorage: "시스템에서 암호화",
+  refreshQuota: "할당량 새로 고침",
   quota: "오늘의 무료 할당량",
   unknown: "알 수 없음",
   off: "사용 안 함",
@@ -27,6 +28,7 @@ const labels = {
   hotList: "즈후 인기 목록",
   creator: "내 콘텐츠 및 댓글",
   zhida: "Zhihu Zhida",
+  connection: "연결 상태",
 } satisfies Record<keyof typeof zh, string>
 
 export default labels

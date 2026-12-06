@@ -10,6 +10,7 @@ const labels = {
   savedTest: "Opgeslagen sleutel testen",
   sessionStorage: "Alleen deze sessie. Voer de sleutel opnieuw in na een herstart.",
   systemStorage: "Versleuteld door het systeem",
+  refreshQuota: "Quotum vernieuwen",
   quota: "Gratis quotum van vandaag",
   unknown: "Onbekend",
   off: "Uitgeschakeld",
@@ -27,6 +28,7 @@ const labels = {
   hotList: "Trends op Zhihu",
   creator: "Mijn inhoud en reacties",
   zhida: "Zhihu Zhida",
+  connection: "Verbinding",
 } satisfies Record<keyof typeof zh, string>
 
 export default labels

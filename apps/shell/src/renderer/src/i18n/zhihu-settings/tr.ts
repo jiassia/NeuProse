@@ -10,6 +10,7 @@ const labels = {
   savedTest: "Kayıtlı kimlik bilgisini sına",
   sessionStorage: "Yalnızca bu oturumda. Yeniden başlattıktan sonra anahtarı girin.",
   systemStorage: "Sistem tarafından şifrelendi",
+  refreshQuota: "Kotayı yenile",
   quota: "Bugünün ücretsiz kotası",
   unknown: "Bilinmiyor",
   off: "Devre dışı",
@@ -27,6 +28,7 @@ const labels = {
   hotList: "Zhihu gündemi",
   creator: "İçeriklerim ve yorumlarım",
   zhida: "Zhihu Zhida",
+  connection: "Bağlantı",
 } satisfies Record<keyof typeof zh, string>
 
 export default labels

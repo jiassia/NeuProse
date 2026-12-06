@@ -4771,7 +4771,11 @@ function registerHomeIpc(): void {
 
   ipcMain.handle(
     HOME_CHANNELS.onboardingSeen,
-    (): boolean => readAppSettings(APP_SETTINGS_PATH()).onboardingSeen === true,
+    (): boolean =>
+      // E2E runs start from a fresh profile; the first-run tour would cover Home in every spec.
+      // Specs that test the tour opt back in with NEUPROSE_E2E_ONBOARDING=1.
+      (process.env.NEUPROSE_E2E === '1' && process.env.NEUPROSE_E2E_ONBOARDING !== '1') ||
+      readAppSettings(APP_SETTINGS_PATH()).onboardingSeen === true,
   )
 
   ipcMain.handle(HOME_CHANNELS.setOnboardingSeen, (): boolean => {

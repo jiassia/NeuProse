@@ -13,6 +13,12 @@ import {
   useRibbonCollapse,
   type ClampedMenuBox,
 } from '@neuprose/ui'
+import {
+  setZhihuWritingOpen,
+  useZhihuWritingOpen,
+  zhihuWritingAvailable,
+} from '../../../../../packages/ui/src/ZhihuWriting'
+import { writingLabels } from '../../../../../packages/ui/src/i18n/strings-zhihu-writing'
 import { resourceStrings } from '../i18n/resource-strings'
 import { useI18n } from '../i18n/locale'
 import { MARKDOWN_THEME_IDS, type MarkdownTheme } from '../../shared/markdown-theme'
@@ -413,6 +419,7 @@ export function Ribbon({
   onToggleRedact,
 }: Props) {
   const { lang, t } = useI18n()
+  const zhihuOpen = useZhihuWritingOpen()
   const collapse = useRibbonCollapse('mdapp.ribbonCollapsed', {
     collapse: t('ribbonCollapse'),
     expand: t('ribbonExpand'),
@@ -866,6 +873,17 @@ export function Ribbon({
           {!sourceMode && (
             <IconBtn title={t('graph')} disabled={disabled} onClick={onOpenGraph}>
               <IconGraph size={ICON} />
+            </IconBtn>
+          )}
+          {!sourceMode && zhihuWritingAvailable() && (
+            <IconBtn
+              title={writingLabels(lang).paneToggle}
+              label={writingLabels(lang).title}
+              active={zhihuOpen}
+              disabled={disabled}
+              onClick={() => setZhihuWritingOpen((open) => !open)}
+            >
+              <V2Icon name="question" size={ICON} />
             </IconBtn>
           )}
           {!sourceMode && <span className="md-ribbon-subsep" aria-hidden="true" />}

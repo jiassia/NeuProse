@@ -10,6 +10,7 @@ const labels = {
   savedTest: "اختبار بيانات الاعتماد المحفوظة",
   sessionStorage: "لهذه الجلسة فقط. أدخل المفتاح مجددًا بعد إعادة التشغيل.",
   systemStorage: "مشفّر بواسطة النظام",
+  refreshQuota: "تحديث الحصة",
   quota: "الحصة المجانية اليوم",
   unknown: "غير معروف",
   off: "معطّل",
@@ -27,6 +28,7 @@ const labels = {
   hotList: "الرائج في Zhihu",
   creator: "محتواي وتعليقاتي",
   zhida: "Zhihu Zhida",
+  connection: "حالة الاتصال",
 } satisfies Record<keyof typeof zh, string>
 
 export default labels

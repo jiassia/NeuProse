@@ -10,6 +10,7 @@ const labels = {
   savedTest: "Sprawdź zapisane dane logowania",
   sessionStorage: "Tylko na tę sesję. Po ponownym uruchomieniu wprowadź klucz ponownie.",
   systemStorage: "Zaszyfrowano przez system",
+  refreshQuota: "Odśwież limit",
   quota: "Dzisiejszy bezpłatny limit",
   unknown: "Nieznany",
   off: "Wyłączone",
@@ -27,6 +28,7 @@ const labels = {
   hotList: "Trendy Zhihu",
   creator: "Moje treści i komentarze",
   zhida: "Zhihu Zhida",
+  connection: "Połączenie",
 } satisfies Record<keyof typeof zh, string>
 
 export default labels

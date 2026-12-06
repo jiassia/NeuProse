@@ -84,6 +84,7 @@ import { useI18n } from './locale'
 import type { I18n, StringKey } from './locale'
 import { SettingsModal } from './SettingsModal'
 import type { SettingsTarget } from './SettingsModal'
+import { OnboardingTour, type TourResult } from './OnboardingTour'
 import { onFilesChanged } from './file-events'
 
 import type { ProjectApi } from '@neuprose/project-store'
@@ -882,6 +883,7 @@ function SettingsTriggerButton({
         aria-expanded={open}
         aria-label={t('settings')}
         title={t('settings')}
+        data-tour="settings"
       >
         <Settings size={16} strokeWidth={1.75} aria-hidden="true" />
       </button>
@@ -1016,6 +1018,30 @@ export function Home() {
     setSettingsTarget(to)
     setSettingsOpen(true)
   }, [])
+  const [tourOpen, setTourOpen] = useState(false)
+  useEffect(() => {
+    // First run only: wait for the Home entrance to settle so the tour lands on a finished layout.
+    let alive = true
+    let timer = 0
+    window.aiOffice
+      .onboardingSeen()
+      .then((seen) => {
+        if (alive && !seen) timer = window.setTimeout(() => setTourOpen(true), 600)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+      window.clearTimeout(timer)
+    }
+  }, [])
+  const closeTour = useCallback(
+    (result: TourResult) => {
+      setTourOpen(false)
+      void window.aiOffice.setOnboardingSeen().catch(() => false)
+      if (result === 'configure') openSettings({ section: 'aiModel' })
+    },
+    [openSettings],
+  )
   useEffect(() => {
     // Long enough for the whole entrance stagger (≈9 steps + one sheet duration) to finish.
     const id = window.setTimeout(() => {
@@ -3103,6 +3129,7 @@ export function Home() {
             aria-expanded={companionOpen}
             aria-label="Agent"
             data-testid="home-agent-toggle"
+            data-tour="agent"
             onClick={() => setCompanionOpen((prev) => !prev)}
           >
             <Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />
@@ -3409,8 +3436,14 @@ export function Home() {
         <SettingsModal
           onClose={() => setSettingsOpen(false)}
           target={settingsTarget}
+          onReplayTour={() => {
+            setSettingsOpen(false)
+            setTourOpen(true)
+          }}
         />
       )}
+
+      {tourOpen && <OnboardingTour onClose={closeTour} />}
 
       <DropToOpenOverlay />
     </div>

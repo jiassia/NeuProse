@@ -10,6 +10,7 @@ const labels = {
   savedTest: "Gespeicherten Schlüssel testen",
   sessionStorage: "Nur für diese Sitzung. Nach einem Neustart erneut eingeben.",
   systemStorage: "Vom System verschlüsselt",
+  refreshQuota: "Kontingent aktualisieren",
   quota: "Kostenloses Tageskontingent",
   unknown: "Unbekannt",
   off: "Deaktiviert",
@@ -27,6 +28,7 @@ const labels = {
   hotList: "Zhihu-Trends",
   creator: "Eigene Inhalte und Kommentare",
   zhida: "Zhihu Zhida",
+  connection: "Verbindung",
 } satisfies Record<keyof typeof zh, string>
 
 export default labels

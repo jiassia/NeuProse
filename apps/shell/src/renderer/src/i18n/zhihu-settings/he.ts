@@ -10,6 +10,7 @@ const labels = {
   savedTest: "בדיקת המפתח השמור",
   sessionStorage: "להפעלה זו בלבד. לאחר הפעלה מחדש יש להזין את המפתח שוב.",
   systemStorage: "מוצפן על ידי המערכת",
+  refreshQuota: "רענון מכסה",
   quota: "מכסה יומית חינמית",
   unknown: "לא ידוע",
   off: "מושבת",
@@ -27,6 +28,7 @@ const labels = {
   hotList: "מגמות ב-Zhihu",
   creator: "התוכן והתגובות שלי",
   zhida: "Zhihu Zhida",
+  connection: "מצב החיבור",
 } satisfies Record<keyof typeof zh, string>
 
 export default labels

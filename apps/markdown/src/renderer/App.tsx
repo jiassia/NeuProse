@@ -21,7 +21,7 @@ import {
 } from '@neuprose/electron-utils/headless-export'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { FindPanel, openAuthoredCitation, preserveAuthoredCitationSelection, type FindFocusRequest, type FindPanelStrings } from '@neuprose/ui'
-import { ZhihuWriting } from '../../../../packages/ui/src/ZhihuWriting'
+import { ZhihuWriting, ZhihuWritingDock } from '../../../../packages/ui/src/ZhihuWriting'
 import { markdownPassages } from '../../../../packages/ui/src/zhihu-writing'
 import type { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
@@ -1890,6 +1890,7 @@ export default function App() {
             </div>
           </footer>
         </div>
+        {!sourceMode && <ZhihuWritingDock />}
       </div>
       {!sourceMode && (
         <SlashMenu ref={slashMenuRef} state={slashState} onDismiss={() => setSlashState(null)} />

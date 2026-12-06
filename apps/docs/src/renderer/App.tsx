@@ -37,7 +37,7 @@ import { commentAnchors, commentIdsAt, wordRangeAtCaret } from './editor/comment
 import { setFieldInstr, toggleAllFieldCodes, type FieldRange } from './editor/field-codes'
 import { linkTarget } from './editor/link-actions'
 import { openAuthoredCitation, preserveAuthoredCitationSelection } from '@neuprose/ui'
-import { ZhihuWriting } from '../../../../packages/ui/src/ZhihuWriting'
+import { ZhihuWriting, ZhihuWritingDock } from '../../../../packages/ui/src/ZhihuWriting'
 import { wordWritingSurface } from '../../../../packages/ui/src/zhihu-word-surface'
 import { FieldDialog } from './components/FieldDialog'
 import { markdownPasteHtml } from './editor/markdown-paste'
@@ -8588,6 +8588,7 @@ export function App() {
                 onClose={() => setShowReviewPane(false)}
               />
             )}
+            {doc && <ZhihuWritingDock />}
           </div>
 
           <footer className="status-bar">

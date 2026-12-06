@@ -8,6 +8,7 @@ const labels = {
   savedTest: "测试已保存凭证",
   sessionStorage: "仅本次会话保存，重开后需重新输入。",
   systemStorage: "由系统加密存储",
+  refreshQuota: "刷新额度",
   quota: "今日限免额度",
   unknown: "未知",
   off: "已停用",
@@ -25,6 +26,7 @@ const labels = {
   hotList: "知乎热榜",
   creator: "本人作品与评论",
   zhida: "知乎直答",
+  connection: "连接状态",
 }
 
 export default labels

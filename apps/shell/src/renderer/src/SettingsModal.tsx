@@ -73,6 +73,7 @@ import { FoundSkills } from './FoundSkills'
 import { CompletionSettings } from './CompletionSettings'
 import { ZhihuKnowledgeSettings } from './ZhihuKnowledgeSettings'
 import { zhihuSettingsLabels } from './i18n/strings-zhihu-settings'
+import { tOnboarding } from './i18n/strings-onboarding'
 import appIcon from './assets/app-icon.png'
 import './settings.css'
 
@@ -1991,11 +1992,15 @@ export interface SettingsModalProps {
   onClose: () => void
 
   target?: SettingsTarget | null
+
+  /** Replays the first-run tour; only Home can host it, so the About row appears only when set. */
+  onReplayTour?: () => void
 }
 
 export function SettingsModal({
   onClose,
   target,
+  onReplayTour,
 }: SettingsModalProps) {
   const { lang, setLang, t } = useI18n()
   const {
@@ -2595,6 +2600,29 @@ export function SettingsModal({
                   control={<span className="set-mono-value">{appVersion || '—'}</span>}
                 />
               </InsetGroup>
+              {onReplayTour && (
+                <InsetSection>
+                  <InsetRow
+                    className="set-field"
+                    label={tOnboarding(lang, 'replayLabel')}
+                    description={tOnboarding(lang, 'replayDesc')}
+                    control={
+                      <button
+                        type="button"
+                        className="as-v2-btn as-v2-btn--sm set-btn"
+                        data-testid="settings-replay-tour"
+                        onClick={() => {
+                          void flushAiSettings().then((saved) => {
+                            if (saved) onReplayTour()
+                          })
+                        }}
+                      >
+                        {tOnboarding(lang, 'replayButton')}
+                      </button>
+                    }
+                  />
+                </InsetSection>
+              )}
             </div>
           )}
         </SettingsScrollPane>

@@ -35,6 +35,12 @@ import type { BalloonMode, RevisionDisplayMode } from '../editor/revision-view'
 import type { RevisionFilter, RevisionScope } from '../editor/revision-filters'
 import { TRANSLATE_LANGS, ribbonLangKey } from './translate-langs'
 import {
+  setZhihuWritingOpen,
+  useZhihuWritingOpen,
+  zhihuWritingAvailable,
+} from '../../../../../packages/ui/src/ZhihuWriting'
+import { writingLabels } from '../../../../../packages/ui/src/i18n/strings-zhihu-writing'
+import {
   IconAccept,
   IconCaret,
   IconComment,
@@ -762,7 +768,9 @@ export function ReviewTab({
   onProtectDoc,
   onCompare,
 }: ReviewTabProps) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
+  const zhihuOpen = useZhihuWritingOpen()
+  const zhihuLabels = writingLabels(lang)
   const unknownAuthor = t('editorUnknownAuthor')
   const hasSelection = !!editor && !editor.state.selection.empty
   const toggleAuthor = (author: string) =>
@@ -840,6 +848,30 @@ export function ReviewTab({
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupProofing')}</div>
       </div>
+
+      {zhihuWritingAvailable() && (
+        <>
+          <div className="ribbon-sep" />
+          <div className="ribbon-group">
+            <div className="ribbon-group-items">
+              <button
+                className={`rb-big ${zhihuOpen ? 'active' : ''}`}
+                disabled={!hasDoc}
+                aria-pressed={zhihuOpen}
+                aria-label={zhihuLabels.paneToggle}
+                data-tip={zhihuLabels.ribbonTip}
+                onClick={() => setZhihuWritingOpen((open) => !open)}
+              >
+                <span className="rb-big-icon">
+                  <V2Icon name="question" size={BIG} />
+                </span>
+                <span>{zhihuLabels.title}</span>
+              </button>
+            </div>
+            <div className="ribbon-group-label">{zhihuLabels.title}</div>
+          </div>
+        </>
+      )}
 
       <div className="ribbon-sep" />
 

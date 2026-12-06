@@ -10,6 +10,7 @@ const labels = {
   savedTest: "測試已儲存憑證",
   sessionStorage: "僅儲存於此工作階段，重啟後需重新輸入。",
   systemStorage: "由系統加密儲存",
+  refreshQuota: "重新整理額度",
   quota: "今日免費額度",
   unknown: "未知",
   off: "已停用",
@@ -27,6 +28,7 @@ const labels = {
   hotList: "知乎熱門榜",
   creator: "本人作品與留言",
   zhida: "知乎直答",
+  connection: "連線狀態",
 } satisfies Record<keyof typeof zh, string>
 
 export default labels

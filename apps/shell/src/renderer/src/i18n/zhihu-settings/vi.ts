@@ -10,6 +10,7 @@ const labels = {
   savedTest: "Kiểm tra khóa đã lưu",
   sessionStorage: "Chỉ dùng trong phiên này. Nhập lại khóa sau khi khởi động lại.",
   systemStorage: "Được hệ thống mã hóa",
+  refreshQuota: "Làm mới hạn mức",
   quota: "Hạn mức miễn phí hôm nay",
   unknown: "Không rõ",
   off: "Đã tắt",
@@ -27,6 +28,7 @@ const labels = {
   hotList: "Xu hướng Zhihu",
   creator: "Nội dung và bình luận của tôi",
   zhida: "Zhihu Zhida",
+  connection: "Kết nối",
 } satisfies Record<keyof typeof zh, string>
 
 export default labels

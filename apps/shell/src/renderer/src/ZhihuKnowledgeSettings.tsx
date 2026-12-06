@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ConfirmDialog, InsetRow, InsetSection, SwitchToggle } from '@neuprose/ui'
+import { ConfirmDialog, InsetRow, InsetSection, SwitchToggle, V2Icon } from '@neuprose/ui'
 import type { ZhihuCapability, ZhihuFailureCode, ZhihuQuotaReport, ZhihuResult, ZhihuStatus } from '@neuprose/ui/zhihu-knowledge'
 import { useI18n } from './locale'
 import { zhihuSettingsLabels } from './i18n/strings-zhihu-settings'
+import './zhihu-settings.css'
 
 const CAPABILITIES = [
   ['search', 'search'], ['answers', 'answers'], ['questions', 'questions'],
@@ -118,9 +119,20 @@ export function ZhihuKnowledgeSettings() {
       default: return labels.unknown
     }
   }
+  const connectionTone = report || connection === 'connected' ? 'ok'
+    : connection === 'auth' || connection === 'unavailable' ? 'err' : 'idle'
+  const capabilityTone = (route: ZhihuCapability) => {
+    switch (status?.capabilities[route]) {
+      case 'available': return 'ok'
+      case 'permission': case 'quotaExceeded': case 'unavailable': return 'err'
+      case 'unverified': return 'warn'
+      default: return 'idle'
+    }
+  }
   const button = 'as-v2-btn as-v2-btn--sm set-btn'
+  const openExternal = window.zhihuKnowledge?.openExternal
   return <>
-    <InsetSection title="Zhihu · 知乎" footer={labels.testHint}>
+    <InsetSection className="zk-section" title="Zhihu · 知乎" footer={labels.testHint}>
       <InsetRow label={labels.enable} control={<SwitchToggle checked={enabled} ariaLabel={labels.enable}
         disabled={!api || mutationPending} onChange={next => {
           if (status?.configured && api) void update(() => api.setEnabled(next))
@@ -128,46 +140,59 @@ export function ZhihuKnowledgeSettings() {
         }} />} />
       <InsetRow label={<label htmlFor="zhihu-access-secret">Access Secret</label>}
         description={status?.storage === 'session' ? labels.sessionStorage : status?.storage === 'system' ? labels.systemStorage : undefined}
-        control={<input id="zhihu-access-secret" className="as-v2-input as-v2-input--compact set-input"
+        control={<input id="zhihu-access-secret" className="as-v2-input as-v2-input--compact set-input zk-secret"
           type="password" autoComplete="new-password" spellCheck={false} maxLength={4096}
           value={draft} placeholder={status?.configured ? '••••••••' : undefined} disabled={!api || mutationPending}
           onChange={event => { cancelTest(); setReport(undefined); setError(undefined); setDraft(event.currentTarget.value) }} />} />
-      <InsetRow label={connectionText} description={issue ? <span role="status">
+      <InsetRow label={labels.connection} description={issue ? <span role="status" className="zk-issue">
         {issue === 'auth' || issue === 'invalidInput' ? labels.clockHint : issue === 'permission' ? labels.restricted
           : issue === 'quotaExceeded' ? labels.exhausted : labels.unavailable} <bdi>({issue})</bdi>
-      </span> : undefined} control={<div className="set-limit-controls">
-        <button type="button" className={button} disabled={!window.zhihuKnowledge?.openExternal}
-          onClick={() => void window.zhihuKnowledge?.openExternal?.('https://developer.zhihu.com/profile')}>{labels.keyLink}</button>
-        <button type="button" className={button} disabled={!window.zhihuKnowledge?.openExternal}
-          onClick={() => void window.zhihuKnowledge?.openExternal?.('https://developer.zhihu.com/docs?key=zhihu_search')}>{labels.docsLink}</button>
-      </div>} />
+      </span> : undefined} control={<span className={`zk-badge is-${connectionTone}`}>
+        {testPending ? <span className="zk-spin" aria-hidden="true" /> : <span className="zk-dot" aria-hidden="true" />}
+        {connectionText}
+      </span>} />
       <InsetRow label={draft.trim() ? labels.draftTest : labels.savedTest} control={<div className="set-limit-controls">
         {testPending
           ? <button type="button" className={button} onClick={cancelTest}>{t('cancel')}</button>
           : <button type="button" className={button}
             disabled={!api || mutationPending || (!draft.trim() && !status?.configured)}
             onClick={() => void test(!!draft.trim())}>{t('setAiTest')}</button>}
-        <button type="button" className={button} disabled={!api || mutationPending || !draft.trim()}
+        <button type="button" className={`${button} is-primary`} disabled={!api || mutationPending || !draft.trim()}
           onClick={() => api && void update(() => api.save(draft, enabled), true)}>{t('setAiSave')}</button>
-        <button type="button" className={button} disabled={!api || mutationPending || !status?.configured}
+        <button type="button" className={`${button} is-danger-subtle`} disabled={!api || mutationPending || !status?.configured}
           onClick={() => setConfirmRemove(true)}>{t('delete')}</button>
       </div>} />
+      <InsetRow label={<span className="zk-links">
+        <button type="button" className={`${button} is-ghost zk-link`} disabled={!openExternal}
+          onClick={() => void openExternal?.('https://developer.zhihu.com/profile')}>
+          <V2Icon name="external-link" size={13} />{labels.keyLink}</button>
+        <button type="button" className={`${button} is-ghost zk-link`} disabled={!openExternal}
+          onClick={() => void openExternal?.('https://developer.zhihu.com/docs?key=zhihu_search')}>
+          <V2Icon name="external-link" size={13} />{labels.docsLink}</button>
+      </span>} />
     </InsetSection>
-    <InsetSection title={labels.quota}
+    <InsetSection className="zk-section" title={labels.quota}
       footer={quota ? new Intl.DateTimeFormat(dateLocale, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(quota.checkedAt)) : undefined}>
       {QUOTAS.map(([id, label]) => {
         const entry = quota?.items.find(item => item.id === id)
         const fallback = id === 'question_discovery' ? `${labels.questions} / ${labels.answers}` : labels[label]
+        const share = entry?.remaining !== undefined && entry.total ? Math.max(0, Math.min(1, entry.remaining / entry.total)) : undefined
         return <InsetRow key={id} label={entry?.name ?? fallback}
-          control={<bdi>{entry?.remaining === undefined ? labels.unknown : number.format(entry.remaining)}
-            {entry?.total !== undefined && ` / ${number.format(entry.total)}`}</bdi>} />
+          control={<span className="zk-quota">
+            <span className={`zk-meter${share === undefined ? ' is-empty' : share < 0.2 ? ' is-low' : ''}`} aria-hidden="true">
+              <span style={{ width: `${Math.round((share ?? 0) * 100)}%` }} />
+            </span>
+            <bdi className="zk-quota-value">{entry?.remaining === undefined ? labels.unknown : number.format(entry.remaining)}
+              {entry?.total !== undefined && ` / ${number.format(entry.total)}`}</bdi>
+          </span>} />
       })}
-      <InsetRow label={labels.savedTest} control={<button type="button" className={button}
+      <InsetRow label={labels.refreshQuota} control={<button type="button" className={button}
         disabled={!api || mutationPending || testPending || !status?.configured}
-        onClick={() => void test(false)}>{t('setMcpLogRefresh')}</button>} />
+        onClick={() => void test(false)}><V2Icon name="refresh" size={13} />{t('setMcpLogRefresh')}</button>} />
     </InsetSection>
-    <InsetSection title="API">
-      {CAPABILITIES.map(([route, label]) => <InsetRow key={route} label={labels[label]} control={computedState(route)} />)}
+    <InsetSection className="zk-section" title="API">
+      {CAPABILITIES.map(([route, label]) => <InsetRow key={route} label={labels[label]}
+        control={<span className={`zk-badge is-${capabilityTone(route)}`}>{computedState(route)}</span>} />)}
     </InsetSection>
     <ConfirmDialog open={confirmRemove} title={`${t('delete')} Access Secret?`}
       cancelLabel={t('cancel')} confirmLabel={t('delete')} danger

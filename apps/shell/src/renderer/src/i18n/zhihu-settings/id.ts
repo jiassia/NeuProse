@@ -10,6 +10,7 @@ const labels = {
   savedTest: "Uji kredensial tersimpan",
   sessionStorage: "Hanya sesi ini. Masukkan lagi setelah memulai ulang.",
   systemStorage: "Dienkripsi oleh sistem",
+  refreshQuota: "Muat ulang kuota",
   quota: "Kuota gratis hari ini",
   unknown: "Tidak diketahui",
   off: "Dinonaktifkan",
@@ -27,6 +28,7 @@ const labels = {
   hotList: "Tren Zhihu",
   creator: "Konten dan komentar saya",
   zhida: "Zhihu Zhida",
+  connection: "Koneksi",
 } satisfies Record<keyof typeof zh, string>
 
 export default labels

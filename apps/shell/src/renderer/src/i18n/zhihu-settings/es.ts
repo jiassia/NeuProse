@@ -10,6 +10,7 @@ const labels = {
   savedTest: "Probar credencial guardada",
   sessionStorage: "Solo esta sesión. Vuelve a introducir la clave tras reiniciar.",
   systemStorage: "Cifrada por el sistema",
+  refreshQuota: "Actualizar cuota",
   quota: "Cuota gratuita de hoy",
   unknown: "Desconocido",
   off: "Desactivado",
@@ -27,6 +28,7 @@ const labels = {
   hotList: "Tendencias de Zhihu",
   creator: "Mis contenidos y comentarios",
   zhida: "Zhihu Zhida",
+  connection: "Conexión",
 } satisfies Record<keyof typeof zh, string>
 
 export default labels

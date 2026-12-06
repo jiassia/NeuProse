@@ -122,7 +122,7 @@ export function WorkspaceSwitcher(props: WorkspaceMenuProps & { pending?: boolea
   const current = scope.current
   const items = workspaceMenuItems(props)
   return (
-    <div className={`studio-ws-switcher${current ? ' has-workspace' : ''}`}>
+    <div className={`studio-ws-switcher${current ? ' has-workspace' : ''}`} data-tour="workspace">
       <button
         type="button"
         className={`studio-ws-trigger${anchor ? ' is-open' : ''}${current?.unavailable ? ' is-unavailable' : ''}${pending ? ' is-pending' : ''}`}
@@ -261,6 +261,7 @@ export function StudioComposer({
       <form
         className={`studio-composer${focused ? ' is-focused' : ''}${canSend ? ' can-send' : ''}`}
         data-testid="home-composer"
+        data-tour="composer"
         onSubmit={(event) => {
           event.preventDefault()
           submit()
@@ -426,6 +427,7 @@ export function WorkspaceShelf({
         <button
           type="button"
           className="studio-ws-card is-open-card"
+          data-tour="workspace-open"
           style={{ '--studio-i': ordered.length } as CSSProperties}
           onClick={onOpenFolder}
         >
@@ -473,7 +475,7 @@ export function CreateTiles({
   disabled?: boolean
 }) {
   return (
-    <section className="studio-section studio-create" aria-labelledby="studio-create-title">
+    <section className="studio-section studio-create" aria-labelledby="studio-create-title" data-tour="create">
       <header className="studio-section-head">
         <h2 id="studio-create-title" className="studio-section-title">
           {tHome(lang, 'secCreate')}
@@ -551,7 +553,7 @@ export function LibraryTabs({
     requestAnimationFrame(() => ref.current?.querySelectorAll<HTMLElement>('.nav-item')[next]?.focus())
   }
   return (
-    <div ref={ref} className="studio-lib-tabs" role="tablist" aria-label={labels.aria} onKeyDown={onKeyDown}>
+    <div ref={ref} className="studio-lib-tabs" role="tablist" aria-label={labels.aria} data-tour="library" onKeyDown={onKeyDown}>
       <span className="studio-lib-indicator" aria-hidden="true" />
       {(['recent', 'starred'] as const).map((key) => (
         <button
