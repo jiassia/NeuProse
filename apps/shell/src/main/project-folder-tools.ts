@@ -87,17 +87,18 @@ export function projectFolderTools(options: FolderToolsOptions): RuntimeToolDefi
       const disk = diskSource(location.actual, hash)
       version = disk.version
       const pages = disk.review?.status === 'confirmed' ? disk.review.pages : undefined
+      const readableRegions = disk.review?.regions?.filter(region => region.text && !region.feedback?.unreadable) ?? []
       const pageText = (original: string, n: number) => includeReviewedRegions(pages?.[String(n)] ?? original,
-        disk.review?.regions?.filter(region => region.page === n) ?? [])
+        readableRegions.filter(region => region.page === n))
       if (page !== undefined && pages?.[String(page)] !== undefined) {
         text = pageText('', page)
         textOrigin = 'user-confirmed'
       } else if (page !== undefined) {
         text = pageText((await pdfToTextPages(bytes, Infinity, page))[0] ?? '', page)
-        textOrigin = disk.review?.regions?.some(region => region.page === page) ? 'includes-user-confirmed' : 'pdf-text'
+        textOrigin = readableRegions.some(region => region.page === page) ? 'includes-user-confirmed' : 'pdf-text'
       } else if (pages) {
         text = (await pdfToTextPages(bytes)).map((native, index) => pageText(native, index + 1)).join('\n\n')
-        textOrigin = 'includes-user-confirmed'
+        textOrigin = Object.keys(pages).length || readableRegions.length ? 'includes-user-confirmed' : 'pdf-text'
       } else if (/\.(?:snippet|workflow|evidence)\.json$/i.test(location.path)) {
         if (bytes.length > 2_000_000) throw new RuntimeError('PAYLOAD_LIMIT', 'This writing record exceeds 2 MB.')
         text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)

@@ -16,7 +16,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   RuntimeError,
   scopeKey,
@@ -255,14 +255,22 @@ export function createFileBroker(options: FileBrokerOptions) {
           const project = options.projectDirectory?.(context.scope)
           const name = project && mode === 'create' && input.destination === undefined ? basename(source) : stringArg(input.destination, 'destination')
           const location = project ? resolve(project, name) : name
-          const decision = policy.check(location, mode)
-          if (project && decision.grant.kind !== 'authorized-folder') throw new RuntimeError('CAPABILITY_DENIED', 'Final documents must be saved inside the selected folder.')
-          const destination = decision.path
+          const checkDestination = () => {
+            const decision = policy.check(location, mode)
+            if (project) {
+              const relativeToProject = relative(canonicalPath(project), decision.path)
+              if (decision.grant.kind !== 'authorized-folder' || !relativeToProject || relativeToProject === '..' ||
+                relativeToProject.startsWith('..' + sep) || isAbsolute(relativeToProject))
+                throw new RuntimeError('CAPABILITY_DENIED', 'Final documents must be saved inside the selected folder.')
+            }
+            return decision.path
+          }
+          const destination = checkDestination()
           if ((options.openDocumentPaths ? await options.openDocumentPaths() : []).some((p) => { try { return same(canonicalPath(p), destination) } catch { return false } }))
             throw new RuntimeError('CAPABILITY_DENIED', 'This document is open in an editor; save it with office_save.')
           if (!existsSync(dirname(destination))) throw new RuntimeError('RESOURCE_UNAVAILABLE', `Destination folder does not exist: ${dirname(destination)}`)
           assertActive(context, 'commit files')
-          if (policy.check(location, mode).path !== destination) throw new RuntimeError('CONFLICT', 'Destination moved during commit.')
+          if (checkDestination() !== destination) throw new RuntimeError('CONFLICT', 'Destination moved during commit.')
           const temp = join(dirname(destination), `.neuprose-commit-${randomUUID()}.tmp`)
           try {
             copyFileSync(source, temp, constants.COPYFILE_EXCL)

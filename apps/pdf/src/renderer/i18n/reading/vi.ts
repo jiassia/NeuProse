@@ -1,6 +1,7 @@
 import type zh from './zh'
 
 export default {
+  extractExportWorksheet: 'Xuất sang trang tính Excel mới',
   ocrReviewPartial: "Đã đọc một phần. Trang quét này chưa có văn bản đáng tin cậy.",
   extractRunOcr: "Nhận dạng vùng đã chọn",
   extractUncertainOcr: "Một số kết quả OCR cần đối chiếu với ảnh gốc.",

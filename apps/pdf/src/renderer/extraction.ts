@@ -124,7 +124,7 @@ export async function extractTable(
 }
 
 // Conservative decimal parsing. Keep identifier-like values and unsupported locales as text.
-function numericValue(text: string): number | null {
+export function numericValue(text: string): number | null {
   let value = text.trim().replace(/^−/, '-')
   if (/^\([^()+-]+\)$/.test(value)) value = '-' + value.slice(1, -1).trim()
   const percent = value.endsWith('%')

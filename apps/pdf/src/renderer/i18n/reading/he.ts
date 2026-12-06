@@ -1,6 +1,7 @@
 import type zh from './zh'
 
 export default {
+  extractExportWorksheet: 'ייצוא לגיליון Excel חדש',
   ocrReviewPartial: "הקריאה חלקית. עדיין אין טקסט מהימן בדף הסרוק הזה.",
   extractRunOcr: "זיהוי האזור שנבחר",
   extractUncertainOcr: "יש לבדוק חלק מתוצאות הזיהוי מול התמונה המקורית.",

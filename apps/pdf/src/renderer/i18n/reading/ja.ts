@@ -1,6 +1,7 @@
 import type zh from './zh'
 
 export default {
+  extractExportWorksheet: 'Excel の新しいシートに書き出す',
   ocrReviewPartial: "一部のみ読み取り済みです。このスキャンページには信頼できる文字がありません。",
   extractRunOcr: "選択範囲を文字認識",
   extractUncertainOcr: "一部の文字認識結果を確認してください。元の画像と照合できます。",

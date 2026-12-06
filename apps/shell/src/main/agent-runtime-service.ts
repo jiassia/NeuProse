@@ -2,7 +2,7 @@ import { cancelledStart, waitForRuntime } from '../../../../packages/agent-runti
 import { randomUUID } from 'node:crypto'
 import { basename, normalize, resolve } from 'node:path'
 import type { WebContents } from 'electron'
-import { ConversationIndex, type DocumentIdentity } from '@neuprose/project-store'
+import { ConversationIndex, INITIAL_DOCUMENT_CONVERSATION, type DocumentIdentity } from '@neuprose/project-store'
 import {
   parseAgentUiCommand,
   parseProjectCitation,
@@ -52,6 +52,7 @@ export interface RuntimeDocumentDescriptor {
   kind: DocumentKind
   title: string
   filePath?: string
+  projectDirectory?: string
   stableCreationKey?: string
 }
 
@@ -228,12 +229,14 @@ interface ClientBinding {
   wc: WebContents
   document: DocumentIdentity
   path?: string
+  projectDirectory?: string
   stableCreationKey?: string
   epoch: number
   workspaceInvalidated?: boolean
   workspaceFence?: Promise<void>
   selectedConversationId?: string
   projectWorkspaceId?: string
+  initialProjectWorkspaceId?: string
   conversationView?: AgentConversationView
   unsubscribe?: () => void
   pendingEvents: RuntimeEvent[]
@@ -470,9 +473,9 @@ export class AgentRuntimeService {
       previous &&
       !copySource &&
       !previous.workspaceInvalidated &&
-      previous.stableCreationKey === descriptor.stableCreationKey &&
       !previous.path &&
       descriptor.filePath &&
+      (previous.stableCreationKey === descriptor.stableCreationKey || descriptor.stableCreationKey === undefined) &&
       this.runtimeDocumentKind(previous.document) === descriptor.kind
     ) {
       if (bindExisting) this.host.bind(wc, previous.document, previous.epoch)
@@ -483,6 +486,8 @@ export class AgentRuntimeService {
         title: descriptor.title,
       })
       previous.path = descriptor.filePath
+      previous.stableCreationKey = descriptor.stableCreationKey
+      this.joinProjectOnFirstSave(previous)
       return previous
     }
     if (previous) {
@@ -507,6 +512,7 @@ export class AgentRuntimeService {
       wc,
       document,
       path: descriptor.filePath,
+      projectDirectory: descriptor.projectDirectory,
       stableCreationKey: descriptor.stableCreationKey,
       epoch: hostEpoch,
       pendingEvents: [],
@@ -519,12 +525,14 @@ export class AgentRuntimeService {
     this.clients.set(wc.id, client)
     const memberships = this.host.index.listDocumentWorkspaces(ACCOUNT, document.documentId)
     const activeFolder = this.host.index.activeWorkspace(ACCOUNT)
-    if (!copySource && activeFolder && (isHomeWorkspace || (client.path && isInsideRoot(activeFolder.directory, client.path)))) {
+    const projectPath = client.path ?? client.projectDirectory
+    if (!copySource && activeFolder && (isHomeWorkspace || (projectPath && isInsideRoot(activeFolder.directory, projectPath)))) {
       this.enterFolder(client, activeFolder.projectWorkspaceId)
       this.host.attachLegacy?.(wc, document, descriptor.filePath, client.selectedConversationId)
       this.observeClientContents(wc)
       return client
     }
+    if (!copySource && activeFolder && !projectPath) client.initialProjectWorkspaceId = activeFolder.projectWorkspaceId
     if (memberships.length === 1) client.projectWorkspaceId = memberships[0]!.projectWorkspaceId
     if (copySource) this.continueInCopy(copySource, client)
     const listed = this.host.index.listConversations({
@@ -537,7 +545,7 @@ export class AgentRuntimeService {
         const created = this.host.index.createConversation({
           accountScope: ACCOUNT,
           documentId: document.documentId,
-          creationKey: 'initial-conversation',
+          creationKey: INITIAL_DOCUMENT_CONVERSATION,
           title: '新会话',
         })
         client.selectedConversationId = created.conversationId
@@ -659,13 +667,25 @@ export class AgentRuntimeService {
     this.watch(client, selected.conversationId)
   }
 
+  private joinProjectOnFirstSave(client: ClientBinding): void {
+    const initialProject = client.initialProjectWorkspaceId
+    delete client.initialProjectWorkspaceId
+    if (!initialProject || !client.path || client.conversationView || client.projectWorkspaceId) return
+    const active = this.host.index.activeWorkspace(ACCOUNT)
+    if (active?.projectWorkspaceId !== initialProject || !isInsideRoot(active.directory, client.path)) return
+    if (client.selectedConversationId && ([...this.pendingStarts].some(start => start.wc === client.wc) ||
+      this.host.runtime().replay(this.scope(client, client.selectedConversationId)).runs.length)) return
+    this.enterFolder(client, initialProject)
+  }
+
   private syncFolderTabs(client: ClientBinding): void {
     const id = client.projectWorkspaceId
     if (!id || client.conversationView !== 'workspace') return
     const folder = this.host.index.getWorkspace(ACCOUNT, id)
     for (const peer of this.clients.values()) {
       if (peer === client || peer.wc.isDestroyed() || !this.host.sharesWindow?.(client.wc, peer.wc)) continue
-      if (this.runtimeDocumentKind(peer.document) !== 'workspace' && !(peer.path && isInsideRoot(folder.directory, peer.path))) continue
+      const projectPath = peer.path ?? peer.projectDirectory
+      if (this.runtimeDocumentKind(peer.document) !== 'workspace' && !(projectPath && isInsideRoot(folder.directory, projectPath))) continue
       this.enterFolder(peer, id)
       this.queueRefresh(peer, true)
     }
@@ -813,7 +833,9 @@ export class AgentRuntimeService {
       ? this.scope(previous, previous.selectedConversationId)
       : undefined
     if (!moved) {
-      const nextTitle = this.host.describe(wc)?.title ?? previous.document.title
+      const descriptor = this.host.describe(wc)
+      const nextTitle = descriptor?.title ?? previous.document.title
+      const firstSave = previous.path === undefined
       const unchanged = previous.path === path && previous.document.title === nextTitle
       try {
         previous.document = this.host.index.bindLocation({
@@ -824,6 +846,10 @@ export class AgentRuntimeService {
           title: nextTitle,
         })
         previous.path = path
+        if (firstSave) {
+          if (descriptor?.filePath === path) previous.stableCreationKey = descriptor.stableCreationKey
+          this.joinProjectOnFirstSave(previous)
+        }
         if (!unchanged || previous.unsubscribe) await this.refresh(previous)
         return
       } catch (error) {
@@ -2244,7 +2270,7 @@ export class AgentRuntimeService {
           const directory = await this.host.pickWorkspaceDirectory?.(client.wc)
           if (!directory) return { ok: true }
           const workspace = this.host.index.createWorkspace({ accountScope: ACCOUNT, directory })
-          this.host.index.linkFolderHistories(workspace)
+          this.host.index.linkFolderHistories(workspace, scope => this.host.runtime().replay(scope, undefined, 1).runs.length > 0)
           this.enterFolder(client, workspace.projectWorkspaceId)
           this.host.index.selectWorkspace(ACCOUNT, workspace.projectWorkspaceId)
           this.syncFolderTabs(client)
@@ -2317,7 +2343,7 @@ export class AgentRuntimeService {
             value: command.value.trim(), appliesTo: command.appliesTo?.trim() ?? '',
             ...(command.storyKind ? { storyKind: command.storyKind, storyOrder: command.storyOrder } : {}),
             ...(command.exceptions ? { exceptions: command.exceptions.trim() } : {}), ...(source ? { source } : {}),
-          } : undefined)
+          } : undefined, command.newLabel)
           this.refreshAll(client.wc.id)
           break
         }
@@ -2409,6 +2435,7 @@ export class AgentRuntimeService {
               ? { projectWorkspaceId: client.projectWorkspaceId } : {}),
           })
           if (command.background) return { ok: true, conversationId: created.conversationId }
+          client.conversationView ??= 'document'
           client.selectedConversationId = created.conversationId
           this.watch(client, created.conversationId)
           this.syncFolderTabs(client)
@@ -2425,6 +2452,7 @@ export class AgentRuntimeService {
             this.host.index.selectConversation(selection)
           }
           this.host.index.selectConversation(this.scope(client, command.conversationId))
+          client.conversationView ??= 'document'
           client.selectedConversationId = command.conversationId
           this.watch(client, command.conversationId)
           this.syncFolderTabs(client)
@@ -2490,6 +2518,7 @@ export class AgentRuntimeService {
               providerDisclosure: 'allowed-by-task-policy',
             })
           }
+          client.conversationView ??= 'document'
           client.selectedConversationId = branch.conversationId
           this.watch(client, branch.conversationId)
           notice = '已创建会话分支并记录来源。旧工具操作不会重新执行。'

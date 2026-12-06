@@ -2056,6 +2056,9 @@ export function App({
         ) {
           return
         }
+        // Background hydration and viewport changes do not edit the quoted cells.
+        // Invalidate frozen quotes on the same persisted edits that the journal records.
+        clearAiScope()
         const state = lazyWorkbookRef.current
         if (!state) {
 
@@ -2956,7 +2959,6 @@ export function App({
       runtime.univerAPI.Event.CommandExecuted,
       (event) => {
         if (!event.id.includes('mutation')) return
-        clearAiScope()
         if (contentTimer) clearTimeout(contentTimer)
         contentTimer = setTimeout(recomputeSheetContent, 200)
       },

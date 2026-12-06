@@ -35,7 +35,7 @@ const api: MarkdownApi = {
   consumeHeadlessExport: () => ipcRenderer.invoke(MARKDOWN_CHANNELS.consumeHeadlessExport),
   headlessExportDone: (result: { ok: boolean; error?: string }) =>
     ipcRenderer.send(MARKDOWN_CHANNELS.headlessExportDone, result),
-  readFile: (path) => ipcRenderer.invoke(MARKDOWN_CHANNELS.readFile, path),
+  readFile: (path, observeOnly) => ipcRenderer.invoke(MARKDOWN_CHANNELS.readFile, path, observeOnly),
   save: (request) => ipcRenderer.invoke(MARKDOWN_CHANNELS.save, request),
   setDirty: (dirty) => ipcRenderer.send(MARKDOWN_CHANNELS.dirtyChanged, dirty),
   onSaveRequest: (handler) => {
@@ -66,7 +66,7 @@ const api: MarkdownApi = {
     ipcRenderer.on(MARKDOWN_CHANNELS.fileChangedOnDisk, listener)
     return () => ipcRenderer.removeListener(MARKDOWN_CHANNELS.fileChangedOnDisk, listener)
   },
-  ackFileChangedOnDisk: () => ipcRenderer.send(MARKDOWN_CHANNELS.ackFileChangedOnDisk),
+  ackFileChangedOnDisk: (adopted) => ipcRenderer.send(MARKDOWN_CHANNELS.ackFileChangedOnDisk, adopted),
   pickImage: () => ipcRenderer.invoke(MARKDOWN_CHANNELS.pickImage),
   saveImage: (data) => ipcRenderer.invoke(MARKDOWN_CHANNELS.saveImage, data),
   checkResourcePaths: paths => ipcRenderer.invoke(MARKDOWN_CHANNELS.checkResourcePaths, paths),

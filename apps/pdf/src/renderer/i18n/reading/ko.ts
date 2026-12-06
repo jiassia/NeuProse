@@ -1,6 +1,7 @@
 import type zh from './zh'
 
 export default {
+  extractExportWorksheet: '새 Excel 워크시트로 내보내기',
   ocrReviewPartial: "일부만 읽었습니다. 이 스캔 페이지에는 아직 신뢰할 수 있는 텍스트가 없습니다.",
   extractRunOcr: "선택 영역 문자 인식",
   extractUncertainOcr: "일부 문자 인식 결과는 원본을 확인해야 합니다.",

@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 import { PDFDocument, rgb } from 'pdf-lib'
 import { PNG } from 'pngjs'
+import JSZip from 'jszip'
 import { closeAndSaveVideo, launchShell, waitForPageWithUrl } from './helpers'
 
 async function extractionPanel(renderer: Page) {
@@ -62,7 +63,9 @@ test('table candidates can be located, corrected, confirmed and exported as nume
     await cell(4, 2).fill('765.50')
     await expect(pane.getByText('The last-row totals differ in columns 2.')).toHaveCount(0)
     const exportButton = pane.getByRole('button', { name: 'Export reviewed CSV' })
+    const workbookButton = pane.getByRole('button', { name: 'Export to a new Excel worksheet' })
     await expect(exportButton).toBeDisabled()
+    await expect(workbookButton).toBeDisabled()
     for (const checkbox of await pane.getByRole('checkbox').all()) await checkbox.check()
     await expect(exportButton).toBeEnabled()
     await cell(4, 2).fill('765.5')
@@ -72,6 +75,22 @@ test('table candidates can be located, corrected, confirmed and exported as nume
     await expect.poll(() => readFile(output, 'utf8').catch(() => '')).toBe(
       '\uFEFF"Metric","Amount (USD)","Share"\r\n"Net",-1234.5,0.25\r\n"Extra",2000,""\r\n"Total",765.5,0.25\r\n',
     )
+    const workbook = info.outputPath('reviewed.xlsx')
+    await running.app.evaluate(({ dialog }, filePath) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+    }, workbook)
+    await workbookButton.click()
+    await expect(renderer.getByText(workbook + ' · PDF', { exact: false })).toBeVisible()
+    const before = await JSZip.loadAsync(await readFile(workbook))
+    const sheet = await before.file('xl/worksheets/sheet1.xml')!.async('string')
+    expect(sheet).toMatch(/r="B2"[^>]*>\s*<v>-1234\.5<\/v>/)
+    expect(sheet).toMatch(/r="C2"[^>]*>\s*<v>0\.25<\/v>/)
+    await workbookButton.click()
+    await expect(renderer.getByText(workbook + ' · PDF 2', { exact: false })).toBeVisible()
+    const after = await JSZip.loadAsync(await readFile(workbook))
+    expect(await after.file('xl/worksheets/sheet1.xml')!.async('string')).toBe(sheet)
+    expect(await after.file('xl/workbook.xml')!.async('string')).toContain('name="PDF 2"')
+    expect(await after.file('xl/worksheets/sheet2.xml')!.async('string')).toContain('-1234.5')
     await running.app.evaluate(({ dialog }, target) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: target })
     }, source)

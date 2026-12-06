@@ -1,4 +1,4 @@
-import { accessSync, constants, statSync } from 'node:fs'
+import { accessSync, closeSync, constants, openSync, statSync } from 'node:fs'
 import { basename, isAbsolute, resolve } from 'node:path'
 import type { FolderRoot } from '../shared/home-api'
 
@@ -35,17 +35,21 @@ export function withoutExtraRoot(extras: readonly string[], path: string): strin
 }
 
 export function describeExtraRoot(path: string): FolderRoot {
-  let readable = false
-  let usable = false
+  const root: FolderRoot = { path, name: basename(path) || path, readable: false, usable: false, removable: true }
   try {
-    readable = statSync(path).isDirectory()
-    if (readable) {
+    if (!statSync(path).isDirectory()) return root
+    if (process.platform === 'win32') {
+      // Windows accessSync does not check the directory ACL. Open handles without
+      // creation or truncation so Windows checks access without changing the folder.
+      closeSync(openSync(path, constants.O_RDONLY))
+      root.readable = true
+      closeSync(openSync(path, constants.O_WRONLY))
+    } else {
       accessSync(path, constants.R_OK)
+      root.readable = true
       accessSync(path, constants.W_OK)
-      usable = true
     }
-  } catch {
-
-  }
-  return { path, name: basename(path) || path, usable, readable, removable: true }
+    root.usable = true
+  } catch { /* Retain any confirmed read access. */ }
+  return root
 }

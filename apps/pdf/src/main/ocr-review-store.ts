@@ -10,9 +10,13 @@ const validRect = (r: unknown): r is PdfReviewedRegion['rect'] => Array.isArray(
   r.every(value => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1_000_000) && r[0] < r[2] && r[1] < r[3]
 function validRegion(value: unknown): value is PdfReviewedRegion {
   if (!value || typeof value !== 'object') return false
-  const { id, page, rect, text, recognition } = value as PdfReviewedRegion
+  const { id, page, rect, text, recognition, feedback } = value as PdfReviewedRegion
+  if (feedback !== undefined && (!feedback || typeof feedback.unreadable !== 'boolean' ||
+      typeof feedback.target !== 'string' || feedback.target.length > 2048 ||
+      !['pending', 'modified', 'responded', 'retained'].includes(feedback.status))) return false
   if (typeof id !== 'string' || !regionId.test(id) || !Number.isSafeInteger(page) || page < 1 || page > 999999 ||
-      !validRect(rect) || typeof text !== 'string' || !text.trim() || text.length > 4000) return false
+      !validRect(rect) || typeof text !== 'string' || text.length > 4000 ||
+      (feedback?.unreadable ? text !== '' : !text.trim())) return false
   if (recognition === undefined) return true
   return !!recognition && ['recognized', 'empty', 'unavailable'].includes(recognition.status) && Array.isArray(recognition.lines) &&
     recognition.lines.length <= 100 && recognition.lines.every(line => line && typeof line.text === 'string' && line.text.length <= 400 &&
@@ -61,8 +65,10 @@ export function writePdfRegionReview(userData: string, path: string, sha: string
   if (typeof id !== 'string' || !regionId.test(id) || (region !== null && (!validRegion(region) || region.id !== id)))
     throw new Error('Invalid PDF region correction')
   return writeReview(userData, path, sha, expectedRevision, current => {
-    const regions = (current.regions ?? []).filter(item => item.id !== id)
-    if (region !== null) regions.push(region)
+    const regions = [...(current.regions ?? [])]
+    const index = regions.findIndex(item => item.id === id)
+    if (index >= 0) regions.splice(index, 1, ...(region ? [region] : []))
+    else if (region) regions.push(region)
     if (regions.length > 100) throw new Error('PDF region review limit reached')
     return { pages: current.pages, regions }
   })

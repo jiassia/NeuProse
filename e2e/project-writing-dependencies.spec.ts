@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { closeAndSaveVideo, launchShell, waitForPageWithUrl, type LaunchedApp } from './helpers'
+import { handleOptionalTexSetup, closeAndSaveVideo, launchShell, waitForPageWithUrl, type LaunchedApp } from './helpers'
 
 test('LaTeX dependency report follows the main file, locates a child source and survives saving and reopening', async ({}, info) => {
   test.setTimeout(180_000)
@@ -30,11 +30,7 @@ Results.
     app = await launchShell({ userDataDir: profile, openFile: main, lang: 'en', onboardingSeen: true,
       videoDir: 'writing-dependencies', env: { NEUPROSE_LATEX_DISABLE_AUTO_DISCOVERY: '1' } })
     const page = await waitForPageWithUrl(app.app, '://latex/')
-    if (process.platform === 'win32') {
-      const compiler = page.getByRole('dialog', { name: 'Configure TeX Live' })
-      await expect(compiler).toBeVisible()
-      await compiler.getByRole('button', { name: 'Later' }).click()
-    }
+    await handleOptionalTexSetup(page)
     await app.app.evaluate(({ dialog }, path) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
     }, folder)

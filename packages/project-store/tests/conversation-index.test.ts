@@ -34,6 +34,25 @@ function setup() {
 }
 
 describe('durable document and conversation metadata', () => {
+  it('renames only the selected character and retains its recorded passages for review', () => {
+    const { directory, index } = setup()
+    const root = join(directory, 'novel')
+    mkdirSync(root)
+    const id = index.createWorkspace({ accountScope: 'local', directory: root }).projectWorkspaceId
+    const character = { value: '记者', appliesTo: '章节.md', storyKind: 'character' as const, exceptions: '闪回.md | 学生' }
+    index.updateWorkspaceFact('local', id, '林舒', '', character)
+    index.updateWorkspaceFact('local', id, '同名角色', '', { ...character, value: '学生' })
+    const [original, other] = index.getWorkspace('local', id).facts!
+    const passage = { path: '章节.md', offset: 0, paragraphs: [2], version: 'disk:first', revision: original!.revision }
+    index.recordFactPassages('local', id, '林舒', passage)
+    expect(() => index.updateWorkspaceFact('local', id, '林舒', original!.revision, character, '同名角色')).toThrow('REVISION_CONFLICT')
+    index.updateWorkspaceFact('local', id, '林舒', original!.revision, character, '林澄')
+    const saved = new ConversationIndex(directory).getWorkspace('local', id).facts!
+    expect(saved[0]).toMatchObject({ ...character, label: '林澄', passages: [passage] })
+    expect(saved[0]!.revision).not.toBe(original!.revision)
+    expect(saved[1]).toEqual(other)
+    expect(() => index.updateWorkspaceFact('local', id, '林舒', original!.revision, character, '迟到的名字')).toThrow('REVISION_CONFLICT')
+  })
   it('keeps confirmed terminology local, versioned and editable across restarts', () => {
     const { directory, index } = setup()
     const folders = ['甲', '乙'].map(name => {
@@ -100,6 +119,29 @@ describe('durable document and conversation metadata', () => {
     expect(index.conversationProjectWorkspaceId(scopes[1]!)).toBeUndefined()
     expect(index.listConversations({ ...scopes[0]!, projectWorkspaceId: project.projectWorkspaceId }).items).toHaveLength(1)
     expect(index.getConversation(scopes[1]!).title).toBe('修订')
+  })
+  it('leaves automatic empty conversations with their documents and migrates authored or used histories', () => {
+    const { index, directory } = setup()
+    const folder = join(directory, 'existing-workbooks')
+    mkdirSync(folder)
+    const project = index.createWorkspace({ accountScope: 'local', directory: folder })
+    const scopes = ['only-prewarmed', 'has-run', 'linked-legacy', 'user-created'].map(name => {
+      const location = join(folder, `${name}.xlsx`)
+      writeFileSync(location, 'original worksheet')
+      const doc = index.openDocument({ accountScope: 'local', kind: 'sheets', title: name, location, creationKey: name })
+      const thread = index.createConversation({ accountScope: 'local', documentId: doc.documentId, title: '新会话',
+        creationKey: name === 'user-created' ? 'clicked-new-thread' : 'initial-conversation' })
+      return { accountScope: 'local', documentId: doc.documentId, workspaceId: doc.workspaceId, conversationId: thread.conversationId }
+    })
+    const [automatic, activeHistory, legacy, userCreated] = scopes
+    index.ensureSegment(automatic, { provisioningKey: 'dsh-root-v1', storageHomeId: 'neuprose-runtime-v1' })
+    index.linkLegacyHistory(legacy, { resourceId: 'older-project-notes', sourceHash: '8'.repeat(64) })
+    index.linkFolderHistories(project, scope => scope.conversationId === activeHistory.conversationId)
+    index.linkFolderHistories(project, scope => scope.conversationId === activeHistory.conversationId)
+    expect(index.conversationProjectWorkspaceId(automatic)).toBeUndefined()
+    expect(index.getConversation(automatic).title).toBe('新会话')
+    expect(index.listConversations({ ...activeHistory, projectWorkspaceId: project.projectWorkspaceId }).items.map(item => item.conversationId).sort())
+      .toEqual([activeHistory, legacy, userCreated].map(item => item.conversationId).sort())
   })
   it('reopens relinked workspaces by stable ID and rejects directory collisions', () => {
     const { directory, index, scope } = setup()

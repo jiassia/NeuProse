@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Lang } from '@neuprose/i18n'
 import { macroStrings } from './macro-strings'
-import { bareMathUses } from '../language/latex-format'
+import { mathRenameStrings } from './math-strings'
 import { createRenamePlan, targetAt, type RenameOccurrence, type RenamePlan, type RenameSnapshot, type RenameTarget } from './rename'
 import './rename.css'
 
@@ -17,9 +17,10 @@ type Props = {
 function strings(lang: Lang) {
   const zh = lang === 'zh' || lang === 'zh-TW'
   const [macro, noTarget, macroScope] = macroStrings[lang]
+  const [math, mathCandidates, mathScope, mathInvalid] = mathRenameStrings[lang]
   return zh ? {
     title: '重命名引用', loading: '正在检查项目文件和未保存的编辑…', error: '无法检查项目', close: '关闭',
-    label: '标签', citation: '文献键', macro, oldName: '原名称', newName: '新名称', noTarget,
+    label: '标签', citation: '文献键', macro, math, mathCandidates, mathScope, mathInvalid, oldName: '原名称', newName: '新名称', noTarget,
     root: '请先选择项目主文档。', partial: '项目索引不完整，请缩小项目范围后重试。',
     file: '文件无法检查', dependency: '关联文件无法确定', invalid: '请输入有效的名称，名称不能包含空白、逗号或 TeX 特殊字符。',
     same: '请输入与原名称不同的新名称。', unrepresentable: '部分键包含跨注释的文本，无法安全替换。',
@@ -33,7 +34,7 @@ function strings(lang: Lang) {
     unsaved: '含未保存编辑',
   } : {
     title: 'Rename references', loading: 'Checking project files and unsaved edits…', error: 'Unable to check the project', close: 'Close',
-    label: 'Label', citation: 'Citation key', macro, oldName: 'Current name', newName: 'New name', noTarget,
+    label: 'Label', citation: 'Citation key', macro, math, mathCandidates, mathScope, mathInvalid, oldName: 'Current name', newName: 'New name', noTarget,
     root: 'Choose a project root document first.', partial: 'The project index is incomplete. Reduce the project scope and try again.',
     file: 'Cannot inspect file', dependency: 'Cannot resolve dependency', invalid: 'Enter a valid name without whitespace, commas or TeX special characters.',
     same: 'Enter a different name.', unrepresentable: 'A key crosses a comment and cannot be replaced safely.',
@@ -51,6 +52,7 @@ function strings(lang: Lang) {
 function problemText(problem: string, s: ReturnType<typeof strings>): string {
   const labels: Record<string, string> = {
     root: s.root, partial: s.partial, 'invalid-name': s.invalid, 'same-name': s.same,
+    'math-invalid': s.mathInvalid,
     unrepresentable: s.unrepresentable, 'duplicate-definition': s.duplicate,
     'missing-definition': s.missing, 'name-conflict': s.conflict, 'macro-scope': s.macroScope,
   }
@@ -69,6 +71,7 @@ export function RenameDialog({ lang, fileId, offset, load, apply, close }: Props
   const [snapshot, setSnapshot] = useState<RenameSnapshot | null>(null)
   const [target, setTarget] = useState<RenameTarget | null>(null)
   const [newName, setNewName] = useState('')
+  const [selectedMath, setSelectedMath] = useState<Set<number>>(() => new Set())
   const [locked, setLocked] = useState<RenamePlan | null>(null)
   const [acknowledged, setAcknowledged] = useState(false)
   const [applied, setApplied] = useState<Set<string>>(() => new Set())
@@ -93,12 +96,8 @@ export function RenameDialog({ lang, fileId, offset, load, apply, close }: Props
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus()
     }
   }, [fileId, offset])
-  const plan = useMemo(() => snapshot && target ? locked ?? createRenamePlan(snapshot, target, newName) : null,
-    [snapshot, target, newName, locked])
-  const bareUses = useMemo(() => {
-    const file = !target && snapshot?.files.find(f => f.fileId === fileId)
-    return file ? bareMathUses(file.text, offset) : []
-  }, [target, snapshot, fileId, offset])
+  const plan = useMemo(() => snapshot && target ? locked ?? createRenamePlan(snapshot, target, newName, selectedMath) : null,
+    [snapshot, target, newName, selectedMath, locked])
   const groups = useMemo(() => {
     const map = new Map<string, RenameOccurrence[]>()
     for (const hit of plan?.occurrences ?? []) {
@@ -126,27 +125,41 @@ export function RenameDialog({ lang, fileId, offset, load, apply, close }: Props
     <div className="latex-dialog__body">
       {loading && <p role="status">{s.loading}</p>}
       {error && <p className="latex-dialog__error" role="alert">{s.error}: {error}</p>}
-      {snapshot && !target && (bareUses.length ? <section><p>{s.warning}</p><ul>{bareUses.map(use =>
-        <li key={use.from}>{use.line} · <code>{use.expression}</code></li>)}</ul></section> :
-        <p role="alert">{snapshot.problems.length ? snapshot.problems.map(item => problemText(item, s)).join(' ') : s.noTarget}</p>)}
+      {snapshot && !target && <p role="alert">{snapshot.problems.length ? snapshot.problems.map(item => problemText(item, s)).join(' ') : s.noTarget}</p>}
       {target && <>
-        <p>{s.scope}</p>
+        <p>{target.kind === 'math' ? s.mathScope : s.scope}</p>
         <div className="latex-dialog__row"><label className="latex-dialog__field">{s.oldName} · {s[target.kind]}
           <input value={target.name} readOnly /></label>
           <label className="latex-dialog__field">{s.newName}<input autoFocus value={newName} disabled={!!locked || pending}
             onChange={event => { setNewName(event.target.value); setAcknowledged(false) }} /></label></div>
+        {plan?.mathCandidates && <fieldset className="latex-rename__warnings">
+          <legend>{s.mathCandidates}</legend>
+          <ul>{plan.mathCandidates.map(hit => <li key={hit.from}><label>
+            <input type="checkbox" checked={selectedMath.has(hit.from)} disabled={!!locked || pending}
+              onChange={event => {
+                const checked = event.target.checked
+                setSelectedMath(current => {
+                  const selected = new Set(current)
+                  if (checked) selected.add(hit.from)
+                  else selected.delete(hit.from)
+                  return selected
+                })
+              }} />
+            <span>{hit.line}:{hit.column} · <code>{hit.before.slice(0, hit.previewOffset)}<strong>{hit.expected}</strong>{hit.before.slice(hit.previewOffset + hit.expected.length)}</code></span>
+          </label></li>)}</ul>
+        </fieldset>}
         {plan && newName && plan.problems.length > 0 && <ul className="latex-rename__problems" role="alert">{plan.problems.map(item => <li key={item}>{problemText(item, s)}</li>)}</ul>}
         {plan && plan.warnings.length > 0 && <div className="latex-rename__warnings"><p>{s.warning}</p>
           <ul>{plan.warnings.map(item => <li key={item}>{item}</li>)}</ul>
           <label><input type="checkbox" checked={acknowledged} disabled={!!locked || pending} onChange={event => setAcknowledged(event.target.checked)} /> {s.acknowledge}</label></div>}
-        {plan && newName && <><p>{s.perFile}</p><p role="status">{s.count(groups.length, plan.occurrences.length)}</p>
+        {plan && newName && <>{target.kind !== 'math' && <p>{s.perFile}</p>}<p role="status">{s.count(groups.length, plan.occurrences.length)}</p>
           <div className="latex-rename__files">{groups.map(([id, hits]) => {
             const file = snapshot?.files.find(item => item.fileId === id)
             return <section key={id} className="latex-rename__file"><header><strong>{hits[0].path}</strong>
               {file?.dirty && <span>{s.unsaved}</span>}
               <button type="button" onClick={() => void applyFile(id, hits)} disabled={!!error || pending || applied.has(id) || !!plan.problems.length || (!!plan.warnings.length && !acknowledged)}>
                 {applied.has(id) ? s.applied : s.apply}</button></header>
-              <ol>{hits.map(hit => <li key={`${hit.from}:${hit.to}`}><div>{hit.line}:{hit.column} · {hit.definition ? s.definition : s.reference} · {hit.command}</div>
+              <ol>{hits.map(hit => <li key={`${hit.from}:${hit.to}`}><div>{hit.line}:{hit.column} · {target.kind === 'math' ? s.math : `${hit.definition ? s.definition : s.reference} · ${hit.command}`}</div>
                 <pre><span>{s.before}: </span>{hit.before}</pre><pre><span>{s.after}: </span>{hit.after}</pre></li>)}</ol></section>
           })}</div></>}
         {pending && <p role="status">{s.pending}</p>}

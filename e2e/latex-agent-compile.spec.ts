@@ -41,7 +41,7 @@ const INVALID_COVER = UPDATED_COVER.replace(
 
 interface ModelRequest {
   stream?: boolean
-  messages: { role: string; content: unknown }[]
+  messages: { role: string; content: unknown; tool_call_id?: string }[]
   tools?: { function?: { name: string } }[]
 }
 
@@ -57,6 +57,8 @@ async function fixture() {
 async function model(options: { held?: number[]; replacement?: string; twoEdits?: boolean } = {}) {
   const requests: ModelRequest[] = []
   const toolResults: string[] = []
+  const receivedToolIds = new Set<string>()
+  const closedRequests = new Set<number>()
   const gates = new Map((options.held ?? []).map((index) => [index, Promise.withResolvers<void>()]))
   const server = createServer(async (request, response) => {
     if (request.method === 'GET' && request.url === '/v1/models') {
@@ -94,7 +96,9 @@ async function model(options: { held?: number[]; replacement?: string; twoEdits?
       const results = payload.messages.slice(latestUser + 1).filter((message) => message.role === 'tool')
       if (results.length === 0) {
         requests.push(payload)
-        await gates.get(requests.length)?.promise
+        const index = requests.length
+        response.once('close', () => closedRequests.add(index))
+        await gates.get(index)?.promise
       }
       if (response.destroyed) return
       const id = `latex-cover-fixture-${requests.length}-${results.length}`
@@ -102,6 +106,7 @@ async function model(options: { held?: number[]; replacement?: string; twoEdits?
         id, created: 1, model: 'latex-fixture-model', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason }],
       })}\n\n`)
       if (results.length > 0) {
+        for (const message of results) if (message.tool_call_id) receivedToolIds.add(message.tool_call_id)
         const report = JSON.stringify(results.at(-1)?.content)
         toolResults.push(report)
         response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
@@ -138,6 +143,8 @@ async function model(options: { held?: number[]; replacement?: string; twoEdits?
   return {
     requests,
     toolResults,
+    receivedToolIds,
+    closedRequests,
     port: (server.address() as AddressInfo).port,
     release(index: number) {
       gates.get(index)?.resolve()
@@ -529,7 +536,9 @@ test('LaTeX Agent rejects a delayed edit after changing files or stopping the ru
     await panel.getByTestId('agent-stop').click()
     await expect(panel.getByTestId('agent-stop')).toBeHidden()
     provider.release(2)
-    expect(provider.toolResults).toHaveLength(1)
+    await expect.poll(() => provider.closedRequests.has(2)).toBe(true)
+    expect([...provider.receivedToolIds]).toEqual(['latex-edit-1'])
+    expect(provider.toolResults.every(result => /HANDLE_STALE|REVISION_CONFLICT|HOST_EPOCH_STALE/.test(result))).toBe(true)
     await expect.poll(() => sourceText(page)).toBe(ORIGINAL)
     expect(await readFile(alpha, 'utf8')).toBe(ORIGINAL)
     expect(await readFile(beta, 'utf8')).toBe(betaText)

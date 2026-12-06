@@ -147,7 +147,22 @@ export async function placeCaretAfter(page: Page, surface: MarkdownSurface, text
     const block = editor.locator('p, li, h1, h2, h3').filter({ hasText: text }).last()
     await expect(block).toBeVisible()
     await block.click()
-    await page.keyboard.press('End')
+    await block.evaluate((element, needle) => {
+      const start = (element.textContent ?? '').indexOf(needle)
+      if (start < 0) throw new Error(`Cannot find caret target ${needle}`)
+      let offset = start + needle.length
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const length = node.textContent?.length ?? 0
+        if (offset <= length) {
+          window.getSelection()!.collapse(node, offset)
+          document.dispatchEvent(new Event('selectionchange'))
+          return
+        }
+        offset -= length
+      }
+      throw new Error('The cursor position is outside the paragraph')
+    }, text)
   }
   return editor
 }

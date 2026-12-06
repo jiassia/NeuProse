@@ -1,6 +1,7 @@
 import type zh from './zh'
 
 export default {
+  extractExportWorksheet: 'Yeni bir Excel çalışma sayfasına aktar',
   ocrReviewPartial: "Kısmen okundu. Bu taranmış sayfada henüz güvenilir metin yok.",
   extractRunOcr: "Seçili bölgeyi tanı",
   extractUncertainOcr: "Bazı OCR sonuçlarını özgün görüntüyle karşılaştırın.",

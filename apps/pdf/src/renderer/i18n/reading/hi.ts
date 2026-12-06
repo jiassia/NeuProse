@@ -1,6 +1,7 @@
 import type zh from './zh'
 
 export default {
+  extractExportWorksheet: 'नई Excel शीट में एक्सपोर्ट करें',
   ocrReviewPartial: "आंशिक पठन। इस स्कैन किए गए पृष्ठ पर अभी विश्वसनीय पाठ नहीं है।",
   extractRunOcr: "चुने हुए क्षेत्र को पहचानें",
   extractUncertainOcr: "कुछ OCR परिणामों की जाँच ज़रूरी है। मूल छवि देखें।",

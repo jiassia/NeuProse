@@ -342,7 +342,7 @@ export type AgentUiCommand =
   | { type: 'workspace.brief'; projectWorkspaceId: string; brief: string; previous: string }
   | { type: 'workspace.style'; projectWorkspaceId: string; action: 'save' | 'activate' | 'remove'; name: string; rules?: string; previous: string }
   | { type: 'workspace.review'; projectWorkspaceId: string; conversationId: string; id: string; revision: string; action: 'open' | 'accept' | 'reject' | 'restore'; replacement?: string }
-  | { type: 'workspace.fact'; projectWorkspaceId: string; label: string; previous: string; value?: string; appliesTo?: string; exceptions?: string; sourceKey?: string; storyKind?: AgentWorkspaceFact['storyKind']; storyOrder?: number }
+  | { type: 'workspace.fact'; projectWorkspaceId: string; label: string; previous: string; value?: string; newLabel?: string; appliesTo?: string; exceptions?: string; sourceKey?: string; storyKind?: AgentWorkspaceFact['storyKind']; storyOrder?: number }
   | { type: 'workspace.openSource'; projectWorkspaceId: string; conversationId: string; sourceKey: string }
   | { type: 'workspace.openAuthoredCitation'; href: string }
   | { type: 'workspace.select'; projectWorkspaceId?: string; view: AgentConversationView }
@@ -569,7 +569,7 @@ export function parseAgentUiCommand(value: unknown): AgentUiCommand {
     'workspace.brief': ['projectWorkspaceId', 'brief', 'previous'],
     'workspace.style': ['projectWorkspaceId', 'action', 'name', 'rules', 'previous'],
     'workspace.review': ['projectWorkspaceId', 'conversationId', 'id', 'revision', 'action', 'replacement'],
-    'workspace.fact': ['projectWorkspaceId', 'label', 'previous', 'value', 'appliesTo', 'exceptions', 'sourceKey', 'storyKind', 'storyOrder'],
+    'workspace.fact': ['projectWorkspaceId', 'label', 'previous', 'value', 'newLabel', 'appliesTo', 'exceptions', 'sourceKey', 'storyKind', 'storyOrder'],
     'workspace.openSource': ['projectWorkspaceId', 'conversationId', 'sourceKey'],
     'workspace.openAuthoredCitation': ['href'],
     'workspace.select': ['projectWorkspaceId', 'view'],
@@ -652,6 +652,8 @@ export function parseAgentUiCommand(value: unknown): AgentUiCommand {
   }
   if (type === 'workspace.fact') {
     string('label', 120)
+    string('newLabel', 120, false)
+    if (input.newLabel !== undefined && (!input.previous || !input.value || input.storyKind !== 'character')) return fail()
     string('value', 600, false)
     string('appliesTo', 240, false)
     string('exceptions', 6000, false)

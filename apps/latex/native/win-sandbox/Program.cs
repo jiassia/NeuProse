@@ -126,7 +126,7 @@ internal static class Program
     sealed class CancelledException : Exception { }
 
     static void CheckCancellation(string work)
-    { if (File.Exists(Path.Combine(work, ".neuprose-cancel"))) throw new CancelledException(); }
+    { if (File.Exists(ExtendedLocalPath(Path.Combine(work, ".neuprose-cancel")))) throw new CancelledException(); }
 
     static int Main(string[] args)
     {
@@ -198,22 +198,26 @@ internal static class Program
     static bool Inside(string parent, string child)
     { return child.StartsWith(parent.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase); }
 
+    // Apply only to canonical local paths at the I/O boundary. Some .NET Framework
+    // file APIs still use the legacy Windows limit with the AppContext switches set.
+    static string ExtendedLocalPath(string path) { return @"\\?\" + path; }
+
     static void Validate(Request r)
     {
         CheckCancellation(r.Work);
-        if (!Directory.Exists(r.Root) || !Directory.Exists(r.Work))
+        if (!Directory.Exists(ExtendedLocalPath(r.Root)) || !Directory.Exists(ExtendedLocalPath(r.Work)))
             throw new ArgumentException("Sandbox directories do not exist.");
         if (String.Equals(r.Root, Path.GetPathRoot(r.Root), StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("The sandbox root must be an application-owned subdirectory.");
         string marker = Path.Combine(r.Root, MarkerName);
-        if (!File.Exists(marker)) throw new ArgumentException("Sandbox root marker is missing or invalid.");
+        if (!File.Exists(ExtendedLocalPath(marker))) throw new ArgumentException("Sandbox root marker is missing or invalid.");
         CheckAncestors(r.Root); CheckAncestors(r.Work); CheckAncestors(marker);
-        if (File.ReadAllText(marker, Encoding.UTF8).Trim() != MarkerText)
+        if (File.ReadAllText(ExtendedLocalPath(marker), Encoding.UTF8).Trim() != MarkerText)
             throw new ArgumentException("Sandbox root marker is missing or invalid.");
         if (!Inside(Path.Combine(r.Root, "builds"), r.Work))
             throw new ArgumentException("The work directory does not match the sandbox layout.");
         if (r.Query != null) return;
-        if (!Directory.Exists(r.Toolchain) || !Inside(Path.Combine(r.Root, "toolchains"), r.Toolchain) ||
+        if (!Directory.Exists(ExtendedLocalPath(r.Toolchain)) || !Inside(Path.Combine(r.Root, "toolchains"), r.Toolchain) ||
             !Inside(r.Toolchain, r.Engine) || !String.Equals(Path.GetFileName(r.Engine), "xelatex.exe", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Build, toolchain and engine paths do not match the sandbox layout.");
         if (Inside(r.Work, r.Toolchain) || Inside(r.Toolchain, r.Work)) throw new ArgumentException("The work and toolchain trees must not overlap.");
@@ -230,7 +234,7 @@ internal static class Program
         if (!String.Equals(r.Engine, Path.Combine(r.Toolchain, "bin", "windows", "xelatex.exe"), StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("The engine must be bin/windows/xelatex.exe in the toolchain.");
         foreach (string suffix in new string[] { ".aux", ".xdv", ".pdf", ".log", ".synctex.gz", ".fls", ".toc", ".out", ".lof", ".lot" })
-            if (File.Exists(Path.Combine(r.Work, "neuprose-output" + suffix))) throw new ArgumentException("The build contains a reserved output name.");
+            if (File.Exists(ExtendedLocalPath(Path.Combine(r.Work, "neuprose-output" + suffix)))) throw new ArgumentException("The build contains a reserved output name.");
         CheckAncestors(r.Toolchain);
     }
 
@@ -271,7 +275,7 @@ internal static class Program
         string current = Path.GetFullPath(path);
         while (!String.IsNullOrEmpty(current))
         {
-            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) throw new ArgumentException("Reparse points are not allowed in sandbox paths.");
+            if ((File.GetAttributes(ExtendedLocalPath(current)) & FileAttributes.ReparsePoint) != 0) throw new ArgumentException("Reparse points are not allowed in sandbox paths.");
             string next = Path.GetDirectoryName(current);
             if (String.IsNullOrEmpty(next) || next == current) break;
             current = next;
@@ -389,7 +393,7 @@ internal static class Program
     static string ToolchainSealPath(Request r)
     {
         string seals = Path.Combine(r.Root, ".neuprose-toolchain-seals");
-        Directory.CreateDirectory(seals);
+        Directory.CreateDirectory(ExtendedLocalPath(seals));
         CheckAncestors(seals);
         return Path.Combine(seals, StringHash(r.Toolchain.ToUpperInvariant()) + ".seal");
     }
@@ -418,10 +422,11 @@ internal static class Program
 
     static void PrepareToolchain(Request r, Request mounted, SecurityIdentifier toolIdentity)
     {
-        string seal = ToolchainSealPath(r);
+        string sealPath = ToolchainSealPath(r);
+        string seal = ExtendedLocalPath(sealPath);
         if (File.Exists(seal))
         {
-            CheckAncestors(seal);
+            CheckAncestors(sealPath);
             BY_HANDLE_FILE_INFORMATION info = FileInformation(seal, false);
             if (info.NumberOfLinks != 1 || info.FileSizeHigh != 0 || info.FileSizeLow > 4096 ||
                 !String.Equals(File.ReadAllText(seal, Encoding.UTF8), ToolchainSeal(r, mounted.Toolchain, toolIdentity), StringComparison.Ordinal))
@@ -495,7 +500,7 @@ internal static class Program
                 bool locked = false;
                 try { locked = gate.WaitOne(0); } catch (AbandonedMutexException) { locked = true; }
                 if (!locked) { gate.Dispose(); continue; }
-                string marker = Path.Combine(root, ".neuprose-drive-" + letter + ".lease");
+                string marker = ExtendedLocalPath(Path.Combine(root, ".neuprose-drive-" + letter + ".lease"));
                 try
                 {
                     if (File.Exists(marker))

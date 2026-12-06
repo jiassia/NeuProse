@@ -565,7 +565,7 @@ export default function App() {
 
   const doSaveSource = useCallback(async (mode: SaveMode): Promise<boolean> => {
     if (statusRef.current !== 'ready' || savingRef.current) return false
-    if (diskNoticeRef.current && !overwriteRef.current) {
+    if (mode !== 'saveAs' && diskNoticeRef.current && !overwriteRef.current) {
 
       setDiskNotice('conflict')
       return false
@@ -580,7 +580,8 @@ export default function App() {
         text: written,
         imageSources: [],
         mode,
-        overwrite: overwriteRef.current,
+        overwrite: mode === 'save' && overwriteRef.current,
+        preserveOriginal: mode === 'saveAs' && diskNoticeRef.current !== null,
       })
       if (result.ok && 'path' in result) {
         diskTextRef.current = written
@@ -1010,7 +1011,7 @@ export default function App() {
       flushSource()
       const current = editorRef.current
       if (!current || statusRef.current !== 'ready' || savingRef.current) return false
-      if (diskNoticeRef.current && !overwriteRef.current) {
+      if (mode !== 'saveAs' && diskNoticeRef.current && !overwriteRef.current) {
         setDiskNotice('conflict')
         return false
       }
@@ -1040,7 +1041,8 @@ export default function App() {
           imageSources,
           mode,
           suggestedName,
-          overwrite: overwriteRef.current,
+          overwrite: mode === 'save' && overwriteRef.current,
+          preserveOriginal: mode === 'saveAs' && diskNoticeRef.current !== null,
           ...(defaultName ? { defaultName } : {}),
         })
         if (result.ok && 'path' in result) {
@@ -1403,23 +1405,24 @@ export default function App() {
     const offDisk = window.markdownApi.onFileChangedOnDisk((changedPath) => {
 
       let awaitingUser = false
+      let adopted: { path: string; text: string } | undefined
       void (async () => {
         try {
           if (changedPath !== filePathRef.current || statusRef.current !== 'ready') return
-          const raw = await window.markdownApi.readFile(changedPath)
+          const raw = await window.markdownApi.readFile(changedPath, true)
           if (changedPath !== filePathRef.current || raw === diskTextRef.current) return
           const dirtyNow = dirtyRef.current || savingRef.current
           if (dirtyNow) {
-            diskTextRef.current = raw
             setDiskNotice('changed')
             awaitingUser = true
             return
           }
           reloadFromDisk(changedPath, raw)
+          adopted = { path: changedPath, text: raw }
         } catch (err) {
           console.error('[markdown] reload after external change failed:', err)
         } finally {
-          if (!awaitingUser) window.markdownApi.ackFileChangedOnDisk()
+          if (!awaitingUser) window.markdownApi.ackFileChangedOnDisk(adopted)
         }
       })()
     })
@@ -1719,6 +1722,9 @@ export default function App() {
           {diskNotice && (
             <div className="disk-notice" role="status">
               <span>{t(diskNotice === 'changed' ? 'diskChangedMsg' : 'diskConflictMsg')}</span>
+              <button type="button" onClick={() => void doSave('saveAs')}>
+                {t('saveAs')}
+              </button>
               <button type="button" onClick={() => void reloadNow()}>
                 {t('diskReload')}
               </button>

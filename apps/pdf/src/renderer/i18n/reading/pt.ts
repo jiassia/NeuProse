@@ -1,6 +1,7 @@
 import type zh from './zh'
 
 export default {
+  extractExportWorksheet: 'Exportar para uma nova planilha do Excel',
   ocrReviewPartial: "Leitura parcial. Esta página digitalizada ainda não tem texto fiável.",
   extractRunOcr: "Reconhecer a região selecionada",
   extractUncertainOcr: "Alguns resultados de OCR requerem verificação na imagem original.",

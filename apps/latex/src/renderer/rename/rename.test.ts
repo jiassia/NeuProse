@@ -8,6 +8,51 @@ function file(path: string, text: string, dirty = false): RenameFile {
 }
 
 describe('explicit reference rename', () => {
+  it('lists safe same-letter candidates and applies only chosen literal math occurrences in the current file as one undo step', () => {
+    const text = [
+      '\\documentclass{article}', '\\usepackage{amsmath}', '\\newcommand{\\hidden}{\\(a\\)}', '\\begin{document}',
+      'A word and a standalone a in prose. \\input{chapter}',
+      'Chosen $a+2=7+a-5$ and unrelated $a+3=11$.',
+      '\\begin{equation}', '\\frac{a}{2}+\\text{data a}+\\label{eq:a}5 % a and $a$', '\\end{equation}',
+      '% $a+9$', '\\verb|$a+10$|', '\\begin{verbatim}', '$a+11$', '\\end{verbatim}',
+      'Unknown macro $a+\\custom{a}$, math word $data$, and terminal $a+12', '\\end{document}',
+    ].join('\n')
+    const snapshot = createRenameSnapshot([file('main.tex', text), file('chapter.tex', 'Other meaning $a+42$.')], 'main.tex')
+    const first = text.indexOf('a+2'), secondInSameFormula = text.indexOf('a-5')
+    const target = targetAt(snapshot, 'main.tex', first)
+    expect(target).toEqual({ kind: 'math', name: 'a', fileId: 'main.tex', from: first })
+    const preview = createRenamePlan(snapshot, target!, 'b')
+    expect(preview.problems).toEqual([])
+    expect(preview.occurrences).toEqual([])
+    expect(preview.mathCandidates?.map(hit => hit.from)).toEqual([first, secondInSameFormula, text.indexOf('a+3'), text.indexOf('{a}{2}') + 1])
+    const chosen = createRenamePlan(snapshot, target!, 'b', new Set([first, secondInSameFormula, text.indexOf('a+9')]))
+    expect(chosen.occurrences.map(hit => hit.from)).toEqual([first, secondInSameFormula])
+    expect(chosen.occurrences.map(hit => hit.after)).toEqual([
+      'Chosen $b+2=7+a-5$ and unrelated $a+3=11$.', 'Chosen $a+2=7+b-5$ and unrelated $a+3=11$.',
+    ])
+    let state = EditorState.create({ doc: text, extensions: [history()] })
+    state = state.update({ changes: chosen.occurrences.map(hit => ({ from: hit.from, to: hit.to, insert: hit.insert })),
+      annotations: [isolateHistory.of('full'), Transaction.userEvent.of('input.rename')] }).state
+    expect(state.doc.toString()).toBe(text.replace('a+2=7+a-5', 'b+2=7+b-5'))
+    expect(undo({ state, dispatch: transaction => { state = transaction.state } })).toBe(true)
+    expect(state.doc.toString()).toBe(text)
+    expect(targetAt(snapshot, 'main.tex', text.indexOf('a+10'))).toBeNull()
+    expect(targetAt(snapshot, 'main.tex', text.indexOf('a+12'))).toBeNull()
+    expect(targetAt(snapshot, 'main.tex', text.indexOf('eq:a') + 2)).toEqual({ kind: 'label', name: 'eq:a' })
+  })
+
+  it('rejects a chosen formula collision but allows the new letter in a different formula', () => {
+    const text = '$a+b$; \\[a+2\\]; prose a and \\(data+a\\).'
+    const snapshot = createRenameSnapshot([file('main.tex', text)], 'main.tex')
+    const target = targetAt(snapshot, 'main.tex', 1)!
+    expect(createRenamePlan(snapshot, target, 'b', new Set([1])).problems).toContain('name-conflict')
+    expect(createRenamePlan(snapshot, target, 'b', new Set([text.indexOf('a+2')])).problems).toEqual([])
+    expect(createRenamePlan(snapshot, target, 'ab', new Set([1])).problems).toContain('math-invalid')
+    expect(createRenamePlan(snapshot, target, 'a', new Set([1])).problems).toContain('same-name')
+    const readOnly = createRenameSnapshot([{ ...file('main.tex', text), readOnly: true }], 'main.tex')
+    expect(createRenamePlan(readOnly, target, 'z', new Set([1])).problems).toContain('read-only:main.tex')
+  })
+
   it('previews a single-file preamble macro across its definition and formula, leaving prose, other names and verbatim untouched', () => {
     const text = '\\documentclass{article}\n\\newcommand{\\cohort}{259}\n\\begin{document}\n' +
       'cohort \\cohortSize $x=\\cohort$ % \\cohort\n\\verb|\\cohort|\n\\begin{verbatim}\n\\cohort\n\\end{verbatim}\n\\end{document}'

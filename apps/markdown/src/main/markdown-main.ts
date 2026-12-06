@@ -763,18 +763,21 @@ function registerMarkdownIpc(): void {
     })
   })
 
-  ipcMain.on(MARKDOWN_CHANNELS.ackFileChangedOnDisk, (e) => {
+  ipcMain.on(MARKDOWN_CHANNELS.ackFileChangedOnDisk, (e, adopted?: { path: string; text: string }) => {
+    if (adopted && typeof adopted.text === 'string' && adopted.path === savePathByWc.get(e.sender.id)) {
+      diskHashByWc.set(e.sender.id, { path: adopted.path, sha256: createHash('sha256').update(adopted.text).digest('hex') })
+    }
     void diskWatcherByWc.get(e.sender.id)?.acknowledge()
   })
 
-  ipcMain.handle(MARKDOWN_CHANNELS.readFile, async (e, path: unknown) => {
+  ipcMain.handle(MARKDOWN_CHANNELS.readFile, async (e, path: unknown, observeOnly?: boolean) => {
     if (typeof path !== 'string' || !allowedByWc.get(e.sender.id)?.has(path)) {
       throw new Error('markdown: path not granted to this view')
     }
     const bytes = await readFile(path)
     const source = bytes.toString('utf8')
     if (path === openPathByWc.get(e.sender.id)) await requireAgentWorkspaceFence(e.sender)
-    if (path === savePathByWc.get(e.sender.id)) diskHashByWc.set(e.sender.id, { path, sha256: createHash('sha256').update(bytes).digest('hex') })
+    if (!observeOnly && path === savePathByWc.get(e.sender.id)) diskHashByWc.set(e.sender.id, { path, sha256: createHash('sha256').update(bytes).digest('hex') })
     return source
   })
 
@@ -878,7 +881,10 @@ function registerMarkdownIpc(): void {
           releaseReservation = reserveNativeDocumentSave(target, `gui-markdown-target:${e.sender.id}:${randomUUID()}`)
         }
         const currentPath = pathAtRequest
-        const isNewPath = currentPath !== target
+        const isNewPath = !currentPath || relative(currentPath, target) !== ''
+        if (!isNewPath && mode === 'saveAs' && request.preserveOriginal) {
+          return { ok: false, error: 'markdown: select a different path to preserve both versions', conflict: true }
+        }
         const imageSources = [...(request.imageSources ?? [])]
         const knownImageSources = new Set(imageSources)
         for (const source of extractMarkdownImageSources(request.text)) {
@@ -927,6 +933,15 @@ function registerMarkdownIpc(): void {
           assertSameNativeTarget()
           if (watcher && request.overwrite !== true && !(await watcher.isCurrent())) {
             return { ok: false, error: 'markdown: file changed on disk', conflict: true }
+          }
+          if (request.overwrite !== true && baselineAtPrepare && relative(target, baselineAtPrepare.path) === '') {
+            const bytes = await readFile(target).catch((error: NodeJS.ErrnoException) => {
+              if (error.code === 'ENOENT') return undefined
+              throw error
+            })
+            if (!bytes || createHash('sha256').update(bytes).digest('hex') !== baselineAtPrepare.sha256) {
+              return { ok: false, error: 'markdown: file changed on disk', conflict: true }
+            }
           }
           assertSameNativeTarget()
         }

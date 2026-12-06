@@ -234,6 +234,7 @@ export interface SaveMarkdownRequest {
   defaultName?: string
 
   overwrite?: boolean
+  preserveOriginal?: boolean
 }
 
 export type SaveMarkdownResult =
@@ -336,7 +337,7 @@ export interface MarkdownApi {
 
   headlessExportDone(result: { ok: boolean; error?: string }): void
 
-  readFile(path: string): Promise<string>
+  readFile(path: string, observeOnly?: boolean): Promise<string>
 
   save(request: SaveMarkdownRequest): Promise<SaveMarkdownResult>
 
@@ -356,7 +357,7 @@ export interface MarkdownApi {
 
   onFileChangedOnDisk(handler: (path: string) => void): () => void
 
-  ackFileChangedOnDisk(): void
+  ackFileChangedOnDisk(adopted?: { path: string; text: string }): void
 
   pickImage(): Promise<string | null>
 

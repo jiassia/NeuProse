@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { createHash } from 'node:crypto'
-import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, join, parse } from 'node:path'
 import { PDFDocument } from 'pdf-lib'
 import { projectCitationHref } from '../packages/agent-runtime/src/ui-contracts'
 import { invoke, snapshot } from './agent-v3-helpers'
@@ -11,7 +12,9 @@ import { closeAndSaveVideo, launchShell, waitForPageWithUrl, type LaunchedApp } 
 test('a selected project conversation and its materials continue in a fresh offline profile', async ({}, info) => {
   test.setTimeout(180_000)
   const source = info.outputPath('原项目')
-  const target = info.outputPath('目标项目')
+  const destinationDirectory = await mkdtemp(join(tmpdir(), 'neuprose-handoff-receiver-'))
+  const target = join(destinationDirectory, '目标项目')
+  info.annotations.push({ type: 'volumes', description: parse(source).root + ' → ' + parse(target).root })
   const ordinaryCopy = info.outputPath('普通副本')
   const sourceProfile = info.outputPath('源配置')
   const targetProfile = info.outputPath('目标配置')
@@ -152,5 +155,6 @@ test('a selected project conversation and its materials continue in a fresh offl
   } finally {
     if (app) await closeAndSaveVideo(app, 'handoff-reopen')
     await provider.close()
+    await rm(destinationDirectory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 })

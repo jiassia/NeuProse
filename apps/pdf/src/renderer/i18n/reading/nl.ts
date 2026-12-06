@@ -1,6 +1,7 @@
 import type zh from './zh'
 
 export default {
+  extractExportWorksheet: 'Exporteren naar een nieuw Excel-werkblad',
   ocrReviewPartial: "Gedeeltelijk gelezen. Deze scan bevat nog geen betrouwbare tekst.",
   extractRunOcr: "Geselecteerd gebied herkennen",
   extractUncertainOcr: "Controleer sommige OCR-resultaten aan de hand van de originele afbeelding.",

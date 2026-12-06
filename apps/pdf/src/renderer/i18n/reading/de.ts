@@ -1,6 +1,7 @@
 import type zh from './zh'
 
 export default {
+  extractExportWorksheet: 'In ein neues Excel-Arbeitsblatt exportieren',
   ocrReviewPartial: "Teilweise gelesen. Diese gescannte Seite enthält noch keinen zuverlässigen Text.",
   extractRunOcr: "Ausgewählten Bereich erkennen",
   extractUncertainOcr: "Einige OCR-Ergebnisse müssen am Originalbild geprüft werden.",

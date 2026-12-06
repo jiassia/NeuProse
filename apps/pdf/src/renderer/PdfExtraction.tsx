@@ -7,6 +7,7 @@ import {
   extractTable,
   extractionRect,
   feedbackImage,
+  numericValue,
   regionOcrResult,
   reviewedTableCsv,
   totalsWarning,
@@ -18,7 +19,7 @@ import type { TFunc } from './i18n/locale'
 import type { OcrPageData } from './ocr-layer'
 import './extraction.css'
 
-type FeedbackStatus = 'pending' | 'modified' | 'responded' | 'retained'
+type FeedbackStatus = NonNullable<PdfReviewedRegion['feedback']>['status']
 type Feedback = {
   id: string
   region: Region
@@ -31,7 +32,14 @@ type Feedback = {
 }
 
 const restoredFeedback = (record: PdfReviewedRegion): Feedback => ({ id: record.id, region: { pageIndex: record.page - 1, rect: record.rect },
-  image: '', transcription: record.text, unreadable: false, target: '', status: 'retained', recognition: record.recognition })
+  image: '', transcription: record.text, unreadable: record.feedback?.unreadable ?? false,
+  target: record.feedback?.target ?? '', status: record.feedback?.status ?? 'retained', recognition: record.recognition })
+
+function isSavedFeedback(item: Feedback, record: PdfReviewedRegion) {
+  const saved = restoredFeedback(record)
+  return saved.id === item.id && saved.transcription === (item.unreadable ? '' : item.transcription.trim()) &&
+    saved.unreadable === item.unreadable && saved.target === item.target && saved.status === item.status
+}
 
 const STATUS_LABELS = {
   pending: 'extractPending',
@@ -315,7 +323,8 @@ export function PdfExtraction({
     setBusy(true)
     try {
       const ok = !remove || existing ? await saveRegion?.(item.id, remove ? null : {
-        id: item.id, page: item.region.pageIndex + 1, rect: item.region.rect, text: item.transcription.trim(),
+        id: item.id, page: item.region.pageIndex + 1, rect: item.region.rect, text: item.unreadable ? '' : item.transcription.trim(),
+        feedback: { unreadable: item.unreadable, target: item.target, status: item.status },
         ...(item.recognition ? { recognition: item.recognition } : {}),
       }) : true
       if (ok && remove) {
@@ -337,6 +346,17 @@ export function PdfExtraction({
     } finally {
       setBusy(false)
     }
+  }
+  const saveWorksheet = async () => {
+    if (busy || !enabled || !table || !allConfirmed) return
+    setBusy(true)
+    try {
+      const rows = table.cells.map(row => row.map(({ text }) => numericValue(text) ?? (text || null)))
+      const result = await window.pdfApi.exportReviewedWorksheet(path, rows)
+      if (result.ok) notify(t('attachmentsExported', { name: result.targetPath + ' · ' + result.sheetName }))
+      else if ('reason' in result) notify(result.reason)
+    } catch (error) { notify(error instanceof Error ? error.message : String(error)) }
+    finally { setBusy(false) }
   }
   const saveFeedback = async () => {
     if (busy || !enabled) return
@@ -531,6 +551,9 @@ export function PdfExtraction({
             >
               {t('extractExportTable')}
             </button>
+            <button type="button" disabled={!allConfirmed || !enabled || busy || armed} onClick={() => void saveWorksheet()}>
+              {t('extractExportWorksheet')}
+            </button>
           </>
         )}
         {mode === 'feedback' && items.length > 0 && (
@@ -589,9 +612,9 @@ export function PdfExtraction({
                     }
                   />
                 </label>
-                <button type="button" disabled={busy || !enabled || !saveRegion || item.unreadable || !item.transcription.trim()}
-                  onClick={() => void persistFeedback(item)}>{t('extractConfirmRegion')}</button>
-                {!item.unreadable && reviewed?.some(row => row.id === item.id && row.text === item.transcription.trim()) && <span role="status">{t('compareReviewed')}</span>}
+                <button type="button" disabled={busy || !enabled || !saveRegion || (!item.unreadable && !item.transcription.trim())}
+                  onClick={() => void persistFeedback(item)}>{t(item.unreadable ? 'save' : 'extractConfirmRegion')}</button>
+                {reviewed?.some(row => isSavedFeedback(item, row)) && <span role="status">{t('compareReviewed')}</span>}
                 <label className="pdf-extraction-field">
                   {t('extractTarget')}
                   <input

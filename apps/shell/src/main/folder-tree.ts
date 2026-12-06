@@ -1,6 +1,4 @@
 import {
-  accessSync,
-  constants,
   cpSync,
   existsSync,
   mkdirSync,
@@ -27,6 +25,7 @@ import { statPathEntries } from './recent-files'
 import { mkdirDirs } from '@neuprose/electron-utils'
 
 import { isHiddenEntry, isSupportedTreeFile } from './folder-entry-filter'
+import { describeExtraRoot } from './folder-roots'
 export { isHiddenEntry, isSupportedTreeFile, TREE_FILE_EXTENSIONS } from './folder-entry-filter'
 
 function realOrResolved(path: string): string {
@@ -54,16 +53,10 @@ export function isInsideRoot(root: string, path: string): boolean {
 }
 
 export function describeRoot(root: string): FolderRoot {
-  let usable: boolean
   try {
-
     mkdirDirs(root)
-    accessSync(root, constants.W_OK)
-    usable = statSync(root).isDirectory()
-  } catch {
-    usable = false
-  }
-  return { path: root, name: basename(root) || root, usable, readable: usable, removable: false }
+  } catch { /* A missing default root is reported below. */ }
+  return { ...describeExtraRoot(root), removable: false }
 }
 
 function hasVisibleSubfolder(dir: string): boolean {

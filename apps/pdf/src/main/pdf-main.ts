@@ -98,6 +98,7 @@ import type {
 } from '../shared/ipc'
 import type { SavedSignature } from '../shared/ipc'
 import { writePdfAtomically } from './atomic-write'
+import { exportReviewedWorksheet } from './reviewed-table-workbook'
 import {
   cropPagesBytes,
   extractPagesBytes,
@@ -570,6 +571,7 @@ interface RuntimePaths {
   rendererFile?: string
 
   openGeneratedPath?: (path: string) => boolean
+  isDocumentOpen?: (path: string) => boolean
 
   createDocument?: (request: CreateDocumentRequest) => Promise<CreateDocumentResult>
 }
@@ -1343,6 +1345,19 @@ function registerPdfIpc(): void {
       }
     },
   )
+
+  ipcMain.handle(PDF_CHANNELS.exportReviewedWorksheet, async (e, path: string, rows) => {
+    if (!allowedByWc.get(e.sender.id)?.has(path)) return { ok: false, reason: 'PDF is no longer open.' }
+    const parent = BrowserWindow.fromWebContents(e.sender)
+    const options = { defaultPath: join(dirname(path), basename(path).replace(/\.pdf$/i, '') + '.xlsx'), filters: [{ name: 'Excel', extensions: ['xlsx'] }] }
+    const picked = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options)
+    if (picked.canceled || !picked.filePath) return { ok: false, cancelled: true }
+    try {
+      if (!allowedByWc.get(e.sender.id)?.has(path)) throw new Error('PDF is no longer open.')
+      const sheetName = await exportReviewedWorksheet(picked.filePath, rows, runtime.isDocumentOpen)
+      return { ok: true, targetPath: picked.filePath, sheetName }
+    } catch (error) { return { ok: false, reason: error instanceof Error ? error.message : String(error) } }
+  })
 
   ipcMain.handle(PDF_CHANNELS.isUntitled, (e, path: unknown): boolean => {
     return (

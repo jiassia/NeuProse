@@ -43,7 +43,8 @@
   width: min(360px, calc(100% - 16px));
   max-height: min(440px, calc(100vh - 110px));
   box-sizing: border-box;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   gap: 6px;
   padding: 10px;
   border: 1px solid var(--as-border);
@@ -99,10 +100,6 @@
 
 .ai-v3-workspace-navigation button:disabled {
   opacity: 0.6;
-}
-
-.ai-v3-conv-menu-popover:has(.ai-v3-workspace-facts[open]) {
-  overflow-y: auto;
 }
 
 .ai-v3-workspace-facts summary {
@@ -187,9 +184,9 @@
 }
 
 .ai-v3-conv-menu-popover .ai-v3-conv-list {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: none;
   max-height: none;
+  overflow: visible;
   gap: 2px;
 }
 

@@ -1807,10 +1807,8 @@ export function Home() {
     },
   })
 
-  const newFileOpts =
-    selectedFolder && root && selectedFolder !== root.path && rootOf(selectedFolder, roots)?.usable
-      ? { dir: selectedFolder }
-      : undefined
+  const newFileOpts = selectedFolder ? { dir: selectedFolder } : undefined
+  const cannotCreateInSelectedFolder = !!selectedFolder && rootOf(selectedFolder, roots)?.usable !== true
 
   const isZh = lang === 'zh' || lang === 'zh-TW'
 
@@ -1882,6 +1880,7 @@ export function Home() {
               key={item.ext}
               className="studio-compact-chip"
               data-module={item.moduleId}
+              disabled={cannotCreateInSelectedFolder}
               onClick={() => void item.action()}
             >
               <span className="studio-chip-emblem" data-module={item.moduleId}>
@@ -2041,6 +2040,7 @@ export function Home() {
     const rootEntry = roots.find((r) => r.path === entry.path)
     const isRoot = rootEntry !== undefined
     const unavailable = rootEntry !== undefined && !rootEntry.readable
+    const readOnly = rootEntry?.readable && !rootEntry.usable
     const isOpen = expanded.has(entry.path) && !unavailable
     const children = listings.get(entry.path)?.folders ?? []
     const isActive = selectedFolder === entry.path
@@ -2099,6 +2099,7 @@ export function Home() {
           </span>
           <span className="tree-name">{entry.name}</span>
           {unavailable && <span className="tree-hint">{t('rootUnavailable')}</span>}
+          {readOnly && <span className="tree-hint">{tV3Panel(lang, 'folderReadOnly')}</span>}
           {renderFolderTrigger(entry, rootEntry)}
         </div>
         {isOpen && (children.length > 0 || creating?.parent === entry.path) && (
@@ -2150,7 +2151,7 @@ export function Home() {
           </div>
         ) : (
           <ul className="tree" role="tree">
-            {root && !root.usable ? (
+            {root && !root.readable ? (
               <li className="folder-unusable">
                 <p>{t('rootUnusable')}</p>
                 <button

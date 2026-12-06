@@ -250,6 +250,18 @@ test('folder conversations persist, read multiple unstarred sources and save a r
     expect((await invoke(launched.page, { type: 'run.start', conversationId: second.selectedConversationId,
       requestId: 'outline', prompt: 'EMPTY_OUTLINE 在空目录建提纲。' })).ok).toBe(true)
     await expect.poll(async () => readFile(join(other, '提纲.md'), 'utf8').catch(() => ''), { timeout: 30000 }).toBe('# 提纲\n\n第一章')
+    const outline = launched.page.locator('.home-agent-companion .ai-v3-project-files').filter({ hasText: '提纲.md' })
+    await expect(outline.locator('summary')).toBeVisible()
+    if (!(await outline.evaluate(details => (details as HTMLDetailsElement).open))) await outline.locator('summary').click()
+    await outline.getByRole('button', { name: '提纲.md', exact: true }).click()
+    const outlinePage = await waitForPageWithUrl(launched.app, '://markdown/')
+    await expect(outlinePage.locator('.tiptap').first()).toContainText('第一章')
+    const outlineTab = await launched.page.evaluate(async () => {
+      const tabs = (window as unknown as { aiOfficeTabs: TabsApi }).aiOfficeTabs
+      return (await tabs.list()).find(tab => tab.active)
+    })
+    expect(outlineTab?.filePath).toBe(join(other, '提纲.md'))
+    await launched.page.evaluate(() => (window as unknown as { aiOfficeTabs: TabsApi }).aiOfficeTabs.activate('home'))
     const returned = await open(folder)
     expect(returned.selectedConversationId).toBe(next.selectedConversationId)
     expect(returned.conversations).toHaveLength(2)

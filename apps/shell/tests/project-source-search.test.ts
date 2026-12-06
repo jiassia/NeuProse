@@ -1,10 +1,47 @@
-import { mkdtemp, mkdir, rename, unlink, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdtemp, mkdir, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PDFDocument } from 'pdf-lib'
+import { degrees, PDFDocument } from 'pdf-lib'
 import { expect, it } from 'vitest'
 import { projectFolderTools } from '../src/main/project-folder-tools'
+import { readPdfOcrReviews, writePdfRegionReview } from '../../pdf/src/main/ocr-review-store'
 import type { RuntimeToolContext } from '../../../packages/agent-runtime/src/types'
+
+it('searches confirmed regional readings and drops their anchors when the PDF rotates', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'project-region-search-'))
+  try {
+    const root = join(temp, 'work')
+    await mkdir(root)
+    const profile = join(temp, 'profile')
+    const path = join(root, 'chart.pdf')
+    const pdf = await PDFDocument.create()
+    const page = pdf.addPage()
+    page.drawText('Native chart legend')
+    const bytes = await pdf.save()
+    await writeFile(path, bytes)
+    const hash = createHash('sha256').update(bytes).digest('hex')
+    const review = readPdfOcrReviews(profile, path, hash)
+    writePdfRegionReview(profile, path, hash, 'caption', {
+      id: 'caption', page: 1, rect: [10, 20, 80, 50], text: 'Corrected regional caption',
+    }, review.revision)
+    const tools = projectFolderTools({
+      directory: () => root, liveSource: async () => undefined,
+      reviewedPdf: (file, digest) => readPdfOcrReviews(profile, file, digest),
+      stagePath: () => '', commit: async () => { throw new Error('Unexpected document write') },
+    })
+    const context = { scope: { projectWorkspaceId: 'w', projectLocationVersion: 'v1' }, signal: new AbortController().signal } as RuntimeToolContext
+    const search = () => tools.find(tool => tool.name === 'folder_search')!.execute(
+      { query: 'Corrected regional caption' }, context,
+    )
+    expect(await search()).toMatchObject({ sources: [{ path: 'chart.pdf', excerpt: expect.stringContaining('Corrected regional caption') }] })
+    page.setRotation(degrees(90))
+    await writeFile(path, await pdf.save())
+    expect(await search()).toMatchObject({ sources: [] })
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
 
 it('searches newly added PDFs and live text in batches, reports damaged sources, and follows renames and deletions', async () => {
   const root = await mkdtemp(join(tmpdir(), 'project-search-'))
@@ -14,6 +51,10 @@ it('searches newly added PDFs and live text in batches, reports damaged sources,
   await writeFile(join(root, 'sub', 'broken.pdf'), 'invalid PDF')
   await writeFile(join(root, 'report-by-name.md'), 'no body match')
   await writeFile(join(root, '.private.md'), 'report matching internal file')
+  for (const dir of ['.neuprose/index', '.neuprose/history', '.neuprose/tasks/cache', 'node_modules/fixture']) {
+    await mkdir(join(root, dir), { recursive: true })
+    await writeFile(join(root, dir, 'report.md'), 'report from an internal record')
+  }
   const engine = projectFolderTools({
     directory: () => root, liveSource: async path => path === held ? { revision: 'open-2', text: 'Draft report under revision.' } : undefined,
     stagePath: () => '', commit: async () => { throw new Error('unexpected write') },

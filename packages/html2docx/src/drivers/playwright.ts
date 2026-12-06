@@ -1,19 +1,18 @@
 import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import type { Browser, BrowserContext, Page } from 'playwright-core'
 import type { BrowserDriver, ScreenshotOptions, Viewport } from '../driver'
 
-const CHROME_CANDIDATES = [
-  process.env.CHROME_PATH,
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/usr/bin/google-chrome',
-  '/usr/bin/google-chrome-stable',
-  '/usr/bin/chromium',
-  '/usr/bin/chromium-browser',
-].filter((p): p is string => Boolean(p))
-
 export function findChrome(): string {
-  const found = CHROME_CANDIDATES.find((p) => existsSync(p))
+  const systemPaths = process.platform === 'win32'
+    ? [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA]
+        .filter((dir): dir is string => Boolean(dir))
+        .flatMap(dir => [join(dir, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+          join(dir, 'Microsoft', 'Edge', 'Application', 'msedge.exe')])
+    : ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+        '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser']
+  const found = [process.env.CHROME_PATH, ...systemPaths].find((p): p is string => Boolean(p && existsSync(p)))
   if (!found) throw new Error('Chrome/Chromium not found. Set the CHROME_PATH env variable.')
   return found
 }

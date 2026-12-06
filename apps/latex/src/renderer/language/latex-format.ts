@@ -24,7 +24,7 @@ type Span = { from: number; to: number }
 type Wrapper = Span & { bodyFrom: number; bodyTo: number; action: LatexFormatAction; locked?: boolean }
 type Token = Span & { name: string }
 type Environment = Token & { kind: 'begin' | 'end' }
-type Scan = { text: string; protected: Span[]; wrappers: Wrapper[]; tokens: Token[]; environments: Environment[]; packages: Set<string>; braces: Map<number, number> }
+type Scan = { text: string; protected: Span[]; mathRegions: Span[]; wrappers: Wrapper[]; tokens: Token[]; environments: Environment[]; packages: Set<string>; braces: Map<number, number> }
 
 const LIMIT = 500_000
 const cache = new WeakMap<Text, Scan>()
@@ -41,16 +41,19 @@ function getScan(doc: Text): Scan | null {
   const cached = cache.get(doc)
   if (cached) return cached
   const text = doc.toString()
-  const scan: Scan = { text, protected: [], wrappers: [], tokens: [], environments: [], packages: new Set(), braces: new Map() }
+  const scan: Scan = { text, protected: [], mathRegions: [], wrappers: [], tokens: [], environments: [], packages: new Set(), braces: new Map() }
   const groups: number[] = []
   const envs: Environment[] = []
-  let math: { from: number; bodyFrom: number; close: string; action?: LatexFormatAction } | undefined
+  let math: { from: number; bodyFrom: number; close: string; action?: LatexFormatAction; insideArgument: boolean } | undefined
   const startOrEndMath = (from: number, to: number, delimiter: string, close?: string, action?: LatexFormatAction) => {
     if (math?.close === delimiter) {
       scan.protected.push({ from: math.from, to })
+      if (!math.insideArgument && (math.action !== 'inlineMath' || doc.lineAt(math.bodyFrom).number === doc.lineAt(from).number)) {
+        scan.mathRegions.push({ from: math.bodyFrom, to: from })
+      }
       if (math.action) scan.wrappers.push({ from: math.from, to, bodyFrom: math.bodyFrom, bodyTo: from, action: math.action })
       math = undefined
-    } else if (!math && close) math = { from, bodyFrom: to, close, action }
+    } else if (!math && close) math = { from, bodyFrom: to, close, action, insideArgument: groups.length > 0 }
     else if (!math) scan.protected.push({ from, to })
   }
   for (let pos = 0; pos < text.length;) {
@@ -177,6 +180,10 @@ function getScan(doc: Text): Scan | null {
   }
   cache.set(doc, scan)
   return scan
+}
+
+export function latexMathRegions(text: string): ReadonlyArray<Span> {
+  return text.length <= LIMIT ? getScan(Text.of(text.split('\n')))?.mathRegions ?? [] : []
 }
 
 /** Bare letters have no intrinsic project-wide binding. Only list literal uses in simple, delimited formulae. */

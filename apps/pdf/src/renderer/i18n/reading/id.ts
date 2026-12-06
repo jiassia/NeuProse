@@ -1,6 +1,7 @@
 import type zh from './zh'
 
 export default {
+  extractExportWorksheet: 'Ekspor ke lembar kerja Excel baru',
   ocrReviewPartial: "Terbaca sebagian. Belum ada teks tepercaya pada halaman pindaian ini.",
   extractRunOcr: "Kenali area terpilih",
   extractUncertainOcr: "Beberapa hasil OCR perlu diperiksa dengan gambar asli.",

@@ -1,6 +1,7 @@
 import type zh from './zh'
 
 export default {
+  extractExportWorksheet: '匯出到新的 Excel 工作表',
   ocrReviewPartial: "部分完成。這個掃描頁尚無可靠文字。",
   extractRunOcr: "辨識框選區域",
   extractUncertainOcr: "部分辨識結果有疑慮，請核對原圖。",

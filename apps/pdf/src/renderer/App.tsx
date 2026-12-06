@@ -2620,8 +2620,8 @@ export default function App() {
     return range
   }
 
-  const insertBodyQuote = () => {
-    const el = scrollRef.current, authority = nativePdfAuthorityRef.current
+  const bodyQuoteSelection = () => {
+    const el = scrollRef.current
     if (!doc || status !== 'ready' || !bodyMenu || bodyMenu.doc !== doc || !el ||
         bodyMenu.focusGeometryDigest !== pdfFocusGeometryDigest()) return
     const range = bodyMenu.range, quads = selectionQuads(range)
@@ -2631,7 +2631,14 @@ export default function App() {
       pages: [...quads].map(([pageIndex, entries]) => ({ pageIndex, rects: entries.map(quadToRect) })),
     }
     const quote = pdfSelectionQuote(focus, visList, idx => redactions.some(item => item.pageIndex === idx))
-    if (!quote) return
+    if (quote) return { focus, quote, pages: [...quads.keys()], range, el }
+  }
+
+  const insertBodyQuote = () => {
+    const selection = bodyQuoteSelection()
+    if (!selection || !doc || !bodyMenu) return
+    const { focus, quote, pages, range, el } = selection
+    const authority = nativePdfAuthorityRef.current
     try {
       const expiresAt = Date.now() + PDF_FOCUS_TTL_MS
       const focusToken = authority?.captureFocus(focus)
@@ -2639,7 +2646,7 @@ export default function App() {
       const image = capturePdfSelectionPreview({ scroll: el, range, document: doc, selection: focus,
         pageOrder: visList, geometry: pageGeom, rotationDelta: rotDelta, scale, pageIsSafe: canPreviewPdfPage })
       setInsertedQuote({ doc, revision: authority.currentRevision(), focusGeometryDigest: bodyMenu.focusGeometryDigest,
-        expiresAt, quote, focusToken, pages: [...quads.keys()], image })
+        expiresAt, quote, focusToken, pages, image })
       setAiCollapsed(false)
       requestAnimationFrame(() => aiDockRef.current?.querySelector<HTMLTextAreaElement>('.ai-v3-textarea')?.focus())
     } catch (error) { opFailed(error instanceof Error ? error.message : String(error)) }
@@ -9705,7 +9712,7 @@ export default function App() {
                 { id: 'copy-body-text', label: t('selectionCopy'), onSelect: () => {
                   void navigator.clipboard.writeText(bodyMenu.range.toString()).catch(error => opFailed(String(error)))
                 } },
-                { id: 'insert-body-quote', label: t('insertSelectionIntoChat'), disabled: !aiSidebarEnabled,
+                { id: 'insert-body-quote', label: t('insertSelectionIntoChat'), disabled: !aiSidebarEnabled || !bodyQuoteSelection(),
                   onSelect: insertBodyQuote },
               ]} />
             )}

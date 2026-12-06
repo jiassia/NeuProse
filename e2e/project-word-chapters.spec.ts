@@ -28,6 +28,7 @@ test('native chapter card stays with a renamed and reordered heading across cold
   } } }))
   const start = () => launchShell({ openFile: path, lang: 'en', userDataDir: profile, onboardingSeen: true, videoDir: 'word-chapters' })
   const openCards = async (page: Page) => {
+    await expect(page.locator('.doc-page h1').first()).toBeVisible()
     await page.locator('[role="tab"][data-tab="view"]').click()
     const pane = page.locator('.nav-pane')
     if (!(await pane.isVisible())) await page.locator('.rb-big').filter({ hasText: /^Navigation Pane$/ }).click()

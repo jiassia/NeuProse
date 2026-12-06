@@ -1,8 +1,9 @@
 import { indexLatexProject, type LatexProjectIndex, type LatexSourceFile, type LatexSymbol } from '../language/project-index'
 import { LATEX_CITE_COMMANDS, LATEX_COMMANDS, LATEX_REF_COMMANDS } from '../language/vocabulary'
 import { scanMacroUses } from './macro-uses'
+import { scanMathUses } from './math-uses'
 
-export type RenameKind = 'label' | 'citation' | 'macro'
+export type RenameKind = 'label' | 'citation' | 'macro' | 'math'
 export interface RenameFile extends LatexSourceFile {
   diskRevision: string
   dirty: boolean
@@ -30,14 +31,17 @@ export interface RenameOccurrence {
   insert: string
   command: string
   definition: boolean
+  previewOffset: number
 }
-export interface RenameTarget { kind: RenameKind; name: string }
+export type RenameTarget = { kind: Exclude<RenameKind, 'math'>; name: string } |
+  { kind: 'math'; name: string; fileId: string; from: number }
 export interface RenamePlan {
   target: RenameTarget
   newName: string
   occurrences: RenameOccurrence[]
   problems: string[]
   warnings: string[]
+  mathCandidates?: RenameOccurrence[]
 }
 
 const dependencyCommands = new Set(['input', 'include', 'subfile', 'bibliography', 'addbibresource'])
@@ -176,16 +180,25 @@ function details(file: RenameFile, from: number, to: number, command: string, de
   const suffix = file.text.slice(to, suffixEnd).replace(/\r$/, '') + (suffixEnd < end ? '…' : '')
   const expected = file.text.slice(from, to)
   return { fileId: file.fileId, path: file.relativePath, from, to, line: left + 1,
-    column: from - start + 1, before: prefix + expected + suffix, after: prefix + newName + suffix, expected, insert: newName, command, definition }
+    column: from - start + 1, before: prefix + expected + suffix, after: prefix + newName + suffix, expected, insert: newName,
+    command, definition, previewOffset: prefix.length }
 }
 
 const macroCache = new WeakMap<RenameFile, ReturnType<typeof scanMacroUses>>()
+const mathCache = new WeakMap<RenameFile, ReturnType<typeof scanMathUses>>()
 function macroTokens(file: RenameFile) {
   let tokens = macroCache.get(file)
   if (!tokens) { tokens = scanMacroUses(file.text); macroCache.set(file, tokens) }
   return tokens
 }
-function occurrences(snapshot: RenameSnapshot, target: RenameTarget, newName: string): { hits: RenameOccurrence[]; missing: boolean } {
+function mathUses(file: RenameFile) {
+  let uses = mathCache.get(file)
+  if (!uses) { uses = scanMathUses(file.text); mathCache.set(file, uses) }
+  return uses
+}
+
+type ReferenceTarget = Exclude<RenameTarget, { kind: 'math' }>
+function occurrences(snapshot: RenameSnapshot, target: ReferenceTarget, newName: string): { hits: RenameOccurrence[]; missing: boolean } {
   if (target.kind === 'macro') {
     const sources = snapshot.files.filter(file => snapshot.scope.has(file.fileId) && /\.tex$/i.test(file.relativePath))
     const hits = []
@@ -255,6 +268,8 @@ export function targetAt(snapshot: RenameSnapshot, fileId: string, offset: numbe
     const use = macroTokens(file).uses.find(item => offset >= item.start - 1 && offset <= item.start + item.name.length)
     if (use && snapshot.index.macros.some(m => snapshot.scope.has(m.fileId) && m.name === '\\' + use.name))
       return { kind: 'macro', name: use.name }
+    const letter = mathUses(file).find(item => item.from === offset || item.from + 1 === offset)
+    if (letter) return { kind: 'math', name: letter.name, fileId, from: letter.from }
   }
   const unique = targets.filter((target, i) => targets.findIndex(item => item.kind === target.kind && item.name === target.name) === i)
   return unique.length === 1 ? unique[0] : null
@@ -263,7 +278,7 @@ export function targetAt(snapshot: RenameSnapshot, fileId: string, offset: numbe
 const warningCache = new WeakMap<RenameSnapshot, Map<string, string[]>>()
 
 /** Identify simple custom command arguments for explicit review; never rewrite them automatically. */
-function customWarnings(snapshot: RenameSnapshot, target: RenameTarget): string[] {
+function customWarnings(snapshot: RenameSnapshot, target: ReferenceTarget): string[] {
   const cacheKey = `${target.kind}\0${target.name}`
   const cached = warningCache.get(snapshot)?.get(cacheKey)
   if (cached) return cached
@@ -321,7 +336,30 @@ function customWarnings(snapshot: RenameSnapshot, target: RenameTarget): string[
   return result
 }
 
-export function createRenamePlan(snapshot: RenameSnapshot, target: RenameTarget, newName: string): RenamePlan {
+export function createRenamePlan(snapshot: RenameSnapshot, target: RenameTarget, newName: string, selectedMath?: ReadonlySet<number>): RenamePlan {
+  if (target.kind === 'math') {
+    const file = snapshot.files.find(item => item.fileId === target.fileId && snapshot.scope.has(item.fileId))
+    const problems = [...snapshot.problems]
+    if (!/^[A-Za-z]$/.test(newName)) problems.push('math-invalid')
+    if (newName === target.name) problems.push('same-name')
+    const uses = file ? mathUses(file) : []
+    const matching = uses.filter(use => use.name === target.name)
+    if (!matching.some(use => use.from === target.from)) problems.push('unrepresentable')
+    if (matching.length > 120) problems.push('partial')
+    if (file?.readOnly) problems.push(`read-only:${file.relativePath}`)
+    const takenFormulae = new Set(uses.filter(use => use.name === newName).map(use => use.formulaStart))
+    const candidates: RenameOccurrence[] = [], hits: RenameOccurrence[] = []
+    const replacement = /^[A-Za-z]$/.test(newName) ? newName : target.name
+    for (const use of matching.slice(0, 120)) {
+      const candidate = details(file!, use.from, use.from + 1, 'math', false, replacement)
+      candidates.push(candidate)
+      if (selectedMath?.has(use.from)) {
+        hits.push(candidate)
+        if (takenFormulae.has(use.formulaStart)) problems.push('name-conflict')
+      }
+    }
+    return { target, newName, problems: [...new Set(problems)], warnings: [], occurrences: hits, mathCandidates: candidates }
+  }
   const { hits, missing } = occurrences(snapshot, target, newName)
   const problems = [...snapshot.problems]
   if (!newName || /[\s,{}\\%#$"'()=]/u.test(newName)) problems.push('invalid-name')

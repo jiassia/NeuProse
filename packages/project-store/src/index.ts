@@ -1,5 +1,5 @@
 export { ProjectStore, canonicalPathKey } from './store.js'
-export { ConversationIndex } from './conversation-index.js'
+export { ConversationIndex, INITIAL_DOCUMENT_CONVERSATION } from './conversation-index.js'
 export type {
   ConversationScope,
   DocumentKind,

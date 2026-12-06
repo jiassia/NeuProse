@@ -1,6 +1,7 @@
 import type zh from './zh'
 
 export default {
+  extractExportWorksheet: 'Экспортировать на новый лист Excel',
   ocrReviewPartial: "Прочитано частично. На этой сканированной странице пока нет надёжно распознанного текста.",
   extractRunOcr: "Распознать выбранную область",
   extractUncertainOcr: "Сверьте отдельные результаты распознавания с исходным изображением.",

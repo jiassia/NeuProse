@@ -4,10 +4,10 @@ import { promisify } from 'node:util'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
-import { closeAndSaveVideo, launchShell, waitForPageWithUrl, type LaunchedApp } from './helpers'
+import { handleOptionalTexSetup, closeAndSaveVideo, launchShell, waitForPageWithUrl, type LaunchedApp } from './helpers'
 
 async function contextOnKey(page: Page, line: Locator, key: string, editable = true) {
-  await line.scrollIntoViewIfNeeded()
+  await expect(line).toBeVisible()
   const point = await line.evaluate((element, text) => {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
     const nodes: Text[] = []
@@ -36,34 +36,31 @@ async function contextOnKey(page: Page, line: Locator, key: string, editable = t
   return dialog
 }
 
+async function compileText(folder: string) {
+  const engine = process.env.NEUPROSE_RENAME_XELATEX
+  if (!engine) return
+  await promisify(execFile)(engine, ['-no-shell-escape', '-interaction=nonstopmode', '-halt-on-error', 'main.tex'], { cwd: folder, windowsHide: true, timeout: 60_000 })
+  const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
+    "import {readFile} from 'node:fs/promises'; import {pdfToTextPages} from './packages/file-parse/src/pdf.ts'; console.log((await pdfToTextPages(await readFile(process.argv[1]))).join('\\n'))",
+    join(folder, 'main.pdf')], { cwd: resolve(__dirname, '..'), windowsHide: true })
+  return stdout.trim()
+}
+
 test('renames an explicitly defined macro in a formula while preserving ordinary text and allowing one undo', async ({}, info) => {
   const folder = info.outputPath('project'), path = join(folder, 'main.tex')
   await mkdir(folder, { recursive: true })
   const raw = ['\\documentclass{article}', '\\newcommand{\\cohort}{259}', '\\begin{document}',
     'cohort in prose; $n=\\cohort$.', 'Data in prose and $a+2$, plus $a+3$.', '% \\cohort stays in the comment.', '\\end{document}', ''].join('\n')
   await writeFile(path, raw)
-  const compile = async () => {
-    const engine = process.env.NEUPROSE_RENAME_XELATEX
-    if (!engine) return
-    await promisify(execFile)(engine, ['-no-shell-escape', '-interaction=nonstopmode', '-halt-on-error', 'main.tex'], { cwd: folder, windowsHide: true, timeout: 60_000 })
-    const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
-      "import {readFile} from 'node:fs/promises'; import {pdfToTextPages} from './packages/file-parse/src/pdf.ts'; console.log((await pdfToTextPages(await readFile(process.argv[1]))).join('\\n'))",
-      join(folder, 'main.pdf')], { cwd: resolve(__dirname, '..'), windowsHide: true })
-    return stdout.trim()
-  }
-  const before = await compile()
+  const before = await compileText(folder)
   const session = await launchShell({ openFile: path, userDataDir: info.outputPath('profile'), lang: 'en', onboardingSeen: true,
     videoDir: 'macro-rename', env: { NEUPROSE_LATEX_DISABLE_AUTO_DISCOVERY: '1' } })
   try {
     const page = await waitForPageWithUrl(session.app, '://latex/')
-    if (process.platform === 'win32') await page.getByRole('dialog', { name: 'Configure TeX Live' }).getByRole('button', { name: 'Later' }).click()
+    await handleOptionalTexSetup(page)
     await session.app.evaluate(({ dialog }, root) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [root] }) }, folder)
     await page.getByRole('button', { name: 'Open folder', exact: true }).click()
     await expect(page.locator('.file-tree .file-row', { hasText: 'main.tex' })).toBeVisible()
-    const candidates = await contextOnKey(page, page.locator('.cm-line').filter({ hasText: 'Data in prose' }), 'a+2', false)
-    await expect(candidates.locator('li code')).toHaveText(['a+2', 'a+3'])
-    await expect(candidates.getByRole('button', { name: 'Apply to this file' })).toHaveCount(0)
-    await candidates.getByRole('button', { name: 'Close', exact: true }).last().click()
     const dialog = await contextOnKey(page, page.locator('.cm-line').filter({ hasText: 'cohort in prose' }), '\\cohort')
     await dialog.getByLabel('New name').fill('studySample')
     await expect(dialog).toContainText('2 changes in 1 files')
@@ -73,7 +70,7 @@ test('renames an explicitly defined macro in a formula while preserving ordinary
     await expect.poll(() => readFile(path, 'utf8')).toBe(raw.replace('{\\cohort}', '{\\studySample}').replace('=\\cohort', '=\\studySample'))
     if (before !== undefined) {
       expect(before).toContain('259')
-      expect(await compile()).toBe(before)
+      expect(await compileText(folder)).toBe(before)
     }
     await expect(page.locator('.cm-content')).toBeFocused()
     await page.keyboard.press('ControlOrMeta+z')
@@ -81,6 +78,60 @@ test('renames an explicitly defined macro in a formula while preserving ordinary
     await page.keyboard.press('ControlOrMeta+s')
     await expect.poll(() => readFile(path, 'utf8')).toBe(raw)
   } finally { await closeAndSaveVideo(session, 'macro-rename') }
+})
+
+test('renames only the explicitly checked math variables and undoes the complete edit', async ({}, info) => {
+  test.setTimeout(150_000)
+  const folder = info.outputPath('math-project'), path = join(folder, 'main.tex'), chapter = join(folder, 'chapter.tex')
+  await mkdir(folder, { recursive: true })
+  const raw = ['\\documentclass{article}', '\\begin{document}',
+    'Data and a in prose.', 'Chosen formula: $a+2=7+a-5$.', 'Different meaning: $a+3=11$.',
+    '\\begin{equation}', '\\frac{a}{2}+\\mbox{ordinary a}=13', '\\end{equation}',
+    '% $a+8$', '\\verb|$a+10$|', '\\input{chapter}', '\\end{document}', ''].join('\n')
+  const chapterText = 'In another scope: $a+42=89$.\n'
+  await writeFile(path, raw)
+  await writeFile(chapter, chapterText)
+  const before = await compileText(folder)
+  const session = await launchShell({ openFile: path, userDataDir: info.outputPath('profile'), lang: 'en', onboardingSeen: true,
+    videoDir: 'math-rename', env: { NEUPROSE_LATEX_DISABLE_AUTO_DISCOVERY: '1' } })
+  try {
+    const page = await waitForPageWithUrl(session.app, '://latex/')
+    await handleOptionalTexSetup(page)
+    await session.app.evaluate(({ dialog }, root) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [root] }) }, folder)
+    await page.getByRole('button', { name: 'Open folder', exact: true }).click()
+    await expect(page.locator('.sidebar-heading small')).toHaveText('Project folder')
+    await page.locator('.file-tree .file-row').filter({ hasText: 'main.tex' }).click()
+    await expect(page.locator('.cm-content')).toContainText('Chosen formula:')
+    const dialog = await contextOnKey(page, page.locator('.cm-line').filter({ hasText: 'Chosen formula' }), 'a+2')
+    const candidates = dialog.getByRole('group', { name: 'Same-letter candidates' })
+    await expect(candidates.getByRole('checkbox')).toHaveCount(4)
+    await expect(candidates.locator('input:checked')).toHaveCount(0)
+    await expect(candidates).toContainText('Different meaning')
+    await expect(candidates).not.toContainText('a+8')
+    await expect(candidates).not.toContainText('a+10')
+    await expect(candidates).not.toContainText('a+42')
+    await dialog.getByLabel('New name').fill('b')
+    await expect(dialog.getByRole('button', { name: 'Apply to this file' })).toHaveCount(0)
+    for (const checkbox of await candidates.getByRole('checkbox', { name: /Chosen formula/ }).all()) await checkbox.check()
+    await expect(dialog).toContainText('2 changes in 1 files')
+    await expect(dialog.locator('.latex-rename__file')).toContainText('b+2=7+a-5')
+    expect(await readFile(path, 'utf8')).toBe(raw)
+    await dialog.getByRole('button', { name: 'Apply to this file' }).click()
+    await expect(dialog.getByRole('button', { name: 'Applied' })).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Close', exact: true }).last().click()
+    await page.keyboard.press('ControlOrMeta+s')
+    await expect.poll(() => readFile(path, 'utf8')).toBe(raw.replace('a+2=7+a-5', 'b+2=7+b-5'))
+    expect(await readFile(chapter, 'utf8')).toBe(chapterText)
+    if (before !== undefined) {
+      const normalize = (text: string) => text.replace(/\s/g, '').replaceAll('−', '-')
+      expect(normalize(before)).toContain('a+2=7+a-5')
+      expect(normalize((await compileText(folder))!)).toBe(normalize(before).replace('a+2=7+a-5', 'b+2=7+b-5'))
+    }
+    await expect(page.locator('.cm-content')).toBeFocused()
+    await page.keyboard.press('ControlOrMeta+z')
+    await page.keyboard.press('ControlOrMeta+s')
+    await expect.poll(() => readFile(path, 'utf8')).toBe(raw)
+  } finally { await closeAndSaveVideo(session, 'math-rename') }
 })
 
 test('previews and applies each buffer with independent undo and rejects a stale file', async () => {
@@ -101,11 +152,7 @@ test('previews and applies each buffer with independent undo and rejects a stale
     launched = await launchShell({ onboardingSeen: true, userDataDir: profile, videoDir: 'latex-rename',
       openFile: main, env: { NEUPROSE_LATEX_DISABLE_AUTO_DISCOVERY: '1' } })
     const page = await waitForPageWithUrl(launched.app, '://latex/')
-    const compiler = page.getByRole('dialog', { name: 'Configure TeX Live' })
-    if (process.platform === 'win32') {
-      await expect(compiler).toBeVisible()
-      await compiler.getByRole('button', { name: 'Later' }).click()
-    }
+    await handleOptionalTexSetup(page)
     await launched.app.evaluate(({ dialog }, path) => {
       dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [path] })) as typeof dialog.showOpenDialog
     }, project)

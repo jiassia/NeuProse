@@ -169,6 +169,7 @@ export function withReviewedRegions(entry: PageEntry, regions: readonly PdfRevie
   }
   text += entry.text.slice(previous)
   for (const region of regions) {
+    if (region.feedback?.unreadable || !region.text) continue
     text += '\n\n'
     const start = text.length
     text += region.text

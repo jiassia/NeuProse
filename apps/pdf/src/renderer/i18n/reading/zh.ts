@@ -1,4 +1,5 @@
 export default {
+  extractExportWorksheet: '导出到新的 Excel 工作表',
   ocrReviewPartial: "部分完成。该扫描页尚无可靠文字。",
   extractRunOcr: "识别框选区域",
   extractUncertainOcr: "部分识别结果存疑，请对照原图。",

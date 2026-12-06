@@ -1883,11 +1883,12 @@ const MAX_REMOTE_IMAGE_BYTES = 20 * 1024 * 1024
 const pendingImports = new ImportRegistry()
 
 const sheetsTabs = new Map<number, SheetsTabSession>()
-export function sheetsFilePath(webContentsId: number): string | undefined {
+export function sheetsFilePath(webContentsId: number, openingPath?: string): string | undefined {
   const entry = sheetsTabs.get(webContentsId),
-    current = entry?.currentPath
+    current = entry?.currentPath ?? openingPath
   if (
     !current ||
+    unsavedNewWorkbooks.has(current) ||
     [...(entry?.sessions.values() ?? [])].some(
       (session) => session.unsavedNew && session.path === current,
     )

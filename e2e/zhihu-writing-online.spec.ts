@@ -178,29 +178,27 @@ test('explicit simulated Zhihu response exercises retry, a real model HTTP reque
     await panel.getByRole('checkbox', { name: '演示作者记录.txt', exact: true }).check()
     const record = panel.locator('article').filter({ hasText: '演示作者记录.txt' })
     await record.getByRole('button', { name: '查看来源' }).click()
-    await expect
-      .poll(
-        async () =>
-          Promise.all(
-            app.app
-              .windows()
-              .filter((w) => w !== page && w.url().includes('://markdown/'))
-              .map((w) =>
-                w.evaluate(
-                  () =>
-                    (
-                      window as unknown as {
-                        __neuproseControl?: (r: unknown) => { result?: { text?: string } }
-                      }
-                    ).__neuproseControl?.({ cmd: 'selection' })?.result?.text,
-                ),
-              ),
-          ),
-        { timeout: 15000 },
-      )
-      .toContain('作者在低温环境记录了三天。')
-    recordedPage =
-      app.app.windows().find((w) => w !== page && w.url().includes('://markdown/')) ?? page
+    await expect.poll(async () => {
+      const tabs = await app.page.evaluate(async () => (window as unknown as {
+        aiOfficeTabs: { list(): Promise<{ active: boolean; filePath?: string }[]> }
+      }).aiOfficeTabs.list())
+      return tabs.find(tab => tab.active)?.filePath
+    }).toBe(attachment)
+    await expect.poll(async () => {
+      for (const candidate of app.app.windows()) {
+        const selected = await candidate.evaluate(() => {
+          if (!window.location.href.includes('://markdown/')) return undefined
+          const controller = (window as unknown as {
+            __neuproseControl?: (cmd: unknown) => { result?: { text?: string } }
+          }).__neuproseControl
+          return controller?.({ cmd: 'selection' })?.result?.text
+        }).catch(() => undefined)
+        if (selected === '作者在低温环境记录了三天。') {
+          recordedPage = candidate
+          return selected
+        }
+      }
+    }, { timeout: 30_000 }).toBe('作者在低温环境记录了三天。')
     await holdForDemo()
     await app.page.evaluate(async () => {
       const tabs = (

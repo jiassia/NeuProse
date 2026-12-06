@@ -1,6 +1,7 @@
 import type zh from './zh'
 
 export default {
+  extractExportWorksheet: 'Exportovat do nového listu Excelu',
   ocrReviewPartial: "Částečně přečteno. Tato stránka skenu zatím nemá spolehlivý text.",
   extractRunOcr: "Rozpoznat vybranou oblast",
   extractUncertainOcr: "Některé výsledky OCR je třeba ověřit podle originálu.",

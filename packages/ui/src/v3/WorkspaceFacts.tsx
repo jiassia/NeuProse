@@ -11,7 +11,12 @@ export function WorkspaceFacts({ folder, navigation, lang }: {
 }) {
   const [editing, setEditing] = useState('')
   const [storyKind, setStoryKind] = useState<AgentWorkspaceFact['storyKind']>()
+  const [draftLabel, setDraftLabel] = useState<{ revision: string; name: string }>()
   const fact = folder.facts?.find(item => item.label === editing)
+  const canRename = fact?.storyKind === 'character' && storyKind === 'character'
+  const labelText = canRename && draftLabel?.revision === fact?.revision ? draftLabel?.name : fact?.label
+  const newLabel = canRename ? labelText?.trim().normalize('NFC') : undefined
+  const renaming = !!newLabel && fact?.label !== newLabel
   const orderedFacts = [...folder.facts ?? []].sort((a, b) => (a.storyOrder ?? Infinity) - (b.storyOrder ?? Infinity))
   const sources = new Map((navigation.factSources ?? []).map(file => [workspaceFactSourceKey(file), file]))
   const projectWorkspaceId = folder.projectWorkspaceId
@@ -20,7 +25,7 @@ export function WorkspaceFacts({ folder, navigation, lang }: {
       <summary>{tV3Panel(lang, 'folderFacts')} ({folder.facts?.length ?? 0})</summary>
       <label>{tV3Panel(lang, 'folderFacts')}
         <select aria-label={tV3Panel(lang, 'folderFacts')} value={fact?.label ?? ''} onChange={e => {
-          setEditing(e.target.value); setStoryKind(folder.facts?.find(item => item.label === e.target.value)?.storyKind)
+          setEditing(e.target.value); setDraftLabel(undefined); setStoryKind(folder.facts?.find(item => item.label === e.target.value)?.storyKind)
         }}>
           <option value="">{tV3Panel(lang, 'newFact')}</option>
           {orderedFacts.map(item => <option key={item.label} value={item.label}>{item.storyOrder ? `${item.storyOrder} · ` : ''}{item.label}</option>)}
@@ -36,12 +41,12 @@ export function WorkspaceFacts({ folder, navigation, lang }: {
         const data = new FormData(event.currentTarget)
         const label = fact?.label ?? String(data.get('label') ?? '').trim()
         const value = String(data.get('value') ?? '').trim()
-        if (!label || !value) return
+        if (!label || !value || (canRename && !newLabel)) return
         const appliesTo = String(data.get('appliesTo') ?? '').trim()
         const exceptions = String(data.get('exceptions') ?? '').trim()
         const sourceKey = String(data.get('source') ?? '')
         const order = String(data.get('storyOrder') ?? '')
-        navigation.onFact?.({ type: 'workspace.fact', projectWorkspaceId, label, value,
+        navigation.onFact?.({ type: 'workspace.fact', projectWorkspaceId, label, value, ...(renaming ? { newLabel } : {}),
           ...(storyKind ? { storyKind } : {}), ...(storyKind === 'event' && order ? { storyOrder: Number(order) } : {}),
           previous: fact?.revision ?? '', ...(exceptions ? { exceptions } : {}), ...(appliesTo ? { appliesTo } : {}), ...(sourceKey ? { sourceKey } : {}) })
       }}>
@@ -50,7 +55,13 @@ export function WorkspaceFacts({ folder, navigation, lang }: {
           {(['character', 'relationship', 'place', 'event'] as const).map(kind => <option key={kind} value={kind}>{tV3Panel(lang, kind)}</option>)}
         </select></label>
         {storyKind === 'event' && <label>{tV3Panel(lang, 'storyOrder')}<input name="storyOrder" type="number" min={1} max={1000000} step={1} defaultValue={fact?.storyOrder ?? ''} /></label>}
-        <label>{tV3Panel(lang, 'factLabel')}<input name="label" readOnly={!!fact} defaultValue={fact?.label ?? ''} required maxLength={120} /></label>
+        <label>{tV3Panel(lang, 'factLabel')}<input name="label" readOnly={!!fact && !canRename} value={labelText} required maxLength={120}
+          onChange={event => { if (fact) setDraftLabel({ revision: fact.revision, name: event.target.value }) }} /></label>
+        {renaming && fact && <div role="status" data-testid="character-rename-preview">
+          <strong>{fact.label} → {newLabel}</strong>
+          <div>{tV3Panel(lang, 'linkedPassages')} ({fact.passages?.reduce((n, p) => n + p.paragraphs.length, 0) ?? 0})</div>
+          <ul>{fact.passages?.map(p => <li key={JSON.stringify([p.path, p.offset])}>{p.path} · ¶ {p.paragraphs.join(', ')}</li>)}</ul>
+        </div>}
         <label>{tV3Panel(lang, 'factValue')}<textarea name="value" defaultValue={fact?.value ?? ''} rows={2} required maxLength={600} /></label>
         <label>{tV3Panel(lang, 'factAppliesTo')}<input name="appliesTo" defaultValue={fact?.appliesTo ?? ''} maxLength={240} /></label>
         <label>{tV3Panel(lang, 'factExceptions')}<textarea name="exceptions" defaultValue={fact?.exceptions ?? ''} rows={2} maxLength={6000} /></label>

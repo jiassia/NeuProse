@@ -17,6 +17,7 @@ const api: PdfApi = {
   save: (request) => ipcRenderer.invoke(PDF_CHANNELS.save, request),
   releaseNativeSave: (token) => ipcRenderer.invoke(PDF_CHANNELS.releaseNativeSave, token),
   pickAttachmentFile: () => ipcRenderer.invoke(PDF_CHANNELS.pickAttachmentFile),
+  exportReviewedWorksheet: (path, rows) => ipcRenderer.invoke(PDF_CHANNELS.exportReviewedWorksheet, path, rows),
   exportAttachment: (path, name, bytesBase64) =>
     ipcRenderer.invoke(PDF_CHANNELS.exportAttachment, path, name, bytesBase64),
   requestRedactionCopy: (path) => ipcRenderer.invoke(PDF_CHANNELS.requestRedactionCopy, path),

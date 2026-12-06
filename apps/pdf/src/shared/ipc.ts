@@ -17,6 +17,7 @@ export const PDF_CHANNELS = {
   releaseNativeSave: 'pdf:release-native-save',
   pickAttachmentFile: 'pdf:pick-attachment-file',
   exportAttachment: 'pdf:export-attachment',
+  exportReviewedWorksheet: 'pdf:export-reviewed-worksheet',
   requestRedactionCopy: 'pdf:request-redaction-copy',
   autoRename: 'pdf:auto-rename',
   isUntitled: 'pdf:is-untitled',
@@ -738,6 +739,11 @@ export interface PdfReviewedRegion {
   page: number
   rect: [number, number, number, number]
   text: string
+  feedback?: {
+    unreadable: boolean
+    target: string
+    status: 'pending' | 'modified' | 'responded' | 'retained'
+  }
   recognition?: {
     status: 'recognized' | 'empty' | 'unavailable'
     lines: { text: string; rect: [number, number, number, number]; uncertain: boolean }[]
@@ -804,6 +810,10 @@ export interface PdfApi {
     | { ok: true; targetPath: string }
     | { ok: false; cancelled: true }
     | { ok: false; reason: string }
+  >
+
+  exportReviewedWorksheet(path: string, rows: (string | number | null)[][]): Promise<
+    { ok: true; targetPath: string; sheetName: string } | { ok: false; cancelled: true } | { ok: false; reason: string }
   >
 
   reduceFileSize(path: string): Promise<

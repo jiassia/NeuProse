@@ -4,6 +4,8 @@
 .latex-rename__warnings ul { max-height: 120px; overflow: auto; margin: 6px 0; padding-inline-start: 22px; }
 .latex-rename__warnings label { display: flex; align-items: flex-start; gap: 6px; }
 .latex-rename__warnings input[type='checkbox'] { width: auto; min-height: 0; margin-top: 4px; }
+fieldset.latex-rename__warnings { min-inline-size: 0; }
+.latex-rename__warnings code { overflow-wrap: anywhere; }
 .latex-rename__files { display: grid; gap: 10px; max-height: 40vh; overflow: auto; }
 .latex-rename__file { border: 1px solid var(--as-border); border-radius: var(--as-radius-field); overflow: hidden; }
 .latex-rename__file header { display: flex; align-items: center; gap: 8px; padding: 8px; background: var(--hover); }

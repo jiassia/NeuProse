@@ -213,9 +213,6 @@ for (const surface of ['visual', 'source'] as const) {
     endpoint.fallback = { kind: 'complete', text: ' tracked' }
     try {
       const editor = await placeCaretAfter(page, surface, 'Measured position')
-      if (surface === 'visual') {
-        for (const _character of ' stays visible.') await page.keyboard.press('ArrowLeft')
-      }
       await page.keyboard.insertText(' is')
       const ghost = page.locator(ghostSelector)
       await expect(ghost).toHaveText(' tracked')

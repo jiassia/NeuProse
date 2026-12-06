@@ -182,3 +182,20 @@ export async function freeMcpPort(): Promise<number> {
   }
   throw new Error('no free port found below the ephemeral range')
 }
+
+export async function handleOptionalTexSetup(page: Page): Promise<void> {
+  const prompt = page.getByRole('dialog', { name: 'Configure TeX Live' })
+  await page.addLocatorHandler(prompt, () => prompt.getByRole('button', { name: 'Later' }).click())
+}
+
+export async function selectFirstSheetCell(page: Page): Promise<void> {
+  await page.locator('[data-u-comp="defined-name"] input').waitFor({ state: 'visible' })
+  const point = await page.waitForFunction(() => {
+    const bounds = [...document.querySelectorAll('#univer-container canvas')].map(canvas => canvas.getBoundingClientRect())
+      .filter(rect => rect.width > 180 && rect.height > 100).sort((a, b) => b.width * b.height - a.width * a.height)[0]
+    return bounds ? { x: bounds.left + 89, y: bounds.top + 36 } : null
+  })
+  const cell = await point.jsonValue()
+  await page.mouse.click(cell!.x, cell!.y)
+  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('[data-u-comp="defined-name"] input')?.value === 'A1')
+}

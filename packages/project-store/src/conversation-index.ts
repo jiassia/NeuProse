@@ -92,6 +92,7 @@ export interface ConversationMetadata extends ConversationScope {
   currentSegmentId?: string
   deletionState?: 'pending-fence' | 'pending-purge' | 'deleted'
 }
+export const INITIAL_DOCUMENT_CONVERSATION = 'initial-conversation'
 export interface ConversationSegment extends ConversationScope {
   segmentId: string
   storageHomeId: string
@@ -539,7 +540,10 @@ export class ConversationIndex {
   }
 
   updateWorkspaceFact(accountScope: string, id: string, label: string, previous: string,
-    change?: Pick<WorkspaceFact, 'value' | 'appliesTo' | 'source' | 'exceptions' | 'storyKind' | 'storyOrder'>): void {
+    change?: Pick<WorkspaceFact, 'value' | 'appliesTo' | 'source' | 'exceptions' | 'storyKind' | 'storyOrder'>,
+    newLabel?: string): void {
+    const nextLabel = newLabel === undefined ? label : newLabel.trim().normalize('NFC')
+    if (!nextLabel || nextLabel.length > 120 || nextLabel.includes('\0')) throw new Error('INVALID_WORKSPACE_FACT')
     if (change?.storyKind && !['character', 'relationship', 'place', 'event'].includes(change.storyKind)) throw new Error('INVALID_WORKSPACE_FACT')
     if (change?.storyOrder !== undefined && (change.storyKind !== 'event' || !Number.isSafeInteger(change.storyOrder) || change.storyOrder < 1 || change.storyOrder > 1_000_000)) throw new Error('INVALID_WORKSPACE_FACT')
     if (!label.trim() || label.length > 120 || label.includes('\0') ||
@@ -550,9 +554,13 @@ export class ConversationIndex {
       const facts = folder.facts ??= []
       const index = facts.findIndex(item => item.label === label)
       if ((facts[index]?.revision ?? '') !== previous) throw new Error('REVISION_CONFLICT: 事实卡已更新，请重新核对。')
+      if (newLabel !== undefined) {
+        if (facts[index]?.storyKind !== 'character' || change?.storyKind !== 'character') throw new Error('INVALID_WORKSPACE_FACT')
+        if (facts.some((item, i) => i !== index && item.label === nextLabel)) throw new Error('REVISION_CONFLICT: 名称已被其他卡片使用。')
+      }
       if (change) {
         if (index < 0 && facts.length >= 40) throw new Error('PAYLOAD_LIMIT: 工作区最多保存 40 张事实卡。')
-        const item = { ...clone(change), label, revision: randomUUID(), ...(facts[index]?.passages ? { passages: facts[index]!.passages } : {}) }
+        const item = { ...clone(change), label: nextLabel, revision: randomUUID(), ...(facts[index]?.passages ? { passages: facts[index]!.passages } : {}) }
         if (index < 0) facts.push(item)
         else facts[index] = item
       } else if (index >= 0) facts.splice(index, 1)
@@ -580,7 +588,7 @@ export class ConversationIndex {
 
   // Retain the original conversation, segments and message storage. Only associate
   // unambiguous single-document histories after the user has chosen a folder.
-  linkFolderHistories(workspace: ProjectWorkspace): void {
+  linkFolderHistories(workspace: ProjectWorkspace, hasRuntimeHistory?: (scope: ConversationScope & { workspaceId: string }) => boolean): void {
     this.mutate((state) => {
       const { accountScope, projectWorkspaceId, directory } = workspaceOf(state, workspace.accountScope, workspace.projectWorkspaceId)
       const eligible = new Set<string>()
@@ -602,11 +610,20 @@ export class ConversationIndex {
         else eligible.add(documentId)
       }
       const sharedThreads = new Set(Object.keys(state.documentConversations).map((entry) => JSON.parse(entry)[2] as string))
+      const retainedThreads = new Set([
+        ...Object.values(state.legacy).filter(link => link.accountScope === accountScope).map(link => link.conversationId),
+        ...Object.values(state.references).filter(ref => ref.target.accountScope === accountScope).map(ref => ref.target.conversationId),
+      ])
       for (const thread of Object.values(state.conversations)) {
         if (thread.accountScope !== accountScope || thread.status === 'deleted' || thread.status === 'deleting' ||
             !eligible.has(thread.documentId) || ambiguous.has(thread.documentId) || sharedThreads.has(thread.conversationId)) continue
         const owner = key(accountScope, thread.conversationId)
         if (state.workspaceConversations[owner]) continue
+        const initial = state.creations[key(accountScope, thread.documentId, INITIAL_DOCUMENT_CONVERSATION)]?.conversationId
+        // Opening an editor can provision an empty session before any user activity.
+        if (initial === thread.conversationId && thread.status === 'active' && !thread.titleEditedByUser && !thread.autoTitled &&
+          !retainedThreads.has(thread.conversationId) && !hasRuntimeHistory?.({ ...ownerScope(thread),
+            workspaceId: documentOf(state, accountScope, thread.documentId).workspaceId })) continue
         state.workspaceDocuments[key(accountScope, projectWorkspaceId, thread.documentId)] = true
         state.workspaceConversations[owner] = projectWorkspaceId
       }

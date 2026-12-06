@@ -220,6 +220,7 @@ import {
   setSheetsHostWindowHook,
   setSheetsShellWindow,
   setSheetsWorkbookOpenedHook,
+  sheetsFilePath,
   startSheetsCaptureServer,
   stopSheetsSidecar,
   prepareSheetsAgentSave,
@@ -507,6 +508,7 @@ configureSlidesRuntime({
   openGeneratedPath: (path) => openGeneratedDocument(path),
 })
 configurePdfRuntime({
+  isDocumentOpen: (path) => !!(tabManager?.findTabByPath(path) ?? findDetachedTabByPath(path)),
   preloadPath: join(PDF_OUT, 'preload', 'index.js'),
   rendererUrl: process.env.PDF_RENDERER_URL,
   rendererFile: join(PDF_OUT, 'renderer', 'index.html'),
@@ -4235,6 +4237,13 @@ function surfaceNewTabError(err: unknown): void {
   showErrorDialog(shellWindow, tm('errNewTabFailed'), err)
 }
 
+function canCreateInSelectedFolder(opts?: NewFileOpts): boolean {
+  const dir = opts?.dir
+  if (dir === undefined || (typeof dir === 'string' && insideAnyRoot(dir) && describeExtraRoot(dir).usable)) return true
+  showErrorDialog(shellWindow, tm('errNewTabFailed'), typeof dir === 'string' ? dir : '')
+  return false
+}
+
 function newDocTab(): void {
   try {
     bindPendingDir('doc', tabManager?.openDocsTab(undefined, { newBlank: true }))
@@ -4585,30 +4594,36 @@ function registerHomeIpc(): void {
   })
 
   ipcMain.handle(HOME_CHANNELS.newDoc, (_event, opts?: NewFileOpts) => {
+    if (!canCreateInSelectedFolder(opts)) return
     rememberPendingDir('doc', opts)
     newDocTab()
   })
 
   ipcMain.handle(HOME_CHANNELS.newSheet, (_event, opts?: NewFileOpts) => {
+    if (!canCreateInSelectedFolder(opts)) return
     rememberPendingDir('sheet', opts)
     void newSheetTab()
   })
 
   ipcMain.handle(HOME_CHANNELS.newSlide, (_event, opts?: NewFileOpts) => {
+    if (!canCreateInSelectedFolder(opts)) return
     rememberPendingDir('slide', opts)
     newSlideTab()
   })
 
   ipcMain.handle(HOME_CHANNELS.newMarkdown, (_event, opts?: NewFileOpts) => {
+    if (!canCreateInSelectedFolder(opts)) return
     rememberPendingDir('markdown', opts)
     newMarkdownTab()
   })
 
   ipcMain.handle(HOME_CHANNELS.newLatex, (_event, opts?: NewFileOpts) => {
+    if (!canCreateInSelectedFolder(opts)) return
     newLatexTab(opts)
   })
 
   ipcMain.handle(HOME_CHANNELS.newPdf, (_event, opts?: NewFileOpts) => {
+    if (!canCreateInSelectedFolder(opts)) return
     rememberPendingDir('pdf', opts)
     void newPdfTab()
   })
@@ -6294,9 +6309,11 @@ app.whenReady().then(async () => {
         kind: 'latex' as const,
         title: description.title,
         filePath: undefined,
+        projectDirectory: latexPath.path,
         stableCreationKey: `latex-directory:${createHash('sha256').update(root).digest('hex')}`,
       }
     }
+    if (description.kind === 'sheets') return { ...description, kind: 'sheets' as const, filePath: sheetsFilePath(wc.id, description.filePath) }
     return { ...description, kind: description.kind as AgentDocumentKind }
   }
   ipcMain.handle('neuprose:open-extensions', (event) => {
