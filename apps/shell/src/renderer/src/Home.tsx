@@ -84,6 +84,9 @@ import { useI18n } from './locale'
 import type { I18n, StringKey } from './locale'
 import { SettingsModal } from './SettingsModal'
 import { ZhihuAccountEntry } from './ZhihuAccountEntry'
+import { UpdatePill, useUpdatePrompt } from './UpdateNotice'
+import { UpdateDialog } from './UpdateDialog'
+import { useAppUpdater } from './use-app-updater'
 import type { SettingsTarget } from './SettingsModal'
 import { OnboardingTour, type TourResult } from './OnboardingTour'
 import { onFilesChanged } from './file-events'
@@ -1020,6 +1023,8 @@ export function Home() {
     setSettingsOpen(true)
   }, [])
   const [tourOpen, setTourOpen] = useState(false)
+  // True until we know the first-run tour will not show (or it has closed): the update dialog waits.
+  const [tourPending, setTourPending] = useState(true)
   useEffect(() => {
     // First run only: wait for the Home entrance to settle so the tour lands on a finished layout.
     let alive = true
@@ -1027,9 +1032,13 @@ export function Home() {
     window.aiOffice
       .onboardingSeen()
       .then((seen) => {
-        if (alive && !seen) timer = window.setTimeout(() => setTourOpen(true), 600)
+        if (!alive) return
+        if (seen) setTourPending(false)
+        else timer = window.setTimeout(() => setTourOpen(true), 600)
       })
-      .catch(() => {})
+      .catch(() => {
+        if (alive) setTourPending(false)
+      })
     return () => {
       alive = false
       window.clearTimeout(timer)
@@ -1038,11 +1047,14 @@ export function Home() {
   const closeTour = useCallback(
     (result: TourResult) => {
       setTourOpen(false)
+      setTourPending(false)
       void window.aiOffice.setOnboardingSeen().catch(() => false)
       if (result === 'configure') openSettings({ section: 'aiModel' })
     },
     [openSettings],
   )
+  const appUpdater = useAppUpdater()
+  const updatePrompt = useUpdatePrompt(appUpdater, tourOpen || tourPending)
   useEffect(() => {
     // Long enough for the whole entrance stagger (≈9 steps + one sheet duration) to finish.
     const id = window.setTimeout(() => {
@@ -3112,6 +3124,8 @@ export function Home() {
         <WorkspaceSwitcher {...workspaceMenuProps} pending={pendingWorkspaceId !== null} />
 
         <div className="studio-topbar-actions">
+          <UpdatePill lang={lang} updater={appUpdater} onOpen={updatePrompt.show} />
+
           <button
             type="button"
             className={`studio-icon-btn studio-tree-toggle${folderDrawerOpen ? ' is-active' : ''}`}
@@ -3447,6 +3461,8 @@ export function Home() {
       )}
 
       {tourOpen && <OnboardingTour onClose={closeTour} />}
+
+      {updatePrompt.open && <UpdateDialog lang={lang} updater={appUpdater} onClose={updatePrompt.hide} />}
 
       <DropToOpenOverlay />
     </div>

@@ -744,10 +744,10 @@ function NavMenu({
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    const rect = el.getBoundingClientRect()
+    // Layout size, not the rect: the menu is mid-way through its scale-in when measured.
     const clamped = clampMenuPosition(
       { x: menu.x, y: menu.y },
-      { width: rect.width, height: rect.height },
+      { width: el.offsetWidth, height: el.offsetHeight },
       { width: window.innerWidth, height: window.innerHeight },
     )
     setPos({ left: clamped.left, top: clamped.top })
@@ -759,7 +759,6 @@ function NavMenu({
     const wrap = el?.parentElement
     if (!el || !wrap) return
     const itemRect = wrap.getBoundingClientRect()
-    const subRect = el.getBoundingClientRect()
     const clamped = clampSubmenuPosition(
       {
         left: itemRect.left,
@@ -767,7 +766,7 @@ function NavMenu({
         top: itemRect.top,
         bottom: itemRect.bottom,
       },
-      { width: subRect.width, height: subRect.height },
+      { width: el.offsetWidth, height: el.offsetHeight },
       { width: window.innerWidth, height: window.innerHeight },
       { gap: 0 },
     )

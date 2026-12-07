@@ -1047,7 +1047,7 @@ html .workspace[data-agent-placement='left'] > .ai-dock {
   .cm-editor .cm-tooltip.latex-autocomplete-tooltip, .cm-editor .cm-tooltip.cm-tooltip-autocomplete.latex-autocomplete-tooltip > ul > li { animation: none; transition: none; }
 }
 
-.latex-source-menu { position: fixed; z-index: 75; display: grid; min-width: 154px; max-height: calc(100vh - 8px); overflow: auto; padding: 4px; border: 1px solid var(--as-border); border-radius: var(--as-radius-card); background: var(--as-surface); box-shadow: var(--as-shadow-card); }
+.latex-source-menu { position: fixed; z-index: 75; display: grid; min-width: 154px; max-height: calc(100vh - 8px); overflow: auto; padding: 4px; border: 1px solid var(--as-border); border-radius: var(--as-radius-card); background: var(--as-surface); box-shadow: var(--as-shadow-card); transform-origin: top left; animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both; }
 .latex-source-menu button { border: 0; background: none; color: var(--as-text); text-align: start; padding: 5px 10px; }
 .latex-source-menu button:not(:disabled):is(:hover,:focus-visible) { background: var(--hover); }
 .latex-source-menu button:disabled { opacity: .45; }

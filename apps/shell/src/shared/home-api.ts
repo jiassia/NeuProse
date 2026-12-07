@@ -399,6 +399,25 @@ export interface HomeApi {
   /** Opens a www.zhihu.com / zhuanlan.zhihu.com page in the system browser. */
   zhihuOpenExternal(url: string): Promise<boolean>
   onZhihuAccountChanged(handler: (status: import('./zhihu-account').ZhihuAccountStatus) => void): () => void
+
+  updaterStatus(): Promise<import('./app-updater').UpdaterStatus>
+  /** Checks now. A manual check ignores "skip" / "remind later" and always reports its result. */
+  updaterCheck(manual: boolean): Promise<import('./app-updater').UpdaterStatus>
+  /** Starts downloading the available update (differential when possible). */
+  updaterDownload(): Promise<import('./app-updater').UpdaterStatus>
+  updaterCancelDownload(): Promise<import('./app-updater').UpdaterStatus>
+  /** Quits through the normal path, then runs the downloaded installer silently and relaunches. */
+  updaterQuitAndInstall(): Promise<boolean>
+  /** Snoozes the prompt for 24 h or until the next launch, whichever comes first. */
+  updaterRemindLater(): Promise<import('./app-updater').UpdaterStatus>
+  /** Never prompts again for this version; a newer one prompts again. */
+  updaterSkipVersion(version: string): Promise<import('./app-updater').UpdaterStatus>
+  updaterSetAutoCheck(enabled: boolean): Promise<import('./app-updater').UpdaterStatus>
+  /** Opens the GitHub releases page (`latest` = the latest release) in the system browser. */
+  updaterOpenReleases(which?: 'latest' | 'all'): Promise<void>
+  /** Opens a github.com link from the release notes in the system browser. */
+  updaterOpenLink(url: string): Promise<boolean>
+  onUpdaterChanged(handler: (status: import('./app-updater').UpdaterStatus) => void): () => void
   getCodexModels(cliPath?: string): Promise<CodexModelCatalog>
 
   getCustomModels(
@@ -586,4 +605,15 @@ export const HOME_CHANNELS = {
   zhihuContents: 'zhihu-account:contents',
   zhihuOpenExternal: 'zhihu-account:open-external',
   zhihuAccountChanged: 'zhihu-account:changed',
+  updaterStatus: 'updater:status',
+  updaterCheck: 'updater:check',
+  updaterDownload: 'updater:download',
+  updaterCancel: 'updater:cancel',
+  updaterInstall: 'updater:install',
+  updaterRemindLater: 'updater:remind-later',
+  updaterSkip: 'updater:skip',
+  updaterSetAutoCheck: 'updater:set-auto-check',
+  updaterOpenReleases: 'updater:open-releases',
+  updaterOpenLink: 'updater:open-link',
+  updaterChanged: 'updater:changed',
 } as const

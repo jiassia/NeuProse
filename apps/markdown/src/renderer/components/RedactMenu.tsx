@@ -45,11 +45,12 @@ export function RedactMenu({ editor, enabled, onInsertIntoChat }: Props) {
 
   const recomputeBox = useCallback(() => {
     if (!point) return
-    const measured = menuRef.current?.getBoundingClientRect()
+    // Layout size, not the rect: the menu is mid-way through its scale-in when measured.
+    const measured = menuRef.current
     const vw = window.innerWidth > 0 ? window.innerWidth : 1024
     const vh = window.innerHeight > 0 ? window.innerHeight : 768
-    const width = measured && measured.width > 0 ? measured.width : 220
-    const height = measured && measured.height > 0 ? measured.height : 96
+    const width = measured && measured.offsetWidth > 0 ? measured.offsetWidth : 220
+    const height = measured && measured.offsetHeight > 0 ? measured.offsetHeight : 96
     setBox(clampMenuPosition(point, { width, height }, { width: vw, height: vh }, VIEWPORT_SAFE_MARGIN))
   }, [point])
 

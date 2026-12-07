@@ -25,6 +25,7 @@ import {
   ipcMain,
   nativeImage,
   nativeTheme,
+  net,
   safeStorage,
   screen,
   session,
@@ -136,6 +137,7 @@ import { installZhihuKnowledgeIpc } from './zhihu-knowledge-ipc'
 import { createZhihuKnowledgeService } from './zhihu-knowledge-service'
 import { createZhihuAccount, resolveZhihuOAuthConfig, zhihuAccountBases } from './zhihu-account'
 import { installZhihuAccountIpc } from './zhihu-account-ipc'
+import { createAppUpdater, fetchGitHubRelease, installAppUpdaterIpc, type CancellationTokenLike, type UpdaterLike } from './app-updater'
 import { zhihuKnowledgeTools } from './zhihu-knowledge-tools'
 import { createAgentWorkflowService } from './agent-workflow-service'
 import { readAgentSourceSnapshot } from './agent-source-snapshot'
@@ -6488,6 +6490,45 @@ app.whenReady().then(async () => {
     openExternal: url => shell.openExternal(url),
   })
   app.once('will-quit', closeZhihuAccount)
+  const appUpdater = createAppUpdater({
+    currentVersion: app.getVersion(),
+    packaged: app.isPackaged,
+    userData: app.getPath('userData'),
+    settingsPath: APP_SETTINGS_PATH(),
+    env: process.env,
+    // Loaded lazily (first check runs 25 s after launch). The package is CommonJS, so the ESM
+    // namespace exposes `module.exports` as `default`; its lazy `autoUpdater` getter lives there.
+    loadUpdater: async () => {
+      type UpdaterModule = {
+        autoUpdater?: unknown
+        CancellationToken?: new () => CancellationTokenLike
+      }
+      const ns = (await import('electron-updater')) as unknown as UpdaterModule & { default?: UpdaterModule }
+      const mod = ns.default ?? ns
+      const instance = mod.autoUpdater ?? ns.autoUpdater
+      if (!instance) throw new Error('electron-updater did not provide autoUpdater')
+      const Token = mod.CancellationToken ?? ns.CancellationToken
+      return {
+        updater: instance as UpdaterLike,
+        ...(Token ? { createCancellationToken: () => new Token() } : {}),
+      }
+    },
+    fetchRelease: version => fetchGitHubRelease((url, init) => net.fetch(url, init), version),
+    onChanged(status) {
+      for (const wc of webContents.getAllWebContents())
+        if (!wc.isDestroyed() && isShellRenderer(wc)) wc.send(HOME_CHANNELS.updaterChanged, status)
+    },
+    requestQuit: () => app.quit(),
+    onQuit: (handler) => app.prependOnceListener('quit', handler),
+  })
+  const closeAppUpdater = installAppUpdaterIpc({
+    ipcMain,
+    updater: appUpdater,
+    allowed: isShellRenderer,
+    openExternal: url => shell.openExternal(url),
+  })
+  app.once('will-quit', closeAppUpdater)
+  appUpdater.start()
   const onExtensionsChanged = () => {
     void documentAgentRuntime?.retireIdleWorkers().catch(error => console.warn('回收空闲工具进程失败', error))
     for (const wc of webContents.getAllWebContents()) if (!wc.isDestroyed()) wc.send('neuprose:extensions:changed')

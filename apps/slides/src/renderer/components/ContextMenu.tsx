@@ -86,10 +86,10 @@ export function ContextMenu({ x, y, items, onClose, keepEdit }: Props) {
     const el = subRef.current
     const anchor = subAnchor.current
     if (openSub == null || !el || !anchor) return
-    const r = el.getBoundingClientRect()
+    // Layout size, not the rect: the menu is mid-way through its scale-in when measured.
     const box = clampSubmenuPosition(
       { top: anchor.top, bottom: anchor.bottom, left: anchor.left, right: anchor.right },
-      { width: r.width, height: r.height },
+      { width: el.offsetWidth, height: el.offsetHeight },
       { width: window.innerWidth, height: window.innerHeight },
     )
     setSubStyle({
@@ -106,10 +106,9 @@ export function ContextMenu({ x, y, items, onClose, keepEdit }: Props) {
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    const r = el.getBoundingClientRect()
     const box = clampMenuPosition(
       { x, y },
-      { width: r.width, height: r.height },
+      { width: el.offsetWidth, height: el.offsetHeight },
       { width: window.innerWidth, height: window.innerHeight },
     )
     setBoxStyle({

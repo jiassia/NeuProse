@@ -126,10 +126,10 @@ export function StylesPane({
       setMenuPos({ left: Math.max(8, menu.x), top: Math.max(8, menu.y) })
       return
     }
-    const rect = el.getBoundingClientRect()
+    // Layout size, not the rect: the menu is mid-way through its scale-in when measured.
     const clamped = clampMenuPosition(
       { x: menu.x, y: menu.y },
-      { width: rect.width, height: rect.height },
+      { width: el.offsetWidth, height: el.offsetHeight },
       { width: window.innerWidth, height: window.innerHeight },
     )
     setMenuPos({ left: clamped.left, top: clamped.top })

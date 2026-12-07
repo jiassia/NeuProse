@@ -74,6 +74,8 @@ import { CompletionSettings } from './CompletionSettings'
 import { ZhihuKnowledgeSettings } from './ZhihuKnowledgeSettings'
 import { zhihuSettingsLabels } from './i18n/strings-zhihu-settings'
 import { tOnboarding } from './i18n/strings-onboarding'
+import { AppUpdateSettings } from './AppUpdateSettings'
+import { useAppUpdater } from './use-app-updater'
 import appIcon from './assets/app-icon.png'
 import './settings.css'
 
@@ -2034,6 +2036,7 @@ export function SettingsModal({
   const [authorName, setAuthorName] = useState<AuthorNameSetting>({ value: '', fallback: '' })
   const [legacyImportPrompt, setLegacyImportPrompt] = useState(true)
   const [appVersion, setAppVersion] = useState('')
+  const appUpdater = useAppUpdater()
 
   useEffect(() => {
     let alive = true
@@ -2600,6 +2603,7 @@ export function SettingsModal({
                   control={<span className="set-mono-value">{appVersion || '—'}</span>}
                 />
               </InsetGroup>
+              <AppUpdateSettings lang={lang} updater={appUpdater} />
               {onReplayTour && (
                 <InsetSection>
                   <InsetRow

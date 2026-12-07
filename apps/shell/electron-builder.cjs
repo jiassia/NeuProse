@@ -730,9 +730,16 @@ const config = {
 
     fpm: ['--rpm-rpmbuild-define=_build_id_links none'],
   },
+  // Auto-update feed (electron-updater). Builds always run with `--publish never`; the release
+  // assets (installer, its .blockmap and latest.yml) are uploaded by hand. Differential downloads
+  // need the .blockmap of both the installed and the new version on their releases.
+  publish: [{ provider: 'github', owner: 'jiassia', repo: 'NeuProse', releaseType: 'release' }],
   nsis: {
     oneClick: false,
+    perMachine: false,
     allowToChangeInstallationDirectory: true,
+    // URL-safe and identical to the name latest.yml references, so the GitHub asset matches.
+    artifactName: 'Neuprose-Setup-${version}.${ext}',
   },
   beforePack: async (context) => {
     ensurePlatformHelpers()

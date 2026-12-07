@@ -1,7 +1,7 @@
 {
   "name": "@neuprose/shell",
   "productName": "Neuprose",
-  "version": "1.2.0",
+  "version": "1.0.0",
   "license": "Apache-2.0",
   "private": true,
   "description": "Unified Neuprose shell: one app hosting the docs and sheets modules behind a home/launcher window",
@@ -14,9 +14,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "start": "electron-vite build && electron .",
-    "dist:mac": "npm run notices && electron-vite build && electron-builder --mac",
-    "dist:win": "npm run notices && electron-vite build && electron-builder --win",
-    "dist:linux": "npm run notices && electron-vite build && electron-builder --linux"
+    "dist:mac": "npm run notices && electron-vite build && electron-builder --mac --publish never",
+    "dist:win": "npm run notices && electron-vite build && electron-builder --win --publish never",
+    "dist:linux": "npm run notices && electron-vite build && electron-builder --linux --publish never"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",
@@ -54,6 +54,7 @@
   },
   "author": "Neuprose",
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "lucide-react": "^1.79.0"
   }
 }

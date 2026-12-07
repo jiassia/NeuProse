@@ -411,6 +411,9 @@ export interface MenuSurfaceProps {
 
   readonly onElementsChange?: ((elements: ReadonlyArray<HTMLElement | null>) => void) | undefined
   readonly menuRef?: React.RefObject<HTMLDivElement | null> | undefined
+
+  /** Exit phase: the surface stays mounted for `as-pop-out` but is inert and hidden from a11y. */
+  readonly closing?: boolean | undefined
 }
 
 export function MenuSurface({
@@ -424,6 +427,7 @@ export function MenuSurface({
   header,
   onElementsChange,
   menuRef: externalRef,
+  closing = false,
 }: MenuSurfaceProps): React.JSX.Element {
   const internalRef = useRef<HTMLDivElement>(null)
   const rootRef = externalRef ?? internalRef
@@ -623,7 +627,7 @@ export function MenuSurface({
   )
 
   useEffect(() => {
-    if (!keepFocus) return
+    if (!keepFocus || closing) return
     const onWindowKeyDown = (e: KeyboardEvent) => {
       if (handleKeyNavigation(e)) {
         e.preventDefault()
@@ -632,7 +636,7 @@ export function MenuSurface({
     }
     window.addEventListener('keydown', onWindowKeyDown, true)
     return () => window.removeEventListener('keydown', onWindowKeyDown, true)
-  }, [handleKeyNavigation, keepFocus])
+  }, [closing, handleKeyNavigation, keepFocus])
 
   const renderRow = (
     row: NormalizedMenuRow,
@@ -749,8 +753,10 @@ export function MenuSurface({
         role="menu"
         aria-label={ariaLabel}
         tabIndex={-1}
-        className={`as-v2-menu${className ? ` ${className}` : ''}`}
+        className={`as-v2-menu${className ? ` ${className}` : ''}${closing ? ' is-closing' : ''}`}
         style={style}
+        inert={closing || undefined}
+        aria-hidden={closing || undefined}
         onContextMenu={(e) => e.preventDefault()}
         onScroll={() => {
           if (openSubIndex !== null) {
@@ -789,7 +795,9 @@ export function MenuSurface({
           role="menu"
           aria-label={openSubRow?.label}
           tabIndex={-1}
-          className="as-v2-menu as-v2-submenu"
+          className={`as-v2-menu as-v2-submenu${closing ? ' is-closing' : ''}`}
+          inert={closing || undefined}
+          aria-hidden={closing || undefined}
           style={
             subBox
               ? {
@@ -917,6 +925,24 @@ export function ContextMenu({
   )
 }
 
+/** Fallback exit length when the computed animation cannot be read (matches `--as-motion-exit`). */
+const MENU_EXIT_FALLBACK_MS = 160
+
+/** Length of the running exit animation (`as-pop-out`), read from the element's computed style. */
+function menuExitMs(el: Element | null): number {
+  if (!el || typeof getComputedStyle !== 'function') return 0
+  const style = getComputedStyle(el)
+  if (!style.animationName || style.animationName === 'none') return 0
+  const parse = (value: string): number => {
+    const v = Number.parseFloat(value)
+    if (!Number.isFinite(v)) return 0
+    return value.trim().endsWith('ms') ? v : v * 1000
+  }
+  const duration = style.animationDuration ? parse(style.animationDuration.split(',')[0]!) : NaN
+  if (!Number.isFinite(duration)) return MENU_EXIT_FALLBACK_MS
+  return Math.min(1000, duration + parse((style.animationDelay || '0s').split(',')[0]!))
+}
+
 export interface MenuPopoverProps {
   readonly open: boolean
   readonly anchorEl?: HTMLElement | null | undefined
@@ -982,12 +1008,28 @@ export function MenuPopover({
     }
   }, [anchorEl, onClose, open, recomputeBox])
 
-  if (!open) return null
+  // `present` keeps the menu mounted for its `as-pop-out` exit after `open` goes false.
+  const [present, setPresent] = useState(open)
+  if (open && !present) setPresent(true)
+  const closing = present && !open
+  useEffect(() => {
+    if (!closing) return
+    const ms = menuExitMs(menuRef.current)
+    if (ms <= 0) {
+      setPresent(false)
+      return
+    }
+    const timer = window.setTimeout(() => setPresent(false), ms)
+    return () => window.clearTimeout(timer)
+  }, [closing])
+
+  if (!present) return null
 
   return (
     <MenuSurface
       menuRef={menuRef}
       items={items}
+      closing={closing}
       onClose={onClose}
       ariaLabel={ariaLabel}
       keepFocus={keepFocus}

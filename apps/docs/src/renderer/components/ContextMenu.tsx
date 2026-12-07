@@ -155,7 +155,7 @@ function CtxSubmenu({ className, children }: { className?: string; children: Rea
   const ctx = useContext(SubmenuPortalContext)
   const anchorMarkerRef = useRef<HTMLSpanElement>(null)
   const subRef = useRef<HTMLDivElement>(null)
-  const [box, setBox] = useState<{ left: number; top: number; ready: boolean }>({
+  const [box, setBox] = useState<{ left: number; top: number; origin?: string; ready: boolean }>({
     left: 8,
     top: 8,
     ready: false,
@@ -167,7 +167,6 @@ function CtxSubmenu({ className, children }: { className?: string; children: Rea
     if (!el || !wrap) return
     ctx?.registerSubmenuEl(el)
     const itemRect = wrap.getBoundingClientRect()
-    const subRect = el.getBoundingClientRect()
     const clamped = clampSubmenuPosition(
       {
         left: itemRect.left,
@@ -175,11 +174,12 @@ function CtxSubmenu({ className, children }: { className?: string; children: Rea
         top: itemRect.top,
         bottom: itemRect.bottom,
       },
-      { width: subRect.width, height: subRect.height },
+      // Layout size, not the rect: the submenu is mid-way through its scale-in when measured.
+      { width: el.offsetWidth, height: el.offsetHeight },
       { width: window.innerWidth, height: window.innerHeight },
       { gap: 4 },
     )
-    setBox({ left: clamped.left, top: clamped.top, ready: true })
+    setBox({ left: clamped.left, top: clamped.top, origin: clamped.transformOrigin, ready: true })
     return () => {
       ctx?.registerSubmenuEl(null)
     }
@@ -194,6 +194,7 @@ function CtxSubmenu({ className, children }: { className?: string; children: Rea
       style={{
         left: box.left,
         top: box.top,
+        transformOrigin: box.origin,
         visibility: box.ready ? 'visible' : 'hidden',
       }}
       onContextMenu={(e) => e.preventDefault()}

@@ -522,6 +522,29 @@ const homeApi: HomeApi = {
     ipcRenderer.on(HOME_CHANNELS.zhihuAccountChanged, listener)
     return () => ipcRenderer.removeListener(HOME_CHANNELS.zhihuAccountChanged, listener)
   },
+  updaterStatus: () => ipcRenderer.invoke(HOME_CHANNELS.updaterStatus),
+  updaterCheck: (manual) => ipcRenderer.invoke(HOME_CHANNELS.updaterCheck, manual === true),
+  updaterDownload: () => ipcRenderer.invoke(HOME_CHANNELS.updaterDownload),
+  updaterCancelDownload: () => ipcRenderer.invoke(HOME_CHANNELS.updaterCancel),
+  async updaterQuitAndInstall() {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.updaterInstall)) === true
+  },
+  updaterRemindLater: () => ipcRenderer.invoke(HOME_CHANNELS.updaterRemindLater),
+  updaterSkipVersion: (version) => ipcRenderer.invoke(HOME_CHANNELS.updaterSkip, String(version)),
+  updaterSetAutoCheck: (enabled) => ipcRenderer.invoke(HOME_CHANNELS.updaterSetAutoCheck, enabled === true),
+  async updaterOpenReleases(which) {
+    await ipcRenderer.invoke(HOME_CHANNELS.updaterOpenReleases, which === 'latest' ? 'latest' : 'all')
+  },
+  async updaterOpenLink(url) {
+    return (await ipcRenderer.invoke(HOME_CHANNELS.updaterOpenLink, String(url))) === true
+  },
+  onUpdaterChanged(handler) {
+    const listener = (_event: IpcRendererEvent, status: unknown) => {
+      if (status && typeof status === 'object') handler(status as never)
+    }
+    ipcRenderer.on(HOME_CHANNELS.updaterChanged, listener)
+    return () => ipcRenderer.removeListener(HOME_CHANNELS.updaterChanged, listener)
+  },
   async getCodexModels(cliPath) {
     return (await ipcRenderer.invoke('ai:codex-models', cliPath)) as CodexModelCatalog
   },

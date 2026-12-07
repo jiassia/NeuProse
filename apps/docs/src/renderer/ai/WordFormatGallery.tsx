@@ -1,9 +1,19 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from 'react'
 import { createPortal } from 'react-dom'
-import { BookOpen, ChevronDown, FileText, Globe, MoreHorizontal, Pencil, Plus } from 'lucide-react'
 import {
   Dropdown,
   MenuPopover,
+  ModalDialog,
+  V2Icon,
   type BackgroundDocumentWorkflow,
   type BackgroundWorkflowControls,
 } from '@neuprose/ui'
@@ -81,62 +91,175 @@ function copyTemplate(template: WordTemplate, suffix: string): WordTemplate {
   }
 }
 
-function SamplePage({ template, large = false }: { template: WordTemplate; large?: boolean }) {
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
+const points = (twips: number | undefined, fallback: number, max: number) =>
+  clamp(twips === undefined ? fallback : twips / 20, 0, max)
+const number = (value: number) => String(Math.round(value * 100) / 100)
+
+/** Short, data-derived description of a template's executable rules. */
+function ruleSummary(template: WordTemplate, labels: Labels) {
+  const { rules } = template
+  const parts: string[] = []
+  if (rules.bodyLine && rules.bodyLineRule === 'exact')
+    parts.push(labels.summaryExact.replace('{value}', number(rules.bodyLine / 20)))
+  else if (rules.bodyLine) parts.push(labels.summaryMultiple.replace('{value}', number(rules.bodyLine / 240)))
+  if (rules.bodyAfter !== undefined) parts.push(labels.summaryAfter.replace('{value}', number(rules.bodyAfter / 20)))
+  if (rules.bodyAlign) parts.push(labels[rules.bodyAlign])
+  if (rules.lineNumbering === 'continuous') parts.push(labels.summaryLineNumbers)
+  return parts.join(' · ')
+}
+
+function templateStatus(template: WordTemplate, labels: Labels) {
+  return template.coverage
+    ? labels[template.coverage === 'unsupported' ? 'coverageUnsupported' :
+      template.coverage === 'partial' ? 'coveragePartial' : template.coverage]
+    : isBuiltin(template) ? labels.builtin : labels.custom
+}
+
+/**
+ * Miniature document page drawn from the template's own paragraph rules (line spacing,
+ * paragraph and heading spacing, alignment, line numbers). The page is document content:
+ * its paper and ink colours are fixed and do not follow the UI theme.
+ */
+function SamplePage({ template, size = 'tile' }: { template: WordTemplate; size?: 'tile' | 'card' | 'large' }) {
   const { rules, category } = template
-  const line = rules.bodyLine
-  const density = line
-    ? Math.min(12, Math.max(4, rules.bodyLineRule === 'exact' ? line / 65 : line / 55))
-    : 5
-  const after = rules.bodyAfter === undefined ? 1 : Math.min(5, rules.bodyAfter / 35)
+  const lineHeight = rules.bodyLine
+    ? rules.bodyLineRule === 'exact' ? rules.bodyLine / 20 : (12 * rules.bodyLine) / 240
+    : 14
+  const style = {
+    '--wt-extra': clamp(lineHeight - 12, 0, 30),
+    '--wt-after': points(rules.bodyAfter, 4, 24),
+    '--wt-h-before': points(rules.headingBefore, 10, 30),
+    '--wt-h-after': points(rules.headingAfter, 4, 24),
+    '--wt-c-before': points(rules.captionBefore, 4, 24),
+  } as CSSProperties
+  const paragraph = (lines: number) => (
+    <span className="wt-page-p">
+      {Array.from({ length: lines }, (_, index) => (
+        <i key={index} className={index === lines - 1 ? 'is-last' : undefined} />
+      ))}
+    </span>
+  )
   return (
     <span
       aria-hidden="true"
-      className={'word-template-sample is-' + category + (large ? ' is-large' : '')}
-      style={
-        {
-          '--sample-leading': density + 'px',
-          '--sample-after': after + 'px',
-        } as React.CSSProperties
-      }
+      data-doc-content
+      className={'wt-page wt-page--' + size + ' is-' + category}
+      data-align={rules.bodyAlign ?? 'left'}
+      data-caption={rules.captionAlign ?? 'center'}
+      data-numbers={rules.lineNumbering === 'continuous' || undefined}
+      style={style}
     >
-      <i className="word-template-sample-title" />
-      <i />
-      <i />
-      <i />
-      <i className="word-template-sample-subtitle" />
-      <i />
-      <i />
+      <span className="wt-page-title" />
+      {category === 'official' ? <span className="wt-page-rule" /> : <span className="wt-page-subtitle" />}
+      <span className="wt-page-heading" />
+      {paragraph(4)}
+      {paragraph(3)}
+      <span className="wt-page-figure" />
+      <span className="wt-page-caption" />
+      <span className="wt-page-heading" />
+      {paragraph(5)}
+      {paragraph(4)}
     </span>
   )
 }
 
-function Dialog({ title, close, children }: { title: string; close(): void; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null)
+function Dialog({
+  title,
+  description,
+  close,
+  closeLabel,
+  size = 'md',
+  children,
+}: {
+  title: string
+  description?: string
+  close(): void
+  closeLabel: string
+  size?: 'md' | 'lg' | 'editor' | 'library'
+  children: ReactNode
+}) {
+  const closeRef = useRef(close)
+  closeRef.current = close
   useEffect(() => {
-    const element = ref.current
-    element?.showModal()
-    return () => element?.close()
+    // ModalDialog handles Escape while focus is inside it. When a closed popover leaves focus on
+    // the page body, Escape must still dismiss the dialog (the native <dialog> used to do this).
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      const active = document.activeElement
+      if (active && active !== document.body && active !== document.documentElement) return
+      event.preventDefault()
+      closeRef.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
   }, [])
   return createPortal(
-    <dialog
-      ref={ref}
-      className="word-template-dialog"
-      aria-labelledby="word-template-dialog-title"
-      onCancel={(event) => {
-        event.preventDefault()
-        close()
-      }}
+    <ModalDialog
+      onClose={close}
+      title={title}
+      description={description}
+      size="auto"
+      flush
+      showCloseButton
+      closeLabel={closeLabel}
+      closeOnBackdrop={false}
+      className={'word-template-dialog wt-dialog--' + size}
+      backdropClassName="word-template-backdrop"
     >
-      <header>
-        <h2 id="word-template-dialog-title">{title}</h2>
-        <button type="button" onClick={close} aria-label="Close / 关闭">
-          ×
-        </button>
-      </header>
       {children}
-    </dialog>,
+    </ModalDialog>,
     document.body,
   )
+}
+
+function Alert({ tone, children }: { tone: 'info' | 'error' | 'progress'; children: ReactNode }) {
+  return (
+    <div className={'wt-alert is-' + tone} role={tone === 'error' ? 'alert' : 'status'}>
+      {tone === 'progress' ? (
+        <span className="word-format-spinner" aria-hidden="true" />
+      ) : (
+        <V2Icon name={tone === 'error' ? 'error' : 'info'} size={16} aria-hidden="true" />
+      )}
+      <span>{children}</span>
+    </div>
+  )
+}
+
+/** Arrow-key navigation across the visible template cards (rows are read from layout). */
+function moveInGrid(event: ReactKeyboardEvent<HTMLElement>) {
+  const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']
+  const current = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[data-wt-nav]') : null
+  if (!current || !keys.includes(event.key) || event.altKey || event.ctrlKey || event.metaKey) return
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[data-wt-nav]')]
+    .filter(item => item.offsetParent !== null)
+  const index = items.indexOf(current)
+  if (index < 0) return
+  let next: HTMLElement | undefined
+  if (event.key === 'Home') next = items[0]
+  else if (event.key === 'End') next = items.at(-1)
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    next = items[index + (event.key === 'ArrowRight' ? 1 : -1)]
+  } else {
+    const from = current.getBoundingClientRect()
+    const down = event.key === 'ArrowDown'
+    const rows = items
+      .map(item => ({ item, rect: item.getBoundingClientRect() }))
+      .filter(({ rect }) => (down ? rect.top > from.top + 4 : rect.top < from.top - 4))
+    if (rows.length) {
+      const rowTop = down ? Math.min(...rows.map(row => row.rect.top)) : Math.max(...rows.map(row => row.rect.top))
+      const center = from.left + from.width / 2
+      next = rows
+        .filter(row => Math.abs(row.rect.top - rowTop) < 4)
+        .sort((a, b) =>
+          Math.abs(a.rect.left + a.rect.width / 2 - center) - Math.abs(b.rect.left + b.rect.width / 2 - center))[0]?.item
+    }
+  }
+  event.preventDefault()
+  if (next) {
+    next.focus()
+    next.scrollIntoView({ block: 'nearest' })
+  }
 }
 
 export function WordTemplateChatResult({ value, onReview }: { value: string; onReview(template: WordTemplate): void }) {
@@ -182,6 +305,7 @@ export function WordFormatGallery({
   const [reading, setReading] = useState(false)
   const [filter, setFilter] = useState<TemplateCategory | 'all'>('all')
   const [journalQuery, setJournalQuery] = useState('')
+  const [selected, setSelected] = useState<string>()
   const [menu, setMenu] = useState<{
     template: WordTemplate
     anchor: HTMLElement
@@ -437,60 +561,86 @@ export function WordFormatGallery({
     }
   }
 
-  function card(template: WordTemplate, displayName = template.name, actionName = displayName) {
-    const status = template.coverage
-      ? labels[template.coverage === 'unsupported' ? 'coverageUnsupported' :
-        template.coverage === 'partial' ? 'coveragePartial' : template.coverage]
-      : isBuiltin(template) ? labels.builtin : labels.custom
+  const openMenu = (template: WordTemplate, anchor: HTMLElement, point?: { top: number; bottom: number; left: number; right: number }) =>
+    setMenu({ template, anchor, ...(point ? { point } : {}) })
+
+  function card(
+    template: WordTemplate,
+    displayName = template.name,
+    actionName = displayName,
+    layout: 'tile' | 'card' = 'tile',
+  ) {
+    const status = templateStatus(template, labels)
+    const summary = ruleSummary(template, labels)
     const canApply = formatModules(template.rules).length > 0
     const unavailable = !canApply || !editable || tracked || busy
+    const reason = !canApply ? '' : tracked ? labels.tracked : !editable ? '' : labels.privacy
+    const isCard = layout === 'card'
     return (
       <div
         key={template.id}
-        className="word-template-card"
+        className={isCard ? 'wt-card' : 'word-template-card'}
+        data-selected={isCard && selected === template.id ? 'true' : undefined}
+        data-unavailable={unavailable || undefined}
+        data-tip={isCard ? undefined : displayName}
+        data-tip-detail={isCard ? undefined : [status, summary, reason].filter(Boolean).join(' · ')}
         onContextMenu={(event) => {
           event.preventDefault()
           const { clientX: x, clientY: y } = event
-          setMenu({
-            template,
-            anchor: event.currentTarget.querySelector('button')!,
-            point: { top: y, bottom: y, left: x, right: x },
-          })
+          openMenu(template, event.currentTarget.querySelector('button')!, { top: y, bottom: y, left: x, right: x })
         }}
       >
         <button
           type="button"
-          className="word-template-apply"
+          className={'word-template-apply' + (isCard ? ' wt-card-main' : '')}
           data-testid={'word-template-' + template.id}
+          data-wt-nav={isCard || undefined}
           aria-disabled={unavailable}
           aria-label={actionName}
           aria-describedby="word-format-privacy"
-          title={!canApply ? status : tracked ? labels.tracked : labels.privacy}
+          onFocus={isCard ? () => setSelected(template.id) : undefined}
           onClick={() => {
+            if (isCard) setSelected(template.id)
             if (!unavailable) void apply(template)
           }}
           onKeyDown={(event) => {
             if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
               event.preventDefault()
-              setMenu({ template, anchor: event.currentTarget })
+              openMenu(template, event.currentTarget)
             }
           }}
         >
-          <span className="word-template-thumbnail">
-            <SamplePage template={template} />
+          <span className={isCard ? 'wt-card-thumb' : 'word-template-thumbnail'}>
+            <SamplePage template={template} size={isCard ? 'card' : 'tile'} />
+            {isCard && (
+              <span className="wt-card-check" aria-hidden="true">
+                <V2Icon name="check" size={12} />
+              </span>
+            )}
           </span>
-          <strong>{displayName}</strong>
-          <small>{status}</small>
+          {isCard ? (
+            <span className="wt-card-body">
+              <strong className="wt-card-name">{displayName}</strong>
+              <span className="wt-card-desc">{summary || labels.coverageUnsupported}</span>
+              <span className="wt-card-tags">
+                {!template.journal && <span className="wt-tag">{labels[template.category]}</span>}
+                <span className={'wt-tag' + (canApply ? '' : ' is-muted')}>{status}</span>
+              </span>
+            </span>
+          ) : (
+            <span className="word-template-name">{displayName}</span>
+          )}
         </button>
         <button
           type="button"
           className="word-template-menu-button"
           aria-label={actionName + ' · ' + labels.actions}
+          data-tip={labels.actions}
           aria-haspopup="menu"
           aria-expanded={menu?.template.id === template.id}
-          onClick={(event) => setMenu({ template, anchor: event.currentTarget })}
+          onClick={(event) => openMenu(template, event.currentTarget)}
         >
-          <MoreHorizontal size={16} />
+          <V2Icon name="more" size={14} />
         </button>
       </div>
     )
@@ -498,13 +648,53 @@ export function WordFormatGallery({
 
   const formatNotice = tracked ? labels.tracked : labels.privacy
   const newButton = (
-    <button type="button" className="word-template-new" onClick={() => setDialog('create')}>
-      <span>
-        <Plus size={19} />
+    <button type="button" className="word-template-new" data-tip={labels.newTemplate}
+      onClick={() => setDialog('create')}>
+      <span className="word-template-tile-icon">
+        <V2Icon name="plus" size={16} />
       </span>
-      <strong>{labels.newTemplate}</strong>
+      <span className="word-template-name">{labels.newTemplate}</span>
     </button>
   )
+
+  // Library view model: presentation only (filtering, ordering, counts); no data changes.
+  const baseTemplates = [...builtins, ...custom.filter(template => !template.journal)]
+  const visibleTemplates = baseTemplates.filter(template =>
+    (filter === 'all' || template.category === filter) && matches(template.name))
+  const readiness = (journal: { variants: WordTemplate[] }) =>
+    journal.variants.some(variant => formatModules(variant.rules).length) ? 0 : journal.variants.length ? 1 : 2
+  const allJournals = [...journals.values()]
+  const visibleJournals = filter === 'all' || filter === 'research'
+    ? allJournals
+      .filter(journal => [journal.name, ...journal.aliases, ...journal.variants.map(variant => variant.name)].some(matches))
+      .map((journal, index) => ({ journal, index, rank: readiness(journal) }))
+      .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    : []
+  const readyJournals = allJournals.filter(journal => readiness(journal) === 0).length
+  const libraryTemplates = new Map<string, WordTemplate>(
+    [...visibleTemplates, ...visibleJournals.flatMap(({ journal }) => journal.variants)].map(template => [template.id, template]),
+  )
+  const chosen = selected ? libraryTemplates.get(selected) : undefined
+  const chosenReady = Boolean(chosen && formatModules(chosen.rules).length && editable && !tracked && !busy)
+  const showTemplates = visibleTemplates.length > 0 || !query
+  const empty = !showTemplates && visibleJournals.length === 0
+  const counts = Object.fromEntries((['all', ...templateCategories] as const).map(category => [
+    category,
+    baseTemplates.filter(template => category === 'all' || template.category === category).length +
+      (category === 'all' || category === 'research' ? allJournals.length : 0),
+  ])) as Record<TemplateCategory | 'all', number>
+  const variantLabel = (template: WordTemplate) => {
+    const variant = template.variant === 'Initial submission' ? labels.initialSubmission :
+      template.variant === 'Revision' ? labels.revision :
+      template.variant === 'Publication / final manuscript' ? labels.finalSubmission : template.variant
+    return template.origin === 'manuweave' ? variant ?? template.name : template.name
+  }
+  const journalStatus = (journal: { variants: WordTemplate[] }) =>
+    journal.variants.some(variant => formatModules(variant.rules).length)
+      ? labels.coveragePartial
+      : journal.variants.some(variant => variant.coverage === 'unsupported')
+        ? labels.coverageUnsupported
+        : journal.variants.length ? labels.otherFormat : labels.catalog
 
   return (
     <>
@@ -517,30 +707,38 @@ export function WordFormatGallery({
             aria-label={labels.format}
             data-testid="word-format-gallery"
           >
-            <div className="word-template-row">
+            <div className="word-template-row ribbon-group-items">
               {[...builtins, ...(custom[0] ? [custom[0]] : []), ...featuredWordJournals].map(template => card(template))}
               {newButton}
               {generatedDraft && !busy && (
-                <button type="button" className="word-template-more" title={labels.reviewDraft}
+                <button type="button" className="word-template-new is-draft" data-tip={labels.reviewDraft}
                   aria-label={labels.reviewDraft} onClick={() => {
                     setDraft(generatedDraft)
                     setDialog('editor')
                   }}>
-                  <Pencil size={17} />
+                  <span className="word-template-tile-icon">
+                    <V2Icon name="pencil" size={15} />
+                  </span>
+                  <span className="word-template-name">{labels.draftReady}</span>
                 </button>
               )}
               <button
                 type="button"
-                className="word-template-more"
+                className="word-template-new word-template-more"
                 aria-label={labels.library}
-                title={labels.library}
+                aria-haspopup="dialog"
+                data-tip={labels.library}
                 onClick={() => {
                   setFilter('all')
                   setJournalQuery('')
+                  setSelected(undefined)
                   setDialog('library')
                 }}
               >
-                <ChevronDown size={17} />
+                <span className="word-template-tile-icon">
+                  <V2Icon name="grid" size={16} />
+                </span>
+                <span className="word-template-name">{labels.moreShort}</span>
               </button>
             </div>
             <div className="ribbon-group-label">{labels.format}</div>
@@ -571,95 +769,163 @@ export function WordFormatGallery({
             : document.body,
         )}
       {dialog === 'library' && (
-        <Dialog title={labels.library} close={dismiss}>
-          <label>
-            {labels.searchJournals}
-            <input type="search" value={journalQuery} onChange={event => setJournalQuery(event.target.value)} />
-          </label>
-          <div className="word-template-filter">
-            {(['all', ...templateCategories] as const).map((category) => (
-              <button
-                key={category}
-                type="button"
-                aria-pressed={filter === category}
-                onClick={() => setFilter(category)}
-              >
-                {labels[category]}
-              </button>
-            ))}
+        <Dialog title={labels.library} description={labels.librarySubtitle} close={dismiss}
+          closeLabel={labels.close} size="library">
+          <div className="wt-library">
+            <nav className="wt-rail" aria-label={labels.categoryNav}>
+              {(['all', ...templateCategories] as const).map((category) => (
+                <button
+                  key={category}
+                  type="button"
+                  className="wt-rail-item"
+                  aria-pressed={filter === category}
+                  onClick={() => setFilter(category)}
+                >
+                  <span>{labels[category]}</span>
+                  <span className="wt-rail-count">{counts[category]}</span>
+                </button>
+              ))}
+            </nav>
+            <div className="wt-library-main">
+              <div className="wt-toolbar">
+                <label className="wt-search">
+                  <V2Icon name="search" size={15} aria-hidden="true" />
+                  <input
+                    type="search"
+                    autoFocus
+                    aria-label={labels.searchJournals}
+                    placeholder={labels.searchJournals}
+                    value={journalQuery}
+                    onChange={event => setJournalQuery(event.target.value)}
+                  />
+                </label>
+              </div>
+              <div className="wt-scroll" onKeyDown={moveInGrid}>
+                {showTemplates && (
+                  <section className="wt-section" aria-labelledby="wt-section-templates">
+                    <h3 id="wt-section-templates" className="wt-section-title">
+                      {labels.templatesTitle}
+                      <span className="wt-section-count">{visibleTemplates.length}</span>
+                    </h3>
+                    <div className="wt-grid">
+                      {visibleTemplates.map(template => card(template, template.name, template.name, 'card'))}
+                      <button type="button" className="wt-card-new" data-wt-nav onClick={() => setDialog('create')}>
+                        <span className="wt-card-new-icon"><V2Icon name="plus" size={18} /></span>
+                        <strong>{labels.newTemplate}</strong>
+                        <span>{labels.createHint}</span>
+                      </button>
+                    </div>
+                  </section>
+                )}
+                {visibleJournals.length > 0 && (
+                  <section className="wt-section" aria-labelledby="wt-section-journals">
+                    <h3 id="wt-section-journals" className="wt-section-title">
+                      {labels.journalsTitle}
+                      <span className="wt-section-count">{visibleJournals.length}</span>
+                    </h3>
+                    <p className="wt-section-desc">
+                      {labels.journalsSummary
+                        .replace('{total}', String(allJournals.length))
+                        .replace('{ready}', String(readyJournals))}
+                    </p>
+                    <div className="wt-journals">
+                      {visibleJournals.map(({ journal, rank }) => (
+                        <details key={journal.name} className="wt-journal" data-testid="word-template-journal"
+                          data-rank={rank}>
+                          <summary>
+                            <V2Icon name="chevron-right" size={13} className="wt-journal-chevron" aria-hidden="true" />
+                            <span className="wt-journal-name">{journal.name}</span>
+                            {journal.variants.length > 1 && (
+                              <span className="wt-journal-meta">
+                                {labels.variantCount.replace('{count}', String(journal.variants.length))}
+                              </span>
+                            )}
+                            <span className={'wt-tag' + (rank === 0 ? ' is-ready' : ' is-muted')}>{journalStatus(journal)}</span>
+                          </summary>
+                          {journal.variants.length ? (
+                            <div className="wt-grid wt-grid--nested">
+                              {journal.variants.map(template => {
+                                const label = variantLabel(template)
+                                return card(template, label, `${journal.name} · ${label}`, 'card')
+                              })}
+                            </div>
+                          ) : (
+                            <p className="wt-journal-empty">
+                              {labels.catalogDescription} {journal.listedUrl && <code>{journal.listedUrl}</code>}
+                            </p>
+                          )}
+                        </details>
+                      ))}
+                    </div>
+                  </section>
+                )}
+                {empty && (
+                  <div className="wt-empty">
+                    <span className="wt-empty-icon"><V2Icon name="search" size={22} /></span>
+                    <strong>{labels.noResults}</strong>
+                    <p>{labels.noResultsHint}</p>
+                    <div className="wt-empty-actions">
+                      <button type="button" className="as-v2-btn as-v2-btn--sm" onClick={() => setJournalQuery('')}>
+                        {labels.clearSearch}
+                      </button>
+                      <button type="button" className="as-v2-btn as-v2-btn--sm" onClick={() => setDialog('create')}>
+                        {labels.newTemplate}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
-          <div className="word-template-library">
-            {[...builtins, ...custom.filter(template => !template.journal)]
-              .filter(template => (filter === 'all' || template.category === filter) && matches(template.name))
-              .map(template => card(template))}
-            {newButton}
-          </div>
-          {(filter === 'all' || filter === 'research') &&
-            [...journals.values()].filter(journal => [journal.name, ...journal.aliases, ...journal.variants.map(variant => variant.name)]
-              .some(matches)).map(journal => (
-              <details key={journal.name} data-testid="word-template-journal">
-                <summary>
-                  {journal.name} · {journal.variants.some(variant => formatModules(variant.rules).length)
-                    ? labels.coveragePartial
-                    : journal.variants.some(variant => variant.coverage === 'unsupported')
-                      ? labels.coverageUnsupported
-                      : journal.variants.length ? labels.otherFormat : labels.catalog}
-                </summary>
-                {journal.variants.length ? <div className="word-template-library">
-                  {journal.variants.map(template => {
-                    const variant = template.variant === 'Initial submission' ? labels.initialSubmission :
-                      template.variant === 'Revision' ? labels.revision :
-                      template.variant === 'Publication / final manuscript' ? labels.finalSubmission : template.variant
-                    const label = template.origin === 'manuweave' ? variant ?? template.name : template.name
-                    return card(template, label, `${journal.name} · ${label}`)
-                  })}
-                </div> : <p>{labels.catalogDescription} {journal.listedUrl && <code>{journal.listedUrl}</code>}</p>}
-              </details>
-            ))}
+          <footer className="wt-footer">
+            <p className="wt-footer-note">
+              <V2Icon name="info" size={14} aria-hidden="true" />
+              <span>{formatNotice}</span>
+            </p>
+            <button type="button" className="as-v2-btn" onClick={dismiss}>{labels.cancel}</button>
+            <button type="button" className="as-v2-btn is-primary" disabled={!chosenReady}
+              onClick={() => chosen && apply(chosen)}>
+              {labels.apply}
+            </button>
+          </footer>
         </Dialog>
       )}
       {dialog === 'create' && (
-        <Dialog title={labels.newTemplate} close={dismiss}>
-          <div className="word-template-methods">
-            <button type="button" onClick={() => edit(newTemplate(), false)}>
-              <Pencil />
-              <span>
-                <strong>{labels.manual}</strong>
-                <small>{labels.manualHint}</small>
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setDialogError('')
-                setDialog('material')
-              }}
-            >
-              <FileText />
-              <span>
-                <strong>{labels.material}</strong>
-                <small>{labels.materialHint}</small>
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setDialogError('')
-                setDialog('public')
-              }}
-            >
-              <Globe />
-              <span>
-                <strong>{labels.public}</strong>
-                <small>{labels.publicHint}</small>
-              </span>
-            </button>
+        <Dialog title={labels.newTemplate} description={labels.createHint} close={dismiss} closeLabel={labels.close}>
+          <div className="wt-body">
+            <div className="word-template-methods">
+              {([
+                ['manual', 'pencil', labels.manual, labels.manualHint],
+                ['material', 'file-text', labels.material, labels.materialHint],
+                ['public', 'search', labels.public, labels.publicHint],
+              ] as const).map(([kind, icon, title, hint]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className="wt-method"
+                  onClick={() => {
+                    if (kind === 'manual') return edit(newTemplate(), false)
+                    setDialogError('')
+                    setDialog(kind)
+                  }}
+                >
+                  <span className="wt-method-icon"><V2Icon name={icon} size={18} /></span>
+                  <span className="wt-method-copy">
+                    <strong>{title}</strong>
+                    <small>{hint}</small>
+                  </span>
+                  <V2Icon name="chevron-right" size={14} className="wt-method-chevron" aria-hidden="true" />
+                </button>
+              ))}
+            </div>
           </div>
         </Dialog>
       )}
       {(dialog === 'material' || dialog === 'public') && (
-        <Dialog title={labels[dialog]} close={dismiss}>
+        <Dialog title={labels[dialog]} description={labels[dialog === 'material' ? 'materialHint' : 'publicHint']}
+          close={dismiss} closeLabel={labels.close} size="lg">
           <form
+            className="wt-form"
             onSubmit={(event) => {
               event.preventDefault()
               const text = (dialog === 'material' ? material : publicQuery).trim()
@@ -672,70 +938,97 @@ export function WordFormatGallery({
                 })
             }}
           >
-            {dialog === 'material' ? (
-              <>
-                <label className="word-template-upload">
-                  {labels.attach}
-                  <input
-                    type="file"
-                    accept=".docx,.pdf,.txt,.md"
-                    disabled={reading || busy}
-                    onChange={(event) => {
-                      const file = event.currentTarget.files?.[0]
-                      event.currentTarget.value = ''
-                      void attach(file)
-                    }}
-                  />
-                </label>
-                {materialTitle && <span className="word-template-file">{materialTitle}</span>}
-                <label>
-                  {labels.materialText}
-                  <textarea
-                    rows={6}
-                    maxLength={24_000}
-                    value={material}
-                    onChange={(event) => {
-                      setMaterial(event.target.value)
-                      setMaterialTitle('')
-                    }}
-                    readOnly={busy}
-                    required
-                  />
-                </label>
-                <p>{labels.materialPrivacy}</p>
-              </>
-            ) : (
-              <>
-                <label>
-                  {labels.searchTarget}
-                  <textarea
-                    rows={3}
-                    maxLength={500}
-                    value={publicQuery}
-                    onChange={(event) => setPublicQuery(event.target.value)}
-                    placeholder={labels.searchExample}
-                    readOnly={busy}
-                    required
-                  />
-                </label>
-                <p>{labels.publicPrivacy}</p>
-              </>
-            )}
-            {(dialogError || busy) && <p role="status">{dialogError || labels.generating}</p>}
-            <footer>
-              <button type="button" onClick={() => setDialog('create')}>
-                {labels.back}
-              </button>
-              <button type="button" onClick={() => edit(newTemplate(), false)}>
+            <div className="wt-body">
+              {dialog === 'material' ? (
+                <>
+                  <div className="wt-upload-row">
+                    <label className="word-template-upload" data-disabled={reading || busy || undefined}>
+                      {reading ? <span className="word-format-spinner" aria-hidden="true" /> : <V2Icon name="upload" size={15} />}
+                      <span>{labels.attach}</span>
+                      <input
+                        type="file"
+                        accept=".docx,.pdf,.txt,.md"
+                        disabled={reading || busy}
+                        onChange={(event) => {
+                          const file = event.currentTarget.files?.[0]
+                          event.currentTarget.value = ''
+                          void attach(file)
+                        }}
+                      />
+                    </label>
+                    {materialTitle && (
+                      <span className="word-template-file">
+                        <V2Icon name="file" size={14} aria-hidden="true" />
+                        {materialTitle}
+                      </span>
+                    )}
+                  </div>
+                  <label className="wt-field">
+                    <span className="wt-field-label">{labels.materialText}</span>
+                    <textarea
+                      rows={7}
+                      maxLength={24_000}
+                      value={material}
+                      onChange={(event) => {
+                        setMaterial(event.target.value)
+                        setMaterialTitle('')
+                      }}
+                      readOnly={busy}
+                      required
+                    />
+                  </label>
+                  <p className="wt-hint">{labels.materialPrivacy}</p>
+                </>
+              ) : (
+                <>
+                  <label className="wt-field">
+                    <span className="wt-field-label">{labels.searchTarget}</span>
+                    <textarea
+                      rows={3}
+                      maxLength={500}
+                      value={publicQuery}
+                      onChange={(event) => setPublicQuery(event.target.value)}
+                      placeholder={labels.searchExample}
+                      readOnly={busy}
+                      required
+                    />
+                  </label>
+                  <p className="wt-hint">{labels.publicPrivacy}</p>
+                </>
+              )}
+              {dialogError ? (
+                <Alert tone="error">{dialogError}</Alert>
+              ) : busy ? (
+                <div className="wt-draft-skeleton">
+                  <Alert tone="progress">{labels.generating}</Alert>
+                  <div className="wt-skeleton-card" aria-hidden="true">
+                    <span className="wt-skeleton wt-skeleton-page" />
+                    <span className="wt-skeleton-lines">
+                      <span className="wt-skeleton" />
+                      <span className="wt-skeleton" />
+                      <span className="wt-skeleton is-short" />
+                    </span>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+            <footer className="wt-footer">
+              <div className="wt-footer-leading">
+                <button type="button" className="as-v2-btn is-ghost" onClick={() => setDialog('create')}>
+                  <V2Icon name="chevron-left" size={14} aria-hidden="true" />
+                  {labels.back}
+                </button>
+              </div>
+              <button type="button" className="as-v2-btn" onClick={() => edit(newTemplate(), false)}>
                 {labels.manual}
               </button>
               {busy && run && (
-                <button type="button" onClick={() => void stop()}>
+                <button type="button" className="as-v2-btn" onClick={() => void stop()}>
                   {labels.stop}
                 </button>
               )}
               <button
-                className="word-template-primary"
+                className="as-v2-btn is-primary"
                 type="submit"
                 disabled={busy || reading || !controls?.ready}
               >
@@ -746,8 +1039,10 @@ export function WordFormatGallery({
         </Dialog>
       )}
       {dialog === 'editor' && draft && (
-        <Dialog title={isBuiltin(draft) ? labels.details : labels.edit} close={dismiss}>
-          <form onSubmit={save}>
+        <Dialog title={isBuiltin(draft) ? labels.details : labels.edit} close={dismiss}
+          closeLabel={labels.close} size="editor">
+          <form className="wt-form" onSubmit={save}>
+            <div className="wt-body">
             <div className="word-template-editor">
               <div>
                 <fieldset disabled={isBuiltin(draft)}>
@@ -903,19 +1198,24 @@ export function WordFormatGallery({
                 </fieldset>
               </div>
               <aside className="word-template-preview">
-                <span>{labels.sample}</span>
-                <SamplePage template={draft} large />
+                <span className="wt-preview-label">{labels.sample}</span>
+                <SamplePage template={draft} size="large" />
                 <small>
                   {labels.version} {draft.revision} · {labels[draft.origin]}
                 </small>
               </aside>
             </div>
-            <p>{labels.scope}</p>
-            <p>{labels.unsupported}</p>
+            <div className="wt-notes">
+              <V2Icon name="info" size={15} aria-hidden="true" />
+              <div>
+                <p>{labels.scope}</p>
+                <p>{labels.unsupported}</p>
+              </div>
+            </div>
             {(draft.sources.length > 0 || draft.notes.length > 0 || Boolean(draft.gaps?.length)) && (
               <section className="word-template-evidence">
                 <h3>
-                  <BookOpen size={16} />
+                  <V2Icon name="book" size={16} aria-hidden="true" />
                   {labels.evidence}
                 </h3>
                 {draft.sources.map((source) => (
@@ -947,21 +1247,22 @@ export function WordFormatGallery({
                 ))}
               </section>
             )}
-            {dialogError && <p role="alert">{dialogError}</p>}
-            <footer>
-              <button type="button" onClick={dismiss}>
-                {labels.close}
+            {dialogError && <Alert tone="error">{dialogError}</Alert>}
+            </div>
+            <footer className="wt-footer">
+              <button type="button" className="as-v2-btn" onClick={dismiss}>
+                {labels.cancel}
               </button>
               {isBuiltin(draft) ? (
                 <button
-                  className="word-template-primary"
+                  className="as-v2-btn is-primary"
                   type="button"
                   onClick={() => edit(draft, true)}
                 >
                   {labels.duplicate}
                 </button>
               ) : (
-                <button className="word-template-primary" type="submit">
+                <button className="as-v2-btn is-primary" type="submit">
                   {labels.save}
                 </button>
               )}

@@ -126,7 +126,7 @@
 @keyframes as-pop-in {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.97);
+    transform: scale(0.97);
   }
   to {
     opacity: 1;
@@ -137,7 +137,7 @@
 @keyframes as-pop-up-in {
   from {
     opacity: 0;
-    transform: translateY(5px) scale(0.97);
+    transform: scale(0.97);
   }
   to {
     opacity: 1;
@@ -152,7 +152,7 @@
   }
   to {
     opacity: 0;
-    transform: translateY(-2px) scale(0.985);
+    transform: scale(0.985);
   }
 }
 
@@ -228,11 +228,6 @@
 .as-v2-menu.is-closing,
 .as-v2-menu.as-pop-exit {
   animation: as-pop-out var(--as-motion-exit) var(--as-ease-exit) both;
-}
-
-.as-v2-menu:is(.as-v2-context-menu, .as-v2-context-submenu),
-.as-v2-context-menu + .as-v2-submenu {
-  animation: none;
 }
 
 .as-v2-context-menu,
@@ -1223,10 +1218,13 @@ button.as-v2-inset-row:disabled {
   font-weight: 600;
 }
 
+/* Menus are deliberately absent here: they keep `as-pop-in` / `as-pop-out`, which collapse to a
+   60ms fade above. Forcing a transition-duration on them would animate their initial
+   `transition-property: all`, so every JS placement update (placeholder -> measured box,
+   flip near an edge) would glide across the screen instead of landing in place. */
 @media (prefers-reduced-motion: reduce) {
   .as-v2-backdrop,
   .as-v2-modal,
-  .as-v2-menu,
   .as-v2-btn,
   .as-v2-check,
   .as-v2-switch,

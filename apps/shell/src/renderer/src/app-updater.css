@@ -1,0 +1,637 @@
+/* Auto-update chrome: the update dialog, the Settings → About status row and the Home top-bar pill.
+   Tokens only (AGENTS.md theming rules); motion follows packages/ui/src/DESIGN-SYSTEM.md §7. */
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Update dialog                                                                                  */
+/* ---------------------------------------------------------------------------------------------- */
+
+.as-v2-modal.upd-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(700px, calc(100vh - 40px));
+  overflow: hidden;
+  animation: upd-dialog-in var(--as-motion-sheet) var(--as-spring-sheet) both;
+}
+
+.as-v2-modal.upd-dialog.is-closing {
+  animation: upd-dialog-out var(--as-motion-exit) var(--as-ease-exit) both;
+}
+
+@keyframes upd-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes upd-dialog-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+@keyframes upd-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.upd-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-lg);
+  min-height: 0;
+  max-height: inherit;
+  box-sizing: border-box;
+  padding: var(--as-space-xxl);
+}
+
+.upd-head {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-lg);
+  min-width: 0;
+}
+
+.upd-icon-wrap {
+  position: relative;
+  flex-shrink: 0;
+  width: 52px;
+  height: 52px;
+}
+
+.upd-icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--as-radius-row);
+  box-shadow: var(--as-shadow-island);
+  user-select: none;
+}
+
+.upd-icon-badge {
+  position: absolute;
+  inset-inline-end: -4px;
+  bottom: -4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--as-success);
+  color: var(--as-on-action);
+  box-shadow: 0 0 0 2px var(--as-surface);
+  animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
+}
+
+.upd-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.upd-title {
+  margin: 0;
+  font-size: var(--as-text-title);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: var(--as-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.upd-subtitle {
+  margin: var(--as-space-xs) 0 0;
+  font-size: var(--as-text-compact);
+  line-height: 1.5;
+  color: var(--as-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.upd-version-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-xs);
+  flex-shrink: 0;
+  align-self: flex-start;
+  height: 24px;
+  padding: 0 var(--as-space-md);
+  border-radius: var(--as-radius-capsule);
+  background: var(--as-surface-subtle);
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.upd-version-chip strong {
+  font-weight: 600;
+  color: var(--as-action-text);
+}
+
+[dir='rtl'] .upd-version-chip svg {
+  transform: scaleX(-1);
+}
+
+@media (max-width: 560px) {
+  .upd-version-chip {
+    display: none;
+  }
+}
+
+.upd-notes-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-sm);
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.upd-notes-label {
+  font-size: var(--as-text-caption);
+  font-weight: 600;
+  color: var(--as-secondary);
+}
+
+.upd-notes {
+  min-height: 72px;
+  max-height: min(300px, 40vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  padding: var(--as-space-md) var(--as-space-lg);
+  border: 1px solid var(--as-separator);
+  border-radius: var(--as-radius-row);
+  background: var(--as-surface-subtle);
+  color: var(--as-text);
+  font-size: var(--as-text-compact);
+  line-height: 1.65;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+
+.upd-notes:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--as-focus-ring);
+}
+
+/* Markdown headings render as `p.ai-md-h.ai-md-h<level>`. */
+.upd-notes .ai-md .ai-md-h {
+  margin: var(--as-space-md) 0 var(--as-space-xs);
+  font-size: var(--as-text-control);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--as-text);
+}
+
+.upd-notes .ai-md p:not(.ai-md-h) {
+  margin: var(--as-space-xs) 0;
+}
+
+.upd-notes .ai-md .ai-md-h1,
+.upd-notes .ai-md .ai-md-h2 {
+  font-size: var(--as-text-body);
+}
+
+.upd-notes .ai-md > :first-child {
+  margin-top: 0;
+}
+
+.upd-notes .ai-md > :last-child {
+  margin-bottom: 0;
+}
+
+.upd-notes .ai-md ul,
+.upd-notes .ai-md ol {
+  margin: var(--as-space-xs) 0;
+  padding-inline-start: var(--as-space-xl);
+}
+
+.upd-notes .ai-md li {
+  margin: var(--as-space-micro) 0;
+}
+
+.upd-notes .ai-md li::marker {
+  color: var(--as-secondary);
+}
+
+.upd-notes .ai-md code {
+  padding: 0 var(--as-space-xs);
+  border-radius: var(--as-radius-compact);
+  background: var(--as-surface-inset);
+  font-family: var(--as-font-mono);
+  font-size: 0.92em;
+}
+
+.upd-notes .ai-md a {
+  color: var(--as-action-text);
+  text-decoration: none;
+}
+
+.upd-notes .ai-md a:hover {
+  text-decoration: underline;
+}
+
+.upd-notes .ai-md a:focus-visible {
+  outline: 2px solid var(--as-focus);
+  outline-offset: 2px;
+  border-radius: var(--as-radius-compact);
+}
+
+.upd-notes .ai-md blockquote {
+  margin: var(--as-space-sm) 0;
+  padding-inline-start: var(--as-space-md);
+  border-inline-start: 3px solid var(--as-separator);
+  color: var(--as-secondary);
+}
+
+.upd-notes .ai-md hr {
+  border: none;
+  border-top: 1px solid var(--as-separator);
+  margin: var(--as-space-md) 0;
+}
+
+.upd-notes .ai-md-img {
+  max-width: 100%;
+  border-radius: var(--as-radius-field);
+}
+
+.upd-notes-empty {
+  margin: 0;
+  color: var(--as-secondary);
+}
+
+.upd-options {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+.upd-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-sm);
+  animation: upd-fade-in var(--as-motion-medium) var(--as-ease-out) both;
+}
+
+.upd-progress-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--as-space-md);
+  font-size: var(--as-text-control);
+}
+
+.upd-progress-label {
+  font-weight: 500;
+  color: var(--as-text);
+}
+
+.upd-progress-percent {
+  font-weight: 600;
+  color: var(--as-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.upd-track {
+  position: relative;
+  display: block;
+  height: 6px;
+  border-radius: var(--as-radius-capsule);
+  background: color-mix(in srgb, var(--as-text) 10%, transparent);
+  overflow: hidden;
+}
+
+.upd-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--as-action);
+  transform: scaleX(var(--upd-progress, 0));
+  transform-origin: left center;
+  transition:
+    transform var(--as-motion-medium) var(--as-ease-out),
+    background-color var(--as-motion-medium) var(--as-ease-out);
+  overflow: hidden;
+}
+
+[dir='rtl'] .upd-fill {
+  transform-origin: right center;
+}
+
+/* Looping shimmer while bytes arrive (looping indicators are exempt from the duration scale). */
+.upd-fill:not(.is-done)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--as-surface) 38%, transparent) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: upd-shimmer var(--as-motion-shimmer) var(--as-ease-out) infinite;
+}
+
+@keyframes upd-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.upd-fill.is-done {
+  background: var(--as-success);
+}
+
+.upd-progress-meta {
+  font-size: var(--as-text-caption);
+  color: var(--as-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.upd-alert {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-md);
+  padding: var(--as-space-md) var(--as-space-lg);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--as-radius-row);
+  background: var(--danger-bg);
+  color: var(--as-error);
+  font-size: var(--as-text-compact);
+  line-height: 1.5;
+  animation: upd-fade-in var(--as-motion-medium) var(--as-ease-out) both;
+}
+
+.upd-alert > svg {
+  flex-shrink: 0;
+}
+
+.upd-alert-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.upd-alert-copy strong {
+  font-weight: 600;
+}
+
+.upd-alert-copy span {
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+  overflow-wrap: anywhere;
+}
+
+.upd-alert-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--as-space-xs);
+}
+
+.upd-alert-actions .as-v2-btn {
+  gap: var(--as-space-xs);
+}
+
+.upd-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-sm);
+  padding-top: var(--as-space-xs);
+}
+
+.upd-foot-spacer {
+  flex: 1 1 auto;
+}
+
+.upd-btn-primary {
+  gap: 6px;
+}
+
+.as-v2-btn.upd-btn-quiet {
+  margin-inline-start: calc(-1 * var(--as-space-sm));
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--as-secondary);
+}
+
+.as-v2-btn.upd-btn-quiet:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--as-text);
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Settings → About                                                                               */
+/* ---------------------------------------------------------------------------------------------- */
+
+.set-update-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--as-radius-field);
+  background: var(--as-surface-muted);
+  color: var(--as-secondary);
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-out),
+    color var(--as-motion-fast) var(--as-ease-out);
+}
+
+.set-update-badge.is-success {
+  background: var(--as-success-soft);
+  color: var(--as-success);
+}
+
+.set-update-badge.is-action {
+  background: var(--as-accent-soft);
+  color: var(--as-action-text);
+}
+
+.set-update-badge.is-error {
+  background: var(--danger-bg);
+  color: var(--as-error);
+}
+
+.set-update-badge.is-busy svg {
+  animation: set-update-spin 1s linear infinite;
+}
+
+@keyframes set-update-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.set-update-row .as-v2-inset-row-label {
+  font-variant-numeric: tabular-nums;
+}
+
+.set-update-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-sm);
+  min-width: 0;
+}
+
+.set-update-track {
+  position: relative;
+  display: block;
+  width: min(280px, 100%);
+  height: 4px;
+  margin-top: var(--as-space-xs);
+  border-radius: var(--as-radius-capsule);
+  background: color-mix(in srgb, var(--as-text) 10%, transparent);
+  overflow: hidden;
+}
+
+.set-update-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--as-action);
+  transform: scaleX(var(--upd-progress, 0));
+  transform-origin: left center;
+  transition: transform var(--as-motion-medium) var(--as-ease-out);
+}
+
+[dir='rtl'] .set-update-fill {
+  transform-origin: right center;
+}
+
+.set-update-detail-text {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.set-update-row.is-error .set-update-detail-text {
+  color: var(--as-secondary);
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Home top bar                                                                                   */
+/* ---------------------------------------------------------------------------------------------- */
+
+.studio-update-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 12px 0 10px;
+  border-radius: var(--as-radius-capsule);
+  border: 1px solid var(--as-border);
+  background: transparent;
+  color: var(--as-secondary);
+  font-family: inherit;
+  font-size: var(--as-text-caption);
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-out),
+    border-color var(--as-motion-fast) var(--as-ease-out),
+    color var(--as-motion-fast) var(--as-ease-out),
+    transform var(--as-motion-fast) var(--as-spring-press);
+}
+
+.studio-update-pill:hover {
+  background: var(--as-ribbon-btn-hover);
+  color: var(--as-text);
+}
+
+.studio-update-pill:active {
+  transform: scale(0.97);
+}
+
+.studio-update-pill:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--as-focus-ring);
+}
+
+.studio-update-pill.is-ready {
+  border-color: color-mix(in srgb, var(--as-action) 26%, transparent);
+  background: var(--as-accent-soft);
+  color: var(--as-action-text);
+}
+
+.studio-update-pill.is-ready:hover {
+  border-color: color-mix(in srgb, var(--as-action) 40%, transparent);
+  color: var(--as-action-text);
+}
+
+.studio-update-pill-text {
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-update-ring {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: conic-gradient(var(--as-action) var(--update-progress), var(--as-surface-inset) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), currentColor calc(100% - 2.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), currentColor calc(100% - 2.5px));
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Reduced motion: opacity only                                                                   */
+/* ---------------------------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes upd-dialog-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes upd-dialog-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+  .as-v2-modal.upd-dialog,
+  .as-v2-modal.upd-dialog.is-closing,
+  .upd-progress,
+  .upd-alert,
+  .upd-icon-badge,
+  .studio-update-pill {
+    animation-duration: var(--as-motion-fast);
+  }
+  .upd-icon-badge,
+  .studio-update-pill {
+    animation-name: upd-fade-in;
+  }
+  .upd-fill,
+  .set-update-fill {
+    transition: opacity var(--as-motion-fast) linear;
+  }
+  .upd-fill:not(.is-done)::after,
+  .set-update-badge.is-busy svg {
+    animation: none;
+  }
+  .studio-update-pill:active {
+    transform: none;
+  }
+}
