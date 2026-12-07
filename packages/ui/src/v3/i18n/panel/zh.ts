@@ -96,4 +96,7 @@ export const zh = {
   commandModeTipFull: '执行审批模式：全部放行（不受沙箱限制，仅用于可信任务；点击可切换）',
   workspaceTargetScope: "范围：{name} 及其子目录 · 新文件默认保存到根目录",
   folderEmptySubtitle: "我会在「{name}」及其子目录中查找、阅读资料，起草新文件并整理成果。每一步都会显示在这里。",
+  conversationsHeading: "会话",
+  folderBriefSaved: "已保存",
+  folderBriefUnsaved: "有未保存的更改",
 }

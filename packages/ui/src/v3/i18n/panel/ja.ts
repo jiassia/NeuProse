@@ -98,4 +98,7 @@ export const ja = {
   commandModeTipFull: 'コマンドの実行方法：すべて許可（サンドボックス制限なしで実行します。信頼できるタスクのみで使用してください。設定で変更可能）',
   workspaceTargetScope: "範囲：{name} とサブフォルダー · 新規ファイルはルートに保存",
   folderEmptySubtitle: "「{name}」とサブフォルダーの資料を探して読み、新しいファイルを下書きし、成果を整理します。各ステップはここに表示されます。",
+  conversationsHeading: "会話",
+  folderBriefSaved: "保存済み",
+  folderBriefUnsaved: "未保存の変更",
 } satisfies Record<keyof typeof zh, string>

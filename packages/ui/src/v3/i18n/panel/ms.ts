@@ -98,4 +98,7 @@ export const ms = {
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
   workspaceTargetScope: "Skop: {name} dan subfolder · fail baharu disimpan di akar folder",
   folderEmptySubtitle: "Saya boleh mencari dan membaca fail dalam “{name}” dan subfoldernya, menulis draf fail baharu dan menyusun hasil. Setiap langkah dipaparkan di sini.",
+  conversationsHeading: "Perbualan",
+  folderBriefSaved: "Disimpan",
+  folderBriefUnsaved: "Perubahan belum disimpan",
 } satisfies Record<keyof typeof zh, string>

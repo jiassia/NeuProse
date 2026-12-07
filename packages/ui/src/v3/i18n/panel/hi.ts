@@ -98,4 +98,7 @@ export const hi = {
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
   workspaceTargetScope: "दायरा: {name} और उप-फ़ोल्डर · नई फ़ाइलें मूल फ़ोल्डर में",
   folderEmptySubtitle: "मैं “{name}” और उसके उप-फ़ोल्डरों में फ़ाइलें खोज और पढ़ सकता हूँ, नई फ़ाइलों का मसौदा लिख सकता हूँ और परिणाम व्यवस्थित कर सकता हूँ। हर कदम यहाँ दिखेगा।",
+  conversationsHeading: "बातचीत",
+  folderBriefSaved: "सहेजा गया",
+  folderBriefUnsaved: "बिना सहेजे बदलाव",
 } satisfies Record<keyof typeof zh, string>

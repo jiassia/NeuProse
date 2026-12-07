@@ -98,4 +98,7 @@ export const fr = {
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
   workspaceTargetScope: "Portée : {name} et sous-dossiers · les nouveaux fichiers vont à la racine",
   folderEmptySubtitle: "Je peux chercher et lire les fichiers de « {name} » et de ses sous-dossiers, rédiger de nouveaux fichiers et organiser les résultats. Chaque étape s’affiche ici.",
+  conversationsHeading: "Conversations",
+  folderBriefSaved: "Enregistré",
+  folderBriefUnsaved: "Modifications non enregistrées",
 } satisfies Record<keyof typeof zh, string>

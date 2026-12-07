@@ -98,4 +98,7 @@ export const en = {
   commandModeTipFull: 'Execution approval: Allow everything (unrestricted access for trusted tasks; click to switch)',
   workspaceTargetScope: "Scope: {name} and subfolders · new files go to the folder root",
   folderEmptySubtitle: "I can search and read files in “{name}” and its subfolders, draft new files and organize results. Every step shows up here.",
+  conversationsHeading: "Conversations",
+  folderBriefSaved: "Saved",
+  folderBriefUnsaved: "Unsaved changes",
 } satisfies Record<keyof typeof zh, string>

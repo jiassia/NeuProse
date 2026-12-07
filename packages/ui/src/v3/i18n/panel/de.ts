@@ -98,4 +98,7 @@ export const de = {
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
   workspaceTargetScope: "Bereich: {name} und Unterordner · neue Dateien im Stammordner",
   folderEmptySubtitle: "Ich kann Dateien in „{name}“ und Unterordnern suchen und lesen, neue Dateien entwerfen und Ergebnisse ordnen. Jeder Schritt erscheint hier.",
+  conversationsHeading: "Unterhaltungen",
+  folderBriefSaved: "Gespeichert",
+  folderBriefUnsaved: "Ungespeicherte Änderungen",
 } satisfies Record<keyof typeof zh, string>

@@ -199,41 +199,7 @@
   color: var(--as-text);
 }
 
-.ai-v3-conv-menu-popover {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: 60;
-  width: min(328px, calc(100vw - 32px));
-  padding: 10px;
-  border-radius: var(--as-radius-card);
-  border: 1px solid var(--as-glass-border);
-  background: var(--as-surface);
-  color: var(--as-text);
-  box-shadow: var(--as-shadow-popover);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
-}
-
-.ai-v3-conv-menu-popover > label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 2px;
-  font-size: var(--as-text-caption);
-  color: var(--as-secondary);
-  cursor: pointer;
-}
-
-.ai-v3-conv-search-box {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.ai-v3-conv-search-box .ai-v3-search-input {
+.ai-v3-search-input {
   flex: 1;
   min-width: 0;
 }
@@ -258,72 +224,6 @@
 .ai-v3-search-input:focus {
   border-color: var(--as-accent);
   background: var(--as-surface);
-}
-
-.ai-v3-conv-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 260px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.ai-v3-conv-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: var(--as-radius-row);
-  cursor: pointer;
-  transition: background var(--as-motion-fast) ease;
-}
-
-.ai-v3-conv-item:hover {
-  background: var(--hover);
-}
-
-.ai-v3-conv-item.active {
-  background: var(--as-selection);
-  color: var(--as-selection-text);
-}
-
-.ai-v3-conv-item-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-}
-
-.ai-v3-conv-item-title {
-  font-size: var(--as-text-control);
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ai-v3-conv-item-time {
-  font-size: var(--as-text-micro);
-  color: var(--as-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.ai-v3-conv-item-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity var(--as-motion-fast) ease;
-}
-
-.ai-v3-conv-item:hover .ai-v3-conv-item-actions,
-.ai-v3-conv-item:focus-within .ai-v3-conv-item-actions {
-  opacity: 1;
 }
 
 .ai-v3-context-bar {

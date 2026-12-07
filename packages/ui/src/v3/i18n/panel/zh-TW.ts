@@ -98,4 +98,7 @@ export const zhTW = {
   commandModeTipFull: '指令執行方式：全部放行（指令不受沙箱限制，請在可信任務中使用；可在設定中修改）',
   workspaceTargetScope: "範圍：{name} 及其子目錄 · 新檔案預設儲存到根目錄",
   folderEmptySubtitle: "我會在「{name}」及其子目錄中查找、閱讀資料，起草新檔案並整理成果。每一步都會顯示在這裡。",
+  conversationsHeading: "會話",
+  folderBriefSaved: "已儲存",
+  folderBriefUnsaved: "有未儲存的變更",
 } satisfies Record<keyof typeof zh, string>

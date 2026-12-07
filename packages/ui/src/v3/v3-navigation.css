@@ -36,68 +36,387 @@
   border-color: transparent;
 }
 
-.ai-v3-panel .ai-v3-conv-menu-popover {
+/* ------------------------------------------------------------------------------------------ */
+/* Conversation menu popover                                                                   */
+/* The outer box carries the popover glass, border, radius and shadow; the blur lives on a     */
+/* pseudo-element so the box itself never becomes the containing block of the fixed-position   */
+/* Dropdown lists inside it. Only `.ai-v3-conv-menu-scroll` scrolls (one scrollbar). Enter and  */
+/* exit use the shared `as-pop-in` / `as-pop-out` keyframes (opacity + scale only); nothing    */
+/* here transitions position.                                                                  */
+/* ------------------------------------------------------------------------------------------ */
+
+.ai-v3-conv-menu-popover {
+  position: absolute;
   top: calc(100% + 6px);
+  left: 0;
+  z-index: 60;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 32px));
+  max-height: min(640px, calc(100vh - 110px));
+  border: 1px solid var(--as-glass-border);
+  border-radius: var(--as-radius-smallCard);
+  box-shadow: var(--as-shadow-popover);
+  color: var(--as-text);
+  font-family: var(--as-font-ui);
+  font-size: var(--as-text-compact);
+  text-align: start;
+  interpolate-size: allow-keywords;
+  transform-origin: top left;
+  animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
+}
+
+.ai-v3-conv-menu-popover::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  /* Glass tint over an opaque base: the menu is form-heavy, so the transcript behind it must
+     never bleed through the fields. */
+  background: linear-gradient(var(--as-glass-card), var(--as-glass-card)), var(--as-surface);
+  backdrop-filter: var(--as-glass-blur-popover);
+  -webkit-backdrop-filter: var(--as-glass-blur-popover);
+  pointer-events: none;
+}
+
+.ai-v3-conv-menu-popover.is-closing {
+  pointer-events: none;
+  animation: as-pop-out var(--as-motion-exit) var(--as-ease-exit) both;
+}
+
+.ai-v3-panel .ai-v3-conv-menu-popover {
   left: 8px;
   right: auto;
   width: min(360px, calc(100% - 16px));
-  max-height: min(440px, calc(100vh - 110px));
-  box-sizing: border-box;
+}
+
+.ai-v3-conv-menu-scroll {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--as-space-md);
+  min-height: 0;
+  padding: var(--as-space-sm);
   overflow-x: hidden;
   overflow-y: auto;
-  gap: 6px;
-  padding: 10px;
-  border: 1px solid var(--as-border);
-  border-radius: var(--as-radius-smallCard);
-  background: var(--as-surface);
-  color: var(--as-text);
-  box-shadow: var(--as-shadow-popover);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border-radius: inherit;
 }
 
-.ai-v3-conv-menu-popover .ai-v3-conv-search-box {
-  gap: 6px;
-}
+/* ---- Workspace section ------------------------------------------------------------------- */
 
 .ai-v3-workspace-navigation {
-  display: grid;
-  gap: 6px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--as-border);
-}
-
-.ai-v3-conversation-scope,
-.ai-v3-workspace-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  flex-direction: column;
+  gap: var(--as-space-sm);
+  padding-bottom: var(--as-space-md);
+  border-bottom: 1px solid var(--as-separator);
 }
 
-.ai-v3-conversation-scope button,
-.ai-v3-workspace-actions > button {
-  min-height: 28px;
-  padding: 0 7px;
-  border: 1px solid var(--as-border);
-  border-radius: var(--as-radius-field);
+/* Scope segmented control: same capsule track and raised thumb as Home's LibraryTabs. */
+.ai-v3-conversation-scope {
+  display: flex;
+  gap: var(--as-space-micro);
+  padding: 3px;
+  border-radius: var(--as-radius-capsule);
+  background: var(--as-surface-subtle);
+}
+
+.ai-v3-scope-item {
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--as-space-md);
+  border: none;
+  border-radius: var(--as-radius-capsule);
+  background: transparent;
+  color: var(--as-secondary);
+  font-family: inherit;
+  font-size: var(--as-text-compact);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--as-motion-fast) var(--as-ease-exit),
+    background var(--as-motion-fast) var(--as-ease-exit),
+    box-shadow var(--as-motion-fast) var(--as-ease-exit),
+    transform var(--as-motion-fast) var(--as-spring-press);
+}
+
+.ai-v3-scope-item:hover:not(:disabled) {
+  color: var(--as-text);
+}
+
+.ai-v3-scope-item[aria-pressed='true'] {
   background: var(--as-surface);
   color: var(--as-text);
-  font: inherit;
-  font-size: var(--as-text-caption);
+  box-shadow: var(--as-shadow-pill);
 }
 
-.ai-v3-conversation-scope button {
+.ai-v3-scope-item:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ai-v3-scope-item:focus-visible {
+  outline: 2px solid var(--as-focus);
+  outline-offset: 1px;
+}
+
+.ai-v3-scope-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.ai-v3-workspace-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ai-v3-workspace-row > .gs-dd {
+  display: flex;
   flex: 1 1 auto;
-}
-
-.ai-v3-workspace-actions > .gs-dd {
-  flex: 1 1 100px;
   min-width: 0;
 }
 
-/* Compact Dropdown triggers: match the 28px action buttons / the inline facts inputs. */
-.ai-v3-workspace-actions .gs-dd-btn {
-  min-height: 28px;
-  padding: 0 7px;
+.ai-v3-workspace-row .gs-dd-btn {
+  width: 100%;
+  min-height: 30px;
+  padding: 0 var(--as-space-sm) 0 10px;
+  font-size: var(--as-text-compact);
+  font-weight: 500;
+}
+
+.ai-v3-workspace-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ai-v3-workspace-option > svg {
+  flex-shrink: 0;
+  color: var(--as-secondary);
+}
+
+.ai-v3-workspace-option > .gs-dd-value-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-v3-open-folder.is-icon {
+  width: 30px;
+  min-height: 30px;
+  padding: 0;
+  color: var(--as-secondary);
+}
+
+.ai-v3-open-folder.is-icon:hover:not(:disabled) {
+  color: var(--as-text);
+}
+
+/* Inset group holding the workspace disclosure rows and the footer actions. */
+.ai-v3-workspace-group {
+  display: flex;
+  flex-direction: column;
+  padding: var(--as-space-micro);
+  border: 1px solid var(--as-separator);
+  border-radius: var(--as-radius-field);
+  background: var(--as-surface-subtle);
+}
+
+.ai-v3-workspace-group > * + * {
+  border-top: 1px solid var(--as-separator);
+}
+
+/* ---- Disclosure rows (styled <details>) --------------------------------------------------- */
+
+.ai-v3-workspace-facts {
+  min-width: 0;
+}
+
+.ai-v3-disclosure {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-sm);
+  min-height: 32px;
+  padding: 0 var(--as-space-sm);
+  border-radius: var(--as-radius-compact);
+  color: var(--as-text);
+  font-size: var(--as-text-compact);
+  font-weight: 500;
+  line-height: 1.3;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  transition: background var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.ai-v3-disclosure::-webkit-details-marker {
+  display: none;
+}
+
+.ai-v3-disclosure::marker {
+  content: '';
+}
+
+.ai-v3-disclosure:hover {
+  background: var(--hover);
+}
+
+.ai-v3-disclosure:active {
+  background: var(--pressed);
+}
+
+.ai-v3-disclosure:focus-visible {
+  outline: 2px solid var(--as-focus);
+  outline-offset: -2px;
+}
+
+.ai-v3-disclosure-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--as-secondary);
+}
+
+.ai-v3-disclosure-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-v3-disclosure-meta {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--as-secondary);
   font-size: var(--as-text-caption);
+  font-weight: 400;
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-v3-disclosure-count {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--as-radius-capsule);
+  background: var(--as-surface-inset);
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.ai-v3-disclosure-count,
+.ai-v3-disclosure-chevron {
+  margin-inline-start: auto;
+}
+
+.ai-v3-disclosure-meta ~ .ai-v3-disclosure-count,
+.ai-v3-disclosure-meta ~ .ai-v3-disclosure-chevron,
+.ai-v3-disclosure-count + .ai-v3-disclosure-chevron {
+  margin-inline-start: 0;
+}
+
+.ai-v3-disclosure-chevron {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--as-secondary);
+  transition: transform var(--as-motion-medium) var(--as-spring-snappy);
+}
+
+details[open] > .ai-v3-disclosure > .ai-v3-disclosure-chevron {
+  transform: rotate(90deg);
+}
+
+.ai-v3-disclosure-chevron:dir(rtl) {
+  scale: -1 1;
+}
+
+/* Smooth expand: height + fade on the details content slot (fade only under reduced motion). */
+.ai-v3-workspace-facts::details-content {
+  block-size: 0;
+  opacity: 0;
+  overflow: clip;
+  transition:
+    block-size var(--as-motion-medium) var(--as-ease-out),
+    opacity var(--as-motion-medium) var(--as-ease-out),
+    content-visibility var(--as-motion-medium) allow-discrete;
+}
+
+.ai-v3-workspace-facts[open]::details-content {
+  block-size: auto;
+  opacity: 1;
+}
+
+.ai-v3-disclosure-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-sm);
+  margin: 0;
+  padding: var(--as-space-xs) var(--as-space-sm) 10px;
+  list-style: none;
+}
+
+.ai-v3-disclosure-body > form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-sm);
+}
+
+.ai-v3-workspace-facts label:not(.as-v2-check) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-xs);
+  margin: 0;
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+  font-weight: 500;
+}
+
+.ai-v3-workspace-facts .as-v2-input {
+  min-height: 30px;
+  color: var(--as-text);
+  font-weight: 400;
+}
+
+.ai-v3-workspace-facts textarea.as-v2-input {
+  min-height: 56px;
+  padding: 6px 10px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+/* The focus border + soft ring from `.as-v2-input:focus` is the visible focus indicator here;
+   the extra 2px outline doubled it into a heavy blue frame inside the compact popover. */
+.ai-v3-conv-menu-popover .as-v2-input:focus-visible {
+  outline: none;
+  border-color: var(--as-focus);
+  box-shadow: 0 0 0 3px var(--as-focus-ring);
+}
+
+.ai-v3-workspace-facts .as-v2-input[readonly] {
+  background: var(--as-surface-subtle);
 }
 
 .ai-v3-workspace-facts .gs-dd {
@@ -106,44 +425,525 @@
 }
 
 .ai-v3-workspace-facts .gs-dd-btn {
-  min-height: 0;
-  padding: 4px 6px;
-  font-size: inherit;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 var(--as-space-sm) 0 10px;
+  color: var(--as-text);
+  font-size: var(--as-text-compact);
+  font-weight: 400;
 }
 
-.ai-v3-conversation-scope button[aria-pressed='true'] {
-  background: var(--as-selection);
-  color: var(--as-selection-text);
+.ai-v3-disclosure-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
-.ai-v3-workspace-navigation button:disabled {
-  opacity: 0.6;
+.ai-v3-disclosure-body > .as-v2-btn {
+  align-self: flex-start;
 }
 
-.ai-v3-workspace-facts summary {
+.ai-v3-disclosure-note {
+  padding: var(--as-space-sm) 10px;
+  border-radius: var(--as-radius-compact);
+  background: var(--as-surface-inset);
+  color: var(--as-text);
+  font-size: var(--as-text-caption);
+  line-height: 1.45;
+}
+
+.ai-v3-disclosure-note ul {
+  margin: var(--as-space-xs) 0 0;
+  padding-inline-start: 16px;
+  color: var(--as-secondary);
+}
+
+.ai-v3-disclosure-checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-micro);
+}
+
+/* The real checkbox covers the whole row (still invisible) so pointer hits land on the input
+   itself rather than on the decorative box. */
+.ai-v3-conv-menu-popover .as-v2-check > input[type='checkbox'] {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: auto;
   cursor: pointer;
 }
 
-.ai-v3-workspace-facts label,
-.ai-v3-workspace-navigation form > label {
-  display: grid;
-  gap: 3px;
-  margin: 4px 0;
+.ai-v3-disclosure-checks .as-v2-check {
+  min-width: 0;
+  font-size: var(--as-text-compact);
+}
+
+.ai-v3-check-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ai-v3-disclosure-options {
+  gap: var(--as-space-micro);
+  padding-inline: var(--as-space-xs);
+}
+
+.ai-v3-disclosure-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--as-space-sm);
+  min-height: 30px;
+  padding: 6px var(--as-space-sm);
+  border: none;
+  border-radius: var(--as-radius-compact);
+  background: transparent;
+  color: var(--as-text);
+  font-family: inherit;
+  font-size: var(--as-text-compact);
+  line-height: 1.4;
+  text-align: start;
+  cursor: pointer;
+  transition: background var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.ai-v3-disclosure-option > svg {
+  flex-shrink: 0;
+  margin-top: var(--as-space-micro);
+  color: var(--as-action-text);
+}
+
+.ai-v3-disclosure-option:hover {
+  background: var(--hover);
+}
+
+.ai-v3-disclosure-option:active {
+  background: var(--pressed);
+}
+
+.ai-v3-disclosure-option:focus-visible {
+  outline: 2px solid var(--as-focus);
+  outline-offset: -2px;
+}
+
+/* Brief: subtle saved / unsaved state next to the save button. */
+.ai-v3-brief-state {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--as-secondary);
   font-size: var(--as-text-caption);
 }
 
-.ai-v3-workspace-facts :is(input, textarea),
-.ai-v3-workspace-navigation form textarea {
+.ai-v3-brief-state > svg {
+  color: var(--as-success);
+}
+
+.ai-v3-brief-state.is-dirty {
+  color: var(--as-text);
+}
+
+.ai-v3-brief-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--as-warning);
+}
+
+/* Reviews and pending conversations inside their disclosure rows. */
+.ai-v3-review-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-xs);
+}
+
+.ai-v3-review-group > strong {
+  font-size: var(--as-text-caption);
+  font-weight: 600;
+  color: var(--as-secondary);
+}
+
+.ai-v3-workspace-review-item {
+  border: 1px solid var(--as-separator);
+  border-radius: var(--as-radius-compact);
+  background: var(--as-surface);
+}
+
+.ai-v3-workspace-review-item > .ai-v3-disclosure {
+  min-height: 30px;
+}
+
+.ai-v3-workspace-review-item p,
+.ai-v3-workspace-review-item blockquote {
+  margin: 0;
+  font-size: var(--as-text-caption);
+  line-height: 1.45;
+}
+
+.ai-v3-workspace-review-item blockquote {
+  padding-inline-start: var(--as-space-sm);
+  border-inline-start: 2px solid var(--as-separator);
+  color: var(--as-secondary);
+}
+
+.ai-v3-review-open {
+  align-self: flex-start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ai-v3-pending-list > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-micro);
+  padding: var(--as-space-sm) 0;
+}
+
+.ai-v3-pending-list > li + li {
+  border-top: 1px solid var(--as-separator);
+}
+
+.ai-v3-pending-title {
+  font-weight: 500;
+}
+
+.ai-v3-pending-list small {
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+  overflow-wrap: anywhere;
+}
+
+.ai-v3-workspace-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--as-space-xs);
+  padding: var(--as-space-xs) var(--as-space-micro) var(--as-space-micro);
+}
+
+.ai-v3-workspace-footer .as-v2-btn {
+  color: var(--as-secondary);
+}
+
+.ai-v3-workspace-footer .as-v2-btn:hover:not(:disabled) {
+  color: var(--as-text);
+}
+
+/* ---- Conversations section --------------------------------------------------------------- */
+
+.ai-v3-conv-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-sm);
+}
+
+.ai-v3-conv-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding-inline-start: var(--as-space-xs);
+}
+
+.ai-v3-conv-heading {
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.ai-v3-conv-head > .ai-v3-disclosure-count {
+  margin-inline-start: 0;
+}
+
+.ai-v3-conv-menu-popover .ai-v3-conv-new {
+  margin-inline-start: auto;
+  padding: 0 10px;
+  gap: 4px;
+  color: var(--as-action-text);
+  font-weight: 600;
+}
+
+.ai-v3-conv-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.ai-v3-conv-search-icon {
+  position: absolute;
+  inset-inline-start: 10px;
+  display: inline-flex;
+  color: var(--as-secondary);
+  pointer-events: none;
+}
+
+.ai-v3-conv-menu-popover .ai-v3-search-input {
+  flex: 1 1 auto;
   box-sizing: border-box;
-  width: 100%;
   min-width: 0;
-  padding: 4px 6px;
+  height: 30px;
+  padding: 0 10px;
   border: 1px solid var(--as-border);
   border-radius: var(--as-radius-field);
   background: var(--as-surface);
   color: var(--as-text);
-  font: inherit;
+  font-family: inherit;
+  font-size: var(--as-text-compact);
+  transition:
+    border-color var(--as-motion-fast) var(--as-ease-exit),
+    box-shadow var(--as-motion-fast) var(--as-ease-exit);
 }
+
+.ai-v3-conv-search-box .ai-v3-search-input {
+  padding-inline-start: 32px;
+}
+
+.ai-v3-conv-menu-popover .ai-v3-search-input::placeholder {
+  color: var(--as-secondary);
+  opacity: 1;
+}
+
+/* Standard field focus (same as `.as-v2-input`): hairline focus border plus a soft ring. */
+.ai-v3-conv-menu-popover .ai-v3-search-input:focus {
+  border-color: var(--as-focus);
+  background: var(--as-surface);
+  box-shadow: 0 0 0 3px var(--as-focus-ring);
+}
+
+.ai-v3-conv-menu-popover .ai-v3-search-input:focus-visible {
+  outline: none;
+}
+
+.ai-v3-conv-menu-popover .ai-v3-search-input::-webkit-search-cancel-button {
+  cursor: pointer;
+}
+
+.ai-v3-conv-menu-popover .ai-v3-conv-archived-filter {
+  align-self: flex-start;
+  color: var(--as-secondary);
+}
+
+.ai-v3-conv-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-micro);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ai-v3-conv-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: var(--as-space-xl) var(--as-space-sm);
+  color: var(--as-secondary);
+  font-size: var(--as-text-compact);
+  text-align: center;
+}
+
+.ai-v3-conv-empty > svg {
+  opacity: 0.7;
+}
+
+.ai-v3-conv-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-micro);
+  min-width: 0;
+  padding-inline-end: var(--as-space-xs);
+  border-radius: var(--as-radius-field);
+  transition: background var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.ai-v3-conv-row:hover {
+  background: var(--hover);
+}
+
+.ai-v3-conv-row.active {
+  background: var(--as-selection);
+}
+
+/* Active accent: a short capsule bar on the leading edge. */
+.ai-v3-conv-row.active::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 3px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: var(--as-radius-capsule);
+  background: var(--as-action);
+}
+
+.ai-v3-conv-row .ai-v3-conv-item {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: 5px var(--as-space-sm) 5px var(--as-space-md);
+  border: 0;
+  border-radius: var(--as-radius-field);
+  background: transparent;
+  color: var(--as-text);
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.ai-v3-conv-row .ai-v3-conv-item:focus-visible {
+  outline: 2px solid var(--as-focus);
+  outline-offset: -2px;
+}
+
+.ai-v3-conv-row .ai-v3-conv-item:disabled {
+  cursor: default;
+}
+
+.ai-v3-conv-row.active .ai-v3-conv-item {
+  color: var(--as-selection-text);
+}
+
+.ai-v3-conv-item-info {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.ai-v3-conv-item-title {
+  overflow: hidden;
+  font-size: var(--as-text-compact);
+  font-weight: 500;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-v3-conv-row.active .ai-v3-conv-item-title {
+  font-weight: 600;
+}
+
+.ai-v3-conv-item-time {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-v3-conv-archived-tag {
+  padding: 0 6px;
+  border-radius: var(--as-radius-capsule);
+  background: var(--as-surface-inset);
+  color: var(--as-secondary);
+  font-weight: 500;
+}
+
+/* Row actions stay in layout (no reflow) and fade in on hover / keyboard focus. */
+.ai-v3-conv-item-actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0;
+  opacity: 0;
+  transition: opacity var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.ai-v3-conv-row:hover .ai-v3-conv-item-actions,
+.ai-v3-conv-row:focus-within .ai-v3-conv-item-actions {
+  opacity: 1;
+}
+
+.ai-v3-conv-row .ai-v3-icon-btn {
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: var(--as-radius-compact);
+  color: var(--as-secondary);
+}
+
+.ai-v3-conv-row .ai-v3-icon-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--as-text);
+}
+
+.ai-v3-conv-row .ai-v3-icon-btn.is-danger:hover:not(:disabled) {
+  color: var(--as-error);
+}
+
+.ai-v3-conv-row .ai-v3-icon-btn:focus-visible {
+  outline: 2px solid var(--as-focus);
+  outline-offset: -1px;
+}
+
+.ai-v3-conv-row.is-editing {
+  padding: var(--as-space-xs);
+  background: var(--as-surface-subtle);
+}
+
+.ai-v3-conv-edit {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--as-space-micro);
+  min-width: 0;
+}
+
+.ai-v3-conv-edit .ai-v3-search-input {
+  flex: 1 1 auto;
+}
+
+.ai-v3-conv-delete-confirm {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--as-space-xs);
+  color: var(--as-error);
+  font-size: var(--as-text-caption);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ai-v3-conv-delete-confirm .as-v2-btn {
+  min-height: 26px;
+  padding: 0 var(--as-space-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-v3-conv-menu-popover,
+  .ai-v3-conv-menu-popover.is-closing {
+    animation: none !important;
+  }
+  .ai-v3-workspace-facts::details-content {
+    transition:
+      opacity var(--as-motion-fast) linear,
+      content-visibility var(--as-motion-fast) allow-discrete;
+  }
+  .ai-v3-disclosure-chevron,
+  .ai-v3-scope-item,
+  .ai-v3-conv-row {
+    transition-property: opacity, color, background, box-shadow;
+  }
+}
+
+/* ------------------------------------------------------------------------------------------ */
 
 .ai-v3-composer-target {
   display: flex;
@@ -171,171 +971,6 @@
   max-width: 100%;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.ai-v3-conv-menu-popover .ai-v3-search-input {
-  min-width: 0;
-  height: 32px;
-  box-sizing: border-box;
-  padding: 0 9px;
-  border: 1px solid var(--as-border);
-  border-radius: var(--as-radius-field);
-  background: var(--as-surface-subtle);
-  color: var(--as-text);
-  font-size: var(--as-text-compact);
-}
-
-.ai-v3-conv-menu-popover .ai-v3-search-input::placeholder {
-  color: var(--as-secondary);
-  opacity: 1;
-}
-
-.ai-v3-conv-menu-popover .ai-v3-conv-new {
-  height: 32px;
-  padding: 0 7px;
-  border-radius: var(--as-radius-field);
-  color: var(--as-action-text);
-  font-size: var(--as-text-caption);
-}
-
-.ai-v3-conv-menu-popover > .ai-v3-conv-archived-filter {
-  min-height: 28px;
-  padding: 0 2px;
-  color: var(--as-secondary);
-  font-size: var(--as-text-caption);
-}
-
-.ai-v3-conv-archived-filter input {
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  accent-color: var(--as-action);
-}
-
-.ai-v3-conv-menu-popover .ai-v3-conv-list {
-  flex: none;
-  max-height: none;
-  overflow: visible;
-  gap: 2px;
-}
-
-.ai-v3-conv-empty {
-  padding: 14px 8px;
-  color: var(--as-secondary);
-  font-size: var(--as-text-caption);
-  text-align: center;
-}
-
-.ai-v3-conv-row {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  padding: 2px;
-  border-radius: var(--as-radius-row);
-}
-
-.ai-v3-conv-row:hover {
-  background: var(--as-surface-subtle);
-}
-
-.ai-v3-conv-row.active {
-  background: var(--as-selection);
-}
-
-.ai-v3-conv-row .ai-v3-conv-item {
-  display: flex;
-  flex: 1 1 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  min-width: 0;
-  min-height: 38px;
-  padding: 5px 6px;
-  border: 0;
-  border-radius: var(--as-radius-field);
-  background: transparent;
-  color: var(--as-text);
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.ai-v3-conv-row.active .ai-v3-conv-item {
-  color: var(--as-selection-text);
-}
-
-.ai-v3-conv-row .ai-v3-conv-item-info {
-  gap: 1px;
-}
-
-.ai-v3-conv-row .ai-v3-conv-item-title {
-  font-size: var(--as-text-compact);
-  line-height: 18px;
-}
-
-.ai-v3-conv-row .ai-v3-conv-item-time {
-  overflow: hidden;
-  color: var(--as-secondary);
-  font-size: var(--as-text-caption);
-  line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ai-v3-conv-row .ai-v3-conv-item-actions {
-  flex: 0 0 auto;
-  gap: 0;
-  opacity: 1;
-}
-
-.ai-v3-conv-row .ai-v3-icon-btn {
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  padding: 0;
-  border-radius: var(--as-radius-field);
-  color: var(--as-secondary);
-  font-size: var(--as-text-caption);
-}
-
-.ai-v3-conv-row .ai-v3-icon-btn:hover:not(:disabled),
-.ai-v3-conv-menu-popover .ai-v3-conv-new:hover:not(:disabled) {
-  background: var(--as-surface-inset);
-  color: var(--as-text);
-}
-
-.ai-v3-conv-edit {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: 3px;
-  min-width: 0;
-}
-
-.ai-v3-conv-edit .ai-v3-search-input {
-  flex: 1 1 auto;
-}
-
-.ai-v3-conv-delete-confirm {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 2px;
-  color: var(--as-error);
-  font-size: var(--as-text-caption);
-  white-space: nowrap;
-}
-
-.ai-v3-conv-delete-confirm .ai-v3-icon-btn {
-  width: auto;
-  min-width: 28px;
-  padding: 0 3px;
-}
-
-.ai-v3-conv-delete-confirm .ai-v3-conv-delete {
-  color: var(--as-error);
-  font-weight: 600;
 }
 
 .ai-v3-panel-collapsed button:focus-visible {

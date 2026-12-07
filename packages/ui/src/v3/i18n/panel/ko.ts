@@ -98,4 +98,7 @@ export const ko = {
   commandModeTipFull: '명령 실행 방식: 모두 허용 (샌드박스 제한 없이 실행됩니다. 신뢰할 수 있는 작업에만 사용하세요. 설정에서 변경 가능)',
   workspaceTargetScope: "범위: {name} 및 하위 폴더 · 새 파일은 루트에 저장",
   folderEmptySubtitle: "“{name}” 및 하위 폴더에서 자료를 찾아 읽고, 새 파일 초안을 쓰고 결과를 정리합니다. 모든 단계가 여기에 표시됩니다.",
+  conversationsHeading: "대화",
+  folderBriefSaved: "저장됨",
+  folderBriefUnsaved: "저장되지 않은 변경 사항",
 } satisfies Record<keyof typeof zh, string>

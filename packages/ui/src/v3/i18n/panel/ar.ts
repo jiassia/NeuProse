@@ -98,4 +98,7 @@ export const ar = {
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
   workspaceTargetScope: "النطاق: {name} ومجلداته الفرعية · تُحفظ الملفات الجديدة في جذر المجلد",
   folderEmptySubtitle: "يمكنني البحث في ملفات «{name}» ومجلداته الفرعية وقراءتها، وكتابة مسودات ملفات جديدة وتنظيم النتائج. تظهر كل خطوة هنا.",
+  conversationsHeading: "المحادثات",
+  folderBriefSaved: "تم الحفظ",
+  folderBriefUnsaved: "تغييرات غير محفوظة",
 } satisfies Record<keyof typeof zh, string>

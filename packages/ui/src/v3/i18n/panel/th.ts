@@ -98,4 +98,7 @@ export const th = {
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
   workspaceTargetScope: "ขอบเขต: {name} และโฟลเดอร์ย่อย · ไฟล์ใหม่บันทึกที่รากโฟลเดอร์",
   folderEmptySubtitle: "ฉันค้นหาและอ่านไฟล์ใน “{name}” และโฟลเดอร์ย่อย ร่างไฟล์ใหม่ และจัดระเบียบผลงานได้ ทุกขั้นตอนจะแสดงที่นี่",
+  conversationsHeading: "บทสนทนา",
+  folderBriefSaved: "บันทึกแล้ว",
+  folderBriefUnsaved: "มีการเปลี่ยนแปลงที่ยังไม่บันทึก",
 } satisfies Record<keyof typeof zh, string>

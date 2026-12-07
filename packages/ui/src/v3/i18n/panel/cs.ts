@@ -98,4 +98,7 @@ export const cs = {
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
   workspaceTargetScope: "Rozsah: {name} a podsložky · nové soubory do kořene složky",
   folderEmptySubtitle: "Mohu hledat a číst soubory ve složce „{name}“ a podsložkách, psát koncepty nových souborů a třídit výsledky. Každý krok se zobrazí zde.",
+  conversationsHeading: "Konverzace",
+  folderBriefSaved: "Uloženo",
+  folderBriefUnsaved: "Neuložené změny",
 } satisfies Record<keyof typeof zh, string>

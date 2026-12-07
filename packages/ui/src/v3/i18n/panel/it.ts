@@ -98,4 +98,7 @@ export const it = {
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
   workspaceTargetScope: "Ambito: {name} e sottocartelle · i nuovi file vanno nella radice",
   folderEmptySubtitle: "Posso cercare e leggere i file in «{name}» e nelle sottocartelle, scrivere bozze di nuovi file e organizzare i risultati. Ogni passaggio appare qui.",
+  conversationsHeading: "Conversazioni",
+  folderBriefSaved: "Salvato",
+  folderBriefUnsaved: "Modifiche non salvate",
 } satisfies Record<keyof typeof zh, string>

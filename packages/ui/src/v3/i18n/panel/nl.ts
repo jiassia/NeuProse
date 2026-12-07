@@ -98,4 +98,7 @@ export const nl = {
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
   workspaceTargetScope: "Bereik: {name} en submappen · nieuwe bestanden in de hoofdmap",
   folderEmptySubtitle: "Ik kan bestanden in “{name}” en submappen zoeken en lezen, nieuwe bestanden opstellen en resultaten ordenen. Elke stap verschijnt hier.",
+  conversationsHeading: "Gesprekken",
+  folderBriefSaved: "Opgeslagen",
+  folderBriefUnsaved: "Niet-opgeslagen wijzigingen",
 } satisfies Record<keyof typeof zh, string>

@@ -98,4 +98,7 @@ export const ru = {
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
   workspaceTargetScope: "Область: {name} и вложенные папки · новые файлы — в корень папки",
   folderEmptySubtitle: "Я могу искать и читать файлы в «{name}» и вложенных папках, писать черновики новых файлов и упорядочивать результаты. Каждый шаг отображается здесь.",
+  conversationsHeading: "Беседы",
+  folderBriefSaved: "Сохранено",
+  folderBriefUnsaved: "Несохранённые изменения",
 } satisfies Record<keyof typeof zh, string>

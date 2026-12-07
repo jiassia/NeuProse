@@ -98,4 +98,7 @@ export const id = {
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
   workspaceTargetScope: "Cakupan: {name} dan subfolder · berkas baru disimpan di akar folder",
   folderEmptySubtitle: "Saya dapat mencari dan membaca berkas di “{name}” dan subfoldernya, membuat draf berkas baru, dan merapikan hasil. Setiap langkah tampil di sini.",
+  conversationsHeading: "Percakapan",
+  folderBriefSaved: "Tersimpan",
+  folderBriefUnsaved: "Perubahan belum disimpan",
 } satisfies Record<keyof typeof zh, string>

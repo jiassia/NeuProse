@@ -98,4 +98,7 @@ export const pl = {
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
   workspaceTargetScope: "Zakres: {name} i podfoldery · nowe pliki trafiają do katalogu głównego",
   folderEmptySubtitle: "Mogę wyszukiwać i czytać pliki w „{name}” i podfolderach, tworzyć szkice nowych plików i porządkować wyniki. Każdy krok pojawi się tutaj.",
+  conversationsHeading: "Rozmowy",
+  folderBriefSaved: "Zapisano",
+  folderBriefUnsaved: "Niezapisane zmiany",
 } satisfies Record<keyof typeof zh, string>

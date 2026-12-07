@@ -98,4 +98,7 @@ export const vi = {
   commandModeTipFull: 'Command mode: Allow everything (commands run without sandbox limits — use only for trusted tasks; change in Settings)',
   workspaceTargetScope: "Phạm vi: {name} và thư mục con · tệp mới lưu ở thư mục gốc",
   folderEmptySubtitle: "Tôi có thể tìm và đọc tệp trong “{name}” và thư mục con, soạn nháp tệp mới và sắp xếp kết quả. Mỗi bước đều hiển thị ở đây.",
+  conversationsHeading: "Cuộc trò chuyện",
+  folderBriefSaved: "Đã lưu",
+  folderBriefUnsaved: "Thay đổi chưa lưu",
 } satisfies Record<keyof typeof zh, string>
