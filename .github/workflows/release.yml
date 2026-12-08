@@ -11,8 +11,11 @@ on:
     branches: [main]
     paths:
       - 'apps/shell/package.json'
-      - '.github/workflows/release.yml'
   workflow_dispatch:
+    inputs:
+      reuse_desktop_run:
+        description: Reuse Windows and Linux artifacts from a run with identical app source
+        type: string
 
 permissions:
   contents: read
@@ -38,24 +41,47 @@ jobs:
   version:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
       published: ${{ steps.version.outputs.published }}
+      targets: ${{ steps.version.outputs.targets }}
+      reuse_run: ${{ steps.version.outputs.reuse_run }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Resolve release version
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
+          REUSE_RUN: ${{ inputs.reuse_desktop_run }}
         run: |
           set -o pipefail
           version=$(node -p 'require("./apps/shell/package.json").version')
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           published=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq --arg tag "v$version" 'flatten | any(.tag_name == $tag and (.draft | not))')
+          targets='[
+            {"id":"win-x64","runner":"windows-2025","command":"win"},
+            {"id":"mac-arm64","runner":"macos-15","command":"mac","macArch":"arm64"},
+            {"id":"mac-x64","runner":"macos-15-intel","command":"mac","macArch":"x64"},
+            {"id":"linux-x64","runner":"ubuntu-22.04","command":"linux"}
+          ]'
+          if [[ -n "$REUSE_RUN" ]]; then
+            [[ "$REUSE_RUN" =~ ^[0-9]+$ ]]
+            source_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REUSE_RUN")
+            source_sha=$(jq -er 'select(.head_branch == "main" and .path == ".github/workflows/release.yml") | .head_sha' <<< "$source_run")
+            git merge-base --is-ancestor "$source_sha" "$GITHUB_SHA"
+            git diff --quiet "$source_sha" "$GITHUB_SHA" -- . ':(exclude).github/workflows/release.yml'
+            targets=$(jq -c '[.[] | select(.command == "mac")]' <<< "$targets")
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "published=$published" >> "$GITHUB_OUTPUT"
+          echo "targets=$(jq -c . <<< "$targets")" >> "$GITHUB_OUTPUT"
+          echo "reuse_run=$REUSE_RUN" >> "$GITHUB_OUTPUT"
 
   build:
     needs: version
@@ -67,11 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { id: win-x64, runner: windows-2025, command: win }
-          - { id: mac-arm64, runner: macos-15, command: mac, macArch: arm64 }
-          - { id: mac-x64, runner: macos-15-intel, command: mac, macArch: x64 }
-          - { id: linux-x64, runner: ubuntu-22.04, command: linux }
+        include: ${{ fromJSON(needs.version.outputs.targets) }}
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
@@ -104,6 +126,7 @@ jobs:
           NEUPROSE_ZHIHU_ACCESS_SECRET: ${{ secrets.NEUPROSE_ZHIHU_ACCESS_SECRET }}
         run: npm run build:all
       - name: Package ${{ matrix.id }}
+        shell: bash
         env:
           BUILD_DIR: release/ci
           NEUPROSE_MAC_ARCH: ${{ matrix.macArch }}
@@ -112,7 +135,15 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: npm exec -w @neuprose/shell -- electron-builder --${{ matrix.command }} --publish never
+        run: |
+          args=()
+          if [[ -z "$CSC_LINK" ]]; then
+            unset CSC_LINK CSC_KEY_PASSWORD
+            if [[ "$RUNNER_OS" == macOS ]]; then
+              args+=(--config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.notarize=false --config.dmg.sign=false)
+            fi
+          fi
+          npm exec -w @neuprose/shell -- electron-builder --${{ matrix.command }} --publish never "${args[@]}"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.id }}
@@ -133,10 +164,25 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+      - uses: actions/download-artifact@v4
+        if: needs.version.outputs.reuse_run != ''
+        with:
+          name: win-x64
+          path: artifacts/win-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.version.outputs.reuse_run }}
+      - uses: actions/download-artifact@v4
+        if: needs.version.outputs.reuse_run != ''
+        with:
+          name: linux-x64
+          path: artifacts/linux-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.version.outputs.reuse_run }}
       - name: Verify files and merge macOS update metadata
         env:
           VERSION: ${{ needs.version.outputs.version }}
