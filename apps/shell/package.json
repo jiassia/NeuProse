@@ -44,6 +44,7 @@
     "electron-builder": "^26.0.12",
     "electron-vite": "^5.0.0",
     "jszip": "^3.10.1",
+    "lucide-react": "^1.79.0",
     "officecrypto-tool": "^0.0.19",
     "pngjs": "^7.0.0",
     "react": "^19.2.4",
@@ -54,7 +55,6 @@
   },
   "author": "Neuprose",
   "dependencies": {
-    "electron-updater": "^6.8.11",
-    "lucide-react": "^1.79.0"
+    "electron-updater": "^6.8.11"
   }
 }

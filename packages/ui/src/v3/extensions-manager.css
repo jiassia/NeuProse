@@ -166,14 +166,14 @@
   border-radius: 50%;
 }
 
-.ai-v3-extensions-primary {
+.ai-v3-extensions button.ai-v3-extensions-primary {
   background: var(--as-action);
   border-color: var(--as-action);
   color: var(--as-on-action);
   box-shadow: var(--as-action-shadow);
 }
 
-.ai-v3-extensions-primary:hover:not(:disabled) {
+.ai-v3-extensions button.ai-v3-extensions-primary:hover:not(:disabled) {
   background: var(--as-action-hover);
   border-color: var(--as-action-hover);
 }

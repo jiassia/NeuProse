@@ -62,6 +62,8 @@ jobs:
     if: needs.version.outputs.published == 'false'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 65
+    env:
+      NODE_OPTIONS: --max-old-space-size=${{ runner.os == 'macOS' && matrix.macArch == 'arm64' && '5632' || '8192' }}
     strategy:
       fail-fast: false
       matrix:
@@ -94,21 +96,23 @@ jobs:
         shell: pwsh
         run: ./tools/image2ppt-runtime/prepare-runtime.ps1 -BootstrapPython (Get-Command python.exe).Source
       - run: npm test -w @neuprose/shell -- tests/extension-marketplace.test.ts
-      - run: npm run build:all
-      - name: Package ${{ matrix.id }}
+      - name: Build ${{ matrix.id }}
         env:
-          BUILD_DIR: release/ci
-          NEUPROSE_MAC_ARCH: ${{ matrix.macArch }}
           NEUPROSE_ZHIHU_OAUTH_APP_ID: ${{ secrets.NEUPROSE_ZHIHU_OAUTH_APP_ID }}
           NEUPROSE_ZHIHU_OAUTH_APP_KEY: ${{ secrets.NEUPROSE_ZHIHU_OAUTH_APP_KEY }}
           NEUPROSE_ZHIHU_OAUTH_REDIRECT_URI: ${{ vars.NEUPROSE_ZHIHU_OAUTH_REDIRECT_URI }}
           NEUPROSE_ZHIHU_ACCESS_SECRET: ${{ secrets.NEUPROSE_ZHIHU_ACCESS_SECRET }}
+        run: npm run build:all
+      - name: Package ${{ matrix.id }}
+        env:
+          BUILD_DIR: release/ci
+          NEUPROSE_MAC_ARCH: ${{ matrix.macArch }}
           CSC_LINK: ${{ runner.os == 'Windows' && secrets.WINDOWS_CSC_LINK || secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ runner.os == 'Windows' && secrets.WINDOWS_CSC_KEY_PASSWORD || secrets.MAC_CSC_KEY_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: npm run dist:${{ matrix.command }} -w @neuprose/shell
+        run: npm exec -w @neuprose/shell -- electron-builder --${{ matrix.command }} --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.id }}
