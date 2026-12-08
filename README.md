@@ -187,3 +187,5 @@ NeuProse 从底层就为 AI 设计：Agent 不是挂在侧边的聊天框，而�
 # 📜 许可证
 
 NeuProse 基于 [Apache License 2.0](LICENSE) 开源。第三方组件的许可证见 [`NOTICE`](NOTICE) 与打包产物中的 `THIRD-PARTY-NOTICES.txt`。
+
+Community: [LINUX DO](https://linux.do/)
