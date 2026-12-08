@@ -11,6 +11,7 @@ on:
     branches: [main]
     paths:
       - 'apps/shell/package.json'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
 
 permissions:
@@ -49,9 +50,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -o pipefail
           version=$(node -p 'require("./apps/shell/package.json").version')
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          published=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq "flatten | any(.tag_name == \"v$version\" and (.draft | not))")
+          published=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq --arg tag "v$version" 'flatten | any(.tag_name == $tag and (.draft | not))')
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "published=$published" >> "$GITHUB_OUTPUT"
 
@@ -162,8 +164,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
+          set -o pipefail
           tag="v$VERSION"
-          draft=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq "flatten | .[] | select(.tag_name == \"$tag\") | [.draft, .target_commitish] | @tsv")
+          draft=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -r --arg tag "$tag" 'flatten | .[] | select(.tag_name == $tag) | [.draft, .target_commitish] | @tsv')
           if [[ -z "$draft" ]]; then
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "NeuProse $tag" --generate-notes
           elif [[ "$draft" != $'true\t'"$GITHUB_SHA" ]]; then
