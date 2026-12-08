@@ -166,6 +166,8 @@ NeuProse 从底层就为 AI 设计：Agent 不是挂在侧边的聊天框，而�
    npm run dist:win
    ```
 
+   正式版在 Windows 本地构建。安装包验证通过后，将 `.exe`、`.exe.blockmap` 和 `latest.yml` 一并上传到对应的 GitHub Release。
+
 修改 `apps/*/src/main` 或 preload 后需要重新构建。界面颜色、多语言与组件约定见 [`packages/ui/src/DESIGN-SYSTEM.md`](packages/ui/src/DESIGN-SYSTEM.md)。
 
 # 🙏 致谢

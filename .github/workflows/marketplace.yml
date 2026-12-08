@@ -1,0 +1,26 @@
+name: Extension marketplace validation
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/marketplace.yml'
+      - 'marketplace/**'
+      - 'apps/shell/src/main/extension-marketplace.ts'
+      - 'apps/shell/tests/extension-marketplace.test.ts'
+
+permissions:
+  contents: read
+
+jobs:
+  validate-marketplace:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.11.1'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test -w @neuprose/shell -- tests/extension-marketplace.test.ts

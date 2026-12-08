@@ -747,8 +747,7 @@ const config = {
 
     fpm: ['--rpm-rpmbuild-define=_build_id_links none'],
   },
-  // GitHub Actions publishes all artifacts after the platform builds finish.
-  // Keep the installer and its blockmap together for differential updates.
+  // Point the updater at the release that contains the locally verified installer and blockmap.
   publish: [{ provider: 'github', owner: 'jiassia', repo: 'NeuProse', releaseType: 'release' }],
   nsis: {
     oneClick: false,

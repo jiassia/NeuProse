@@ -5,13 +5,13 @@ import { defineConfig } from 'electron-vite'
 
 /**
  * Zhihu OAuth app config for the main bundle. Sources, highest first: build-time env vars, then the
- * gitignored `zhihu-oauth.local.json` (template: `zhihu-oauth.example.json`). Missing values stay empty
- * and the app shows the account as not configured. The values reach only the main process.
+ * gitignored `zhihu-oauth.local.json` (template: `zhihu-oauth.example.json`) for development builds.
+ * Public builds read only the environment variables. Missing values stay empty.
  */
 function zhihuOAuthConfig() {
   const file = resolve(__dirname, 'zhihu-oauth.local.json')
   let local: Record<string, unknown> = {}
-  if (existsSync(file)) {
+  if (process.env.NEUPROSE_PUBLIC_BUILD !== '1' && existsSync(file)) {
     try {
       const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'))
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) local = parsed as Record<string, unknown>

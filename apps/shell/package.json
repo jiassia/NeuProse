@@ -16,7 +16,7 @@
     "typecheck": "tsc --noEmit",
     "start": "electron-vite build && electron .",
     "dist:mac": "npm run notices && electron-vite build && electron-builder --mac --publish never",
-    "dist:win": "npm run notices && electron-vite build && electron-builder --win --publish never",
+    "dist:win": "npm run notices && cross-env NEUPROSE_PUBLIC_BUILD=1 electron-vite build && electron-builder --win --publish never",
     "dist:linux": "npm run notices && electron-vite build && electron-builder --linux --publish never"
   },
   "devDependencies": {
