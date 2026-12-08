@@ -18,7 +18,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import JSZip from 'jszip'
 import { classifySkill, parseSkillFrontmatter } from '@neuprose/agent-core'
 import type { FoundSkill } from '../shared/found-skill'
-import { readSkillEnablement } from './skill-catalog'
+import { clearImportedSkillEnablement, readSkillEnablement } from './skill-catalog'
 
 export type { FoundSkill }
 
@@ -54,6 +54,7 @@ export async function usableSkills(userDataDir: string): Promise<FoundSkill[]> {
     if (!isKnownSkillPath(path, root)) continue
     let text: string
     try {
+      if (lstatSync(path).size > MAX_FILE_BYTES) continue
       text = await readFile(path, 'utf8')
     } catch {
       continue
@@ -65,7 +66,8 @@ export async function usableSkills(userDataDir: string): Promise<FoundSkill[]> {
 }
 
 export function readSkillBody(path: string): string {
-  if (lstatSync(path).isSymbolicLink() || lstatSync(path).size > 2 * 1024 * 1024) {
+  const stat = lstatSync(path)
+  if (!stat.isFile() || stat.size > MAX_FILE_BYTES) {
     throw new Error('unsafe or oversized skill')
   }
   const fm = parseSkillFrontmatter(readFileSync(path, 'utf8'))
@@ -73,6 +75,12 @@ export function readSkillBody(path: string): string {
 }
 
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024
+const MAX_FILE_BYTES = 2 * 1024 * 1024
+const MAX_ENTRIES = 2000
+
+function validateFileSize(size: number): void {
+  if (size > MAX_FILE_BYTES) throw new Error('the file exceeds the 2 MB import cap')
+}
 
 function inspectSkillDir(dir: string): void {
   let rootIsLink: boolean
@@ -83,6 +91,7 @@ function inspectSkillDir(dir: string): void {
   }
   if (rootIsLink) throw new Error('the skill directory is a symlink, and imports refuse those')
   let total = 0
+  let count = 0
   const stack: string[] = [dir]
   while (stack.length > 0) {
     const cur = stack.pop()!
@@ -93,6 +102,7 @@ function inspectSkillDir(dir: string): void {
       throw new Error('the skill directory could not be read')
     }
     for (const entry of entries) {
+      if (++count > MAX_ENTRIES) throw new Error('SKILL_SIZE_LIMIT')
       if (entry.isSymbolicLink()) {
         throw new Error('the skill contains a symlink, and imports refuse those')
       }
@@ -101,12 +111,14 @@ function inspectSkillDir(dir: string): void {
         stack.push(full)
         continue
       }
+      if (!entry.isFile()) throw new Error('SKILL_PATH_DENIED')
       let size: number
       try {
         size = statSync(full).size
       } catch {
         throw new Error('the skill directory could not be read')
       }
+      validateFileSize(size)
       total += size
       if (total > MAX_IMPORT_BYTES) {
         throw new Error('the skill is larger than the 10 MB import cap')
@@ -127,8 +139,9 @@ function readBack(dest: string): FoundSkill {
 
 function requireSkillMd(dir: string): void {
   let text: string
+  const path = join(dir, 'SKILL.md')
   try {
-    text = readFileSync(join(dir, 'SKILL.md'), 'utf8')
+    text = readFileSync(path, 'utf8')
   } catch {
     throw new Error('the folder has no SKILL.md')
   }
@@ -138,29 +151,43 @@ function requireSkillMd(dir: string): void {
 }
 
 export function importSkillDir(skillDir: string, userDataDir: string): FoundSkill {
-  const dest = join(skillsRoot(userDataDir), basename(skillDir))
+  const name = basename(skillDir)
+  if (!isSkillName(name)) throw new Error('SKILL_PATH_DENIED')
+  const root = skillsRoot(userDataDir)
+  const dest = join(root, name)
   if (existsSync(dest)) throw new Error('a skill of that name is already there')
-  requireSkillMd(skillDir)
   inspectSkillDir(skillDir)
-  cpSync(skillDir, dest, { recursive: true })
+  requireSkillMd(skillDir)
+  mkdirSync(root, { recursive: true })
+  const scratch = mkdtempSync(join(root, '.import-'))
+  try {
+    cpSync(skillDir, scratch, { recursive: true })
+    inspectSkillDir(scratch)
+    requireSkillMd(scratch)
+    renameSync(scratch, dest)
+  } catch (error) {
+    rmSync(scratch, { recursive: true, force: true })
+    throw error
+  }
   return readBack(dest)
 }
 
-export function importSkillMd(mdPath: string, userDataDir: string): FoundSkill {
+export function importSkillMd(mdPath: string, userDataDir: string, installName?: string): FoundSkill {
+  const stat = statSync(mdPath)
+  if (!stat.isFile()) throw new Error('SKILL_PATH_DENIED')
+  validateFileSize(stat.size)
   let text: string
   try {
     text = readFileSync(mdPath, 'utf8')
   } catch {
     throw new Error('the file could not be read')
   }
-  if (Buffer.byteLength(text) > MAX_IMPORT_BYTES) {
-    throw new Error('the skill is larger than the 10 MB import cap')
-  }
+  validateFileSize(Buffer.byteLength(text))
   const fm = parseSkillFrontmatter(text)
   if (!fm) throw new Error('SKILL.md needs name and description frontmatter')
   const stem = basename(mdPath).replace(/\.md$/i, '')
-  const name = [fm.name.trim(), stem].find((n) => isSkillName(n))
-  if (!name) throw new Error('the file name cannot be used as a skill name')
+  const name = installName ?? [fm.name.trim(), stem].find((n) => isSkillName(n))
+  if (!name || !isSkillName(name)) throw new Error('SKILL_PATH_DENIED')
   const dest = join(skillsRoot(userDataDir), name)
   if (existsSync(dest)) throw new Error('a skill of that name is already there')
   mkdirSync(skillsRoot(userDataDir), { recursive: true })
@@ -176,7 +203,18 @@ export function importSkillMd(mdPath: string, userDataDir: string): FoundSkill {
 }
 
 function isSkillName(name: string): boolean {
-  return /^[^/\\:*?"<>|]+$/.test(name) && isListedName(name)
+  return safePathSegment(name) && isListedName(name)
+}
+
+function safePathSegment(name: string): boolean {
+  return (
+    name.length > 0 &&
+    name.length <= 255 &&
+    !/[/\\:*?"<>|]/.test(name) &&
+    [...name].every((char) => char.charCodeAt(0) >= 32) &&
+    !/[. ]$/.test(name) &&
+    !/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name)
+  )
 }
 
 function isListedName(name: string): boolean {
@@ -194,7 +232,7 @@ function inflateWithin(entry: JSZip.JSZipObject, limit: number): Promise<Buffer>
         if (size > limit) {
           stream.pause()
           stream.removeAllListeners('data')
-          reject(new Error('the skill is larger than the 10 MB import cap'))
+          reject(new Error('the skill exceeds the import cap (2 MB per file, 10 MB total)'))
           return
         }
         chunks.push(chunk)
@@ -211,19 +249,34 @@ export async function importSkillZip(
   zipPath: string,
   userDataDir: string,
   beforeCommit?: () => void,
+  installName?: string,
 ): Promise<FoundSkill> {
+  const stat = statSync(zipPath)
+  if (!stat.isFile()) throw new Error('SKILL_PATH_DENIED')
+  if (stat.size > MAX_IMPORT_BYTES) {
+    mkdirSync(skillsRoot(userDataDir), { recursive: true })
+    throw new Error('the ZIP exceeds the 10 MB import cap')
+  }
   let zip: JSZip
   try {
-    zip = await JSZip.loadAsync(readFileSync(zipPath))
+    zip = await JSZip.loadAsync(await readFile(zipPath))
   } catch {
     throw new Error('the file is not a zip archive')
   }
-  const files = Object.values(zip.files).filter((f) => !f.dir && !f.name.startsWith('__MACOSX/'))
+  const entries = Object.values(zip.files)
+  if (entries.length > MAX_ENTRIES) throw new Error('SKILL_SIZE_LIMIT')
+  const files = entries.filter((f) => !f.dir && !f.name.startsWith('__MACOSX/'))
+  const usedPaths = new Set<string>()
   for (const f of files) {
-    const parts = f.name.split('/')
-    if (isAbsolute(f.name) || f.name.includes('\\') || parts.some((p) => p === '..' || p === '')) {
+    const pathKey = f.name.toLowerCase()
+    if (
+      (f.unsafeOriginalName !== undefined && f.unsafeOriginalName !== f.name) ||
+      f.name.split('/').some((part) => !safePathSegment(part)) ||
+      usedPaths.has(pathKey)
+    ) {
       throw new Error(`the archive has an unsafe entry name: ${f.name}`)
     }
+    usedPaths.add(pathKey)
     if (f.unixPermissions != null && (Number(f.unixPermissions) & S_IFMT) === S_IFLNK) {
       throw new Error('the archive contains a symlink, and imports refuse those')
     }
@@ -240,6 +293,7 @@ export async function importSkillZip(
   } else {
     throw new Error('the archive has no SKILL.md at its root or under one folder')
   }
+  name = installName ?? name
   if (!isSkillName(name)) {
     throw new Error('the archive name cannot be used as a skill name')
   }
@@ -251,15 +305,16 @@ export async function importSkillZip(
   try {
     let total = 0
     for (const f of files) {
-      const bytes = await inflateWithin(f, MAX_IMPORT_BYTES - total)
+      const bytes = await inflateWithin(f, Math.min(MAX_FILE_BYTES, MAX_IMPORT_BYTES - total))
       total += bytes.length
       const rel = f.name.slice(prefix.length).split('/').join(sep)
       const target = join(scratch, rel)
       mkdirSync(dirname(target), { recursive: true })
-      writeFileSync(target, bytes)
+      writeFileSync(target, bytes, { flag: 'wx' })
     }
     requireSkillMd(scratch)
     beforeCommit?.()
+    if (existsSync(dest)) throw new Error('a skill of that name is already there')
     renameSync(scratch, dest)
   } catch (e) {
     rmSync(scratch, { recursive: true, force: true })
@@ -274,6 +329,7 @@ export function removeSkill(name: string, userDataDir: string): void {
   if (!isKnownSkillPath(join(dir, 'SKILL.md'), skillsRoot(userDataDir)))
     throw new Error('unknown skill')
   rmSync(dir, { recursive: true, force: true })
+  clearImportedSkillEnablement(userDataDir, name)
 }
 
 export function isKnownSkillPath(path: unknown, root: string): path is string {

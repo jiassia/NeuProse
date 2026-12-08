@@ -61,7 +61,9 @@
 
 .ai-v3-extensions-segmented {
   display: inline-grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, auto);
+  max-width: 100%;
+  overflow-x: auto;
   align-items: center;
   gap: var(--as-space-xs);
   padding: var(--as-space-xs);
@@ -203,6 +205,43 @@
 
 .ai-v3-extensions-toolbar > input {
   flex: 1 1 200px;
+}
+
+.ai-v3-marketplace-toolbar select {
+  font: inherit;
+  font-size: var(--as-text-control);
+  background: var(--as-surface);
+  color: var(--as-text);
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-field);
+  padding: 6px 11px;
+}
+
+.ai-v3-marketplace-toolbar select:focus-visible {
+  outline: 2px solid var(--as-focus);
+  outline-offset: 2px;
+}
+
+.ai-v3-extensions .ai-v3-marketplace-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  align-items: stretch;
+}
+
+.ai-v3-extensions .ai-v3-marketplace-list > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-xs);
+  overflow-wrap: anywhere;
+}
+
+.ai-v3-marketplace-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--as-space-sm);
+  margin-top: auto;
+  padding-top: var(--as-space-sm);
 }
 
 .ai-v3-extensions-group {

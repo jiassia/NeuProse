@@ -6,6 +6,7 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  rmSync,
   renameSync,
   writeFileSync,
   type Dirent,
@@ -72,6 +73,27 @@ export function readSkillEnablement(userData: string): Record<string, boolean> {
   )
     throw new Error('SKILL_STATE_CORRUPT')
   return state.enabled
+}
+
+function writeSkillEnablement(userData: string, enabled: Record<string, boolean>): void {
+  mkdirSync(userData, { recursive: true })
+  const path = statePath(userData)
+  const temp = `${path}.${randomUUID()}.tmp`
+  try {
+    const state: State = { version: 1, enabled }
+    writeFileSync(temp, JSON.stringify(state), { mode: 0o600, flag: 'wx' })
+    renameSync(temp, path)
+  } finally {
+    rmSync(temp, { force: true })
+  }
+}
+
+export function clearImportedSkillEnablement(userData: string, name: string): void {
+  const enabled = readSkillEnablement(userData)
+  const id = `imported:${name}`
+  if (!Object.hasOwn(enabled, id)) return
+  delete enabled[id]
+  writeSkillEnablement(userData, enabled)
 }
 function safeFile(root: string, file: string): string {
   const rootPath = resolve(root),
@@ -264,12 +286,9 @@ export class SkillCatalog {
   setEnabled(skillId: string, enabled: boolean): void {
     if (typeof enabled !== 'boolean') throw new Error('INVALID_SKILL_ENABLED')
     if (!this.all().some((s) => s.skillId === skillId)) throw new Error('SKILL_NOT_FOUND')
-    const state: State = { version: 1, enabled: readSkillEnablement(this.userData) }
-    state.enabled[skillId] = enabled
-    mkdirSync(this.userData, { recursive: true })
-    const temp = `${statePath(this.userData)}.${randomUUID()}.tmp`
-    writeFileSync(temp, JSON.stringify(state), { mode: 0o600, flag: 'wx' })
-    renameSync(temp, statePath(this.userData))
+    const current = readSkillEnablement(this.userData)
+    current[skillId] = enabled
+    writeSkillEnablement(this.userData, current)
   }
   private all(): SkillCatalogEntry[] {
     const all: SkillCatalogEntry[] = []

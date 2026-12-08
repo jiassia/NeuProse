@@ -6535,6 +6535,7 @@ app.whenReady().then(async () => {
   }
   agentExtensionService = installAgentExtensionIpc({
     onExtensionsChanged,
+    marketplace: { fetch: (url, init) => net.fetch(url, init), openExternal: (url) => shell.openExternal(url) },
     ipcMain,
     userData: app.getPath('userData'),
     builtinSkillsDirectory,

@@ -3,7 +3,9 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  net,
   safeStorage,
+  shell,
   webContents,
   type WebContents,
   type WebContentsView,
@@ -203,6 +205,7 @@ export function installStandaloneAgentRuntime(primaryKind: StandaloneDocumentKin
   }
   const extensions = installAgentExtensionIpc({
     onExtensionsChanged,
+    marketplace: { fetch: (url, init) => net.fetch(url, init), openExternal: (url) => shell.openExternal(url) },
     ipcMain,
     userData,
     builtinSkillsDirectory,

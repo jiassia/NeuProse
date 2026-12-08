@@ -7,6 +7,7 @@ import {
   openSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
@@ -15,9 +16,19 @@ import type {
   AgentExtensionCommand,
   AgentExtensionReply,
   AgentUserToolCreateInput,
+  MarketplaceListing,
 } from '../../../../packages/agent-runtime/src/extension-contracts'
 import { SkillCatalog } from './skill-catalog'
-import { importSkillDir, importSkillMd, importSkillZip, removeSkill } from './imported-skills'
+import { importSkillDir, importSkillMd, importSkillZip, isKnownSkillPath, removeSkill, skillsRoot } from './imported-skills'
+import {
+  ExtensionMarketplace,
+  MARKETPLACE_ID,
+  MARKETPLACE_REVISION,
+  MARKETPLACE_SUBMIT_URL,
+  marketplaceLocalId,
+  marketplaceRevision,
+  type MarketplaceFetch,
+} from './extension-marketplace'
 import type { createAgentMcpCredentials } from './agent-mcp-credentials'
 import {
   ExplicitMcpClientRegistry,
@@ -59,6 +70,7 @@ export interface AgentExtensionServiceOptions {
 
   onExtensionsChanged?(): void
   approveScriptSource?: ScriptSourceApprover
+  marketplace?: { fetch: MarketplaceFetch; openExternal(url: string): Promise<void> }
 }
 interface SavedConfig {
   config: ExplicitMcpConfig
@@ -92,6 +104,23 @@ export function parseAgentExtensionCommand(value: unknown): AgentExtensionComman
   )
     throw new Error('EXTENSION_COMMAND_INVALID')
   switch (value.type) {
+    case 'marketplace-list':
+      exact(value, ['type', 'refresh'])
+      if (value.refresh !== undefined && typeof value.refresh !== 'boolean')
+        throw new Error('EXTENSION_COMMAND_INVALID')
+      break
+    case 'marketplace-install':
+      exact(value, ['type', 'id', 'revision'])
+      if (
+        typeof value.id !== 'string' || !MARKETPLACE_ID.test(value.id) ||
+        typeof value.revision !== 'string' || !MARKETPLACE_REVISION.test(value.revision)
+      ) throw new Error('EXTENSION_COMMAND_INVALID')
+      break
+    case 'marketplace-open':
+      exact(value, ['type', 'id'])
+      if (value.id !== undefined && (typeof value.id !== 'string' || !MARKETPLACE_ID.test(value.id)))
+        throw new Error('EXTENSION_COMMAND_INVALID')
+      break
     case 'list':
       exact(value, ['type', 'offset', 'limit', 'query'])
       if (
@@ -252,6 +281,7 @@ export function parseAgentExtensionCommand(value: unknown): AgentExtensionComman
 
 export function installAgentExtensionIpc(options: AgentExtensionServiceOptions) {
   const skills = new SkillCatalog(options.userData, options.builtinSkillsDirectory)
+  const marketplace = options.marketplace && new ExtensionMarketplace(options.marketplace.fetch)
   const mcp = new ExplicitMcpClientRegistry({
     authorizeCall: options.authorizeMcpCall ?? (() => false),
     resolveHttpHeaders: options.resolveHttpHeaders,
@@ -301,15 +331,36 @@ export function installAgentExtensionIpc(options: AgentExtensionServiceOptions) 
     mkdirSync(options.userData, { recursive: true })
     const snapshot = JSON.stringify({ version: 1, entries: [...entries.values()] })
     if (Buffer.byteLength(snapshot) > 1024 * 1024) throw new Error('MCP_CONFIG_SIZE_LIMIT')
-    const temp = `${configPath}.${randomUUID()}.tmp`,
-      fd = openSync(temp, 'wx', 0o600)
+    const temp = `${configPath}.${randomUUID()}.tmp`
     try {
-      writeFileSync(fd, snapshot)
-      fsyncSync(fd)
+      const fd = openSync(temp, 'wx', 0o600)
+      try {
+        writeFileSync(fd, snapshot)
+        fsyncSync(fd)
+      } finally {
+        closeSync(fd)
+      }
+      renameSync(temp, configPath)
     } finally {
-      closeSync(fd)
+      rmSync(temp, { force: true })
     }
-    renameSync(temp, configPath)
+  }
+  const registerMcp = (config: ExplicitMcpConfig) => {
+    if (saved.size >= 100) throw new Error('MCP_CONFIG_COUNT_LIMIT')
+    if (saved.has(config.extensionId)) throw new Error('MCP_EXTENSION_CONFLICT')
+    const validator = new ExplicitMcpClientRegistry({ authorizeCall: () => false })
+    const evidence = `host-user-config:${randomUUID()}`
+    validator.register(config, evidence)
+    const entry = { config: structuredClone(config), authorizationEvidenceRef: evidence }
+    const next = new Map(saved)
+    next.set(config.extensionId, entry)
+    persist(next)
+    saved.set(config.extensionId, entry)
+    const status = mcp.register(config, evidence)
+    syncExtensionState((state) => {
+      state.mcp[config.extensionId] = config.enabled
+    })
+    return status
   }
   let disposed = false
   const execute = async (
@@ -320,8 +371,66 @@ export function installAgentExtensionIpc(options: AgentExtensionServiceOptions) 
       if (disposed) throw new Error('EXTENSION_SERVICE_CLOSED')
       const command = parseAgentExtensionCommand(input)
       if (!options.authorizeSender(event, command)) throw new Error('EXTENSION_SENDER_DENIED')
+      const reauthorize = () => {
+        if (disposed || !options.authorizeSender(event, command))
+          throw new Error('EXTENSION_SENDER_DENIED')
+      }
       let value: unknown
       switch (command.type) {
+        case 'marketplace-list': {
+          if (!marketplace) throw new Error('MARKETPLACE_UNAVAILABLE')
+          const { items, offline } = await marketplace.list(command.refresh)
+          reauthorize()
+          const root = skillsRoot(options.userData)
+          value = {
+            offline,
+            items: items.map((entry) => {
+              const { id, kind, name, description, publisher, official, version } = entry
+              const localId = marketplaceLocalId(id)
+              return {
+                id, kind, name, description, publisher, official, version,
+                revision: marketplaceRevision(entry),
+                installed: kind === 'mcp' ? saved.has(localId) : isKnownSkillPath(join(root, localId, 'SKILL.md'), root),
+                ...(entry.kind === 'mcp' ? { endpoint: entry.endpoint, requiresToken: entry.requiresToken } : {}),
+              }
+            }),
+          } satisfies MarketplaceListing
+          break
+        }
+        case 'marketplace-open': {
+          if (!marketplace || !options.marketplace) throw new Error('MARKETPLACE_UNAVAILABLE')
+          const url = command.id ? marketplace.entry(command.id).homepage : MARKETPLACE_SUBMIT_URL
+          await options.marketplace.openExternal(url)
+          break
+        }
+        case 'marketplace-install': {
+          if (!marketplace) throw new Error('MARKETPLACE_UNAVAILABLE')
+          const checkRevision = () => {
+            const item = marketplace.entry(command.id)
+            if (marketplaceRevision(item) !== command.revision) throw new Error('MARKETPLACE_ITEM_CHANGED')
+            return item
+          }
+          const item = checkRevision()
+          if (item.kind === 'skill') {
+            const imported = await marketplace.installSkill(item, options.userData, () => {
+              reauthorize()
+              checkRevision()
+            })
+            value = { skillId: `imported:${imported.name}` }
+          } else {
+            const config: ExplicitMcpConfig = {
+              extensionId: marketplaceLocalId(item.id),
+              version: item.version,
+              enabled: true,
+              transport: { kind: 'http', url: item.endpoint },
+            }
+            if (!options.authorizeSender(event, { type: 'mcp-register', config })) {
+              return { ok: true, value: { cancelled: true } }
+            }
+            value = registerMcp(config)
+          }
+          break
+        }
         case 'list': {
           const listDiagnostics: string[] = []
           const tools = listTools(options.userData, {
@@ -382,6 +491,7 @@ export function installAgentExtensionIpc(options: AgentExtensionServiceOptions) 
         case 'skill-import': {
           if (!options.chooseSkillSource) throw new Error('SKILL_IMPORT_PICKER_UNAVAILABLE')
           const path = await options.chooseSkillSource(command.sourceKind, event)
+          reauthorize()
           if (!path) {
             value = { cancelled: true }
             break
@@ -391,7 +501,7 @@ export function installAgentExtensionIpc(options: AgentExtensionServiceOptions) 
               ? importSkillDir(path, options.userData)
               : command.sourceKind === 'markdown'
                 ? importSkillMd(path, options.userData)
-                : await importSkillZip(path, options.userData)
+                : await importSkillZip(path, options.userData, reauthorize)
           value = { skillId: `imported:${imported.name}`, name: imported.name }
           break
         }
@@ -421,24 +531,7 @@ export function installAgentExtensionIpc(options: AgentExtensionServiceOptions) 
           break
         }
         case 'mcp-register': {
-          if (saved.size >= 100) throw new Error('MCP_CONFIG_COUNT_LIMIT')
-          if (saved.has(command.config.extensionId)) throw new Error('MCP_EXTENSION_CONFLICT')
-
-          const validator = new ExplicitMcpClientRegistry({ authorizeCall: () => false })
-          const evidence = `host-user-config:${randomUUID()}`
-          validator.register(command.config, evidence)
-          const entry = {
-            config: structuredClone(command.config),
-            authorizationEvidenceRef: evidence,
-          }
-          const next = new Map(saved)
-          next.set(command.config.extensionId, entry)
-          persist(next)
-          saved.set(command.config.extensionId, entry)
-          syncExtensionState((state) => {
-            state.mcp[command.config.extensionId] = command.config.enabled
-          })
-          value = mcp.register(command.config, evidence)
+          value = registerMcp(command.config)
           break
         }
         case 'mcp-connect':
@@ -458,25 +551,30 @@ export function installAgentExtensionIpc(options: AgentExtensionServiceOptions) 
           const entry = saved.get(command.extensionId)
           if (!entry) throw new Error('MCP_EXTENSION_NOT_FOUND')
 
-          value = await mcp.setEnabled(command.extensionId, command.enabled)
-          entry.config.enabled = mcp.status(command.extensionId).enabled
-          persist(saved)
+          const next = new Map(saved)
+          const updated = { ...entry, config: { ...entry.config, enabled: command.enabled } }
+          next.set(command.extensionId, updated)
+          persist(next)
+          saved.set(command.extensionId, updated)
+          const result = mcp.setEnabled(command.extensionId, command.enabled)
           syncExtensionState((state) => {
-            state.mcp[command.extensionId] = entry.config.enabled
+            state.mcp[command.extensionId] = command.enabled
           })
+          value = await result
           break
         }
         case 'mcp-delete': {
           if (!saved.has(command.extensionId)) throw new Error('MCP_EXTENSION_NOT_FOUND')
-          await mcp.setEnabled(command.extensionId, false)
           const next = new Map(saved)
           next.delete(command.extensionId)
           persist(next)
           saved.delete(command.extensionId)
+          const closed = mcp.unregister(command.extensionId)
           options.httpCredentials?.clear(command.extensionId)
           syncExtensionState((state) => {
             delete state.mcp[command.extensionId]
           })
+          await closed
           value = { extensionId: command.extensionId, deleted: true }
           break
         }
@@ -502,7 +600,8 @@ export function installAgentExtensionIpc(options: AgentExtensionServiceOptions) 
           break
         }
       }
-      if (command.type !== 'list' && command.type !== 'mcp-health') options.onExtensionsChanged?.()
+      if (!['list', 'mcp-health', 'marketplace-list', 'marketplace-open'].includes(command.type))
+        options.onExtensionsChanged?.()
       return { ok: true, value }
     } catch (error) {
       const message = error instanceof Error ? error.message : ''
@@ -512,7 +611,7 @@ export function installAgentExtensionIpc(options: AgentExtensionServiceOptions) 
           ? 'SKILL_NAME_CONFLICT'
           : /symlink|unsafe entry name/i.test(message)
             ? 'SKILL_PATH_DENIED'
-            : /10 MB import cap/i.test(message)
+            : /import cap/i.test(message)
               ? 'SKILL_SIZE_LIMIT'
               : /SKILL\.md|frontmatter/i.test(message)
                 ? 'SKILL_FORMAT_INVALID'

@@ -54,6 +54,9 @@ export interface AgentUserToolCreateInput {
 
 export type AgentExtensionCommand =
   | { type: 'list'; offset?: number; limit?: number; query?: string }
+  | { type: 'marketplace-list'; refresh?: boolean }
+  | { type: 'marketplace-install'; id: string; revision: string }
+  | { type: 'marketplace-open'; id?: string }
   | { type: 'skill-enable'; skillId: string; enabled: boolean }
   | { type: 'skill-import'; sourceKind: 'folder' | 'markdown' | 'zip' }
   | { type: 'skill-delete'; skillId: string }
@@ -69,3 +72,22 @@ export type AgentExtensionCommand =
 export type AgentExtensionReply =
   | { ok: true; value: unknown }
   | { ok: false; error: { code: string; message: string } }
+
+export interface MarketplaceItem {
+  id: string
+  kind: 'skill' | 'mcp'
+  name: string
+  description: string
+  publisher: string
+  official: boolean
+  version: string
+  revision: string
+  installed: boolean
+  endpoint?: string
+  requiresToken?: boolean
+}
+
+export interface MarketplaceListing {
+  items: MarketplaceItem[]
+  offline: boolean
+}

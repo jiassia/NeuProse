@@ -22,6 +22,11 @@ const fontCdnUrl = normalizeHttpsBaseUrl(
 )
 
 const includeMacX64 = process.env.NEUPROSE_MAC_X64 === '1'
+const macArch = process.env.NEUPROSE_MAC_ARCH
+if (macArch && macArch !== 'arm64' && macArch !== 'x64') {
+  throw new Error('NEUPROSE_MAC_ARCH must be arm64 or x64')
+}
+const macArchitectures = macArch ? [macArch] : includeMacX64 ? ['arm64', 'x64'] : ['arm64']
 
 const winArm64 = process.env.NEUPROSE_WIN_ARM64 === '1'
 
@@ -210,12 +215,10 @@ function assertUniversalSidecar() {
 
 function assertModuleTreesPresent() {
   for (const rel of [
-    '../docs/out',
-    '../sheets/out',
-    '../slides/out',
-    '../pdf/out',
-    '../markdown/out',
-    '../latex/out',
+    ...MODULES.flatMap((module) => [
+      `../${module}/out/renderer/index.html`,
+      `../${module}/out/preload/index.js`,
+    ]),
     '../../packages/cli/dist/neuprose.cjs',
     '../../packages/cli/dist/node_modules/jsdom',
   ]) {
@@ -482,9 +485,15 @@ const NODE_MODULES_DEV_ONLY = [
   '!**/*.d.cts',
   '!**/*.tsbuildinfo',
   '!**/*.flow',
+  '!**/*.pdb',
   '!**/{CHANGELOG,HISTORY}{,.*}',
   '!**/{test,tests,__tests__,benchmark,benchmarks,.github}/**',
 ]
+
+const MODULES = ['docs', 'sheets', 'slides', 'pdf', 'markdown', 'latex']
+const excludeForeignPtyPrebuilds = process.platform === 'win32'
+  ? [`!node-pty/prebuilds/win32-${winArm64 ? 'x64' : 'arm64'}/**`]
+  : []
 
 /**
  * Chromium UI locales kept in the package. They cover the app's 22 interface languages; Chromium
@@ -536,7 +545,7 @@ const config = {
     {
       from: '../../tools/runtime/node_modules',
       to: 'agent-runtime/node_modules',
-      filter: ['**/*', '!**/.cache/**', '!**/garbage/**', ...NODE_MODULES_DEV_ONLY],
+      filter: ['**/*', '!**/.cache/**', '!**/garbage/**', ...NODE_MODULES_DEV_ONLY, ...excludeForeignPtyPrebuilds],
     },
     {
       from: 'build/THIRD-PARTY-NOTICES.txt',
@@ -546,30 +555,12 @@ const config = {
       from: '../../node_modules/electron/dist/LICENSES.chromium.html',
       to: 'LICENSES.chromium.html',
     },
-    {
-      from: '../docs/out',
-      to: 'modules/docs',
-    },
-    {
-      from: '../sheets/out',
-      to: 'modules/sheets',
-    },
-    {
-      from: '../slides/out',
-      to: 'modules/slides',
-    },
-    {
-      from: '../pdf/out',
-      to: 'modules/pdf',
-    },
-    {
-      from: '../markdown/out',
-      to: 'modules/markdown',
-    },
-    {
-      from: '../latex/out',
-      to: 'modules/latex',
-    },
+    // The shell's main bundle already contains the editor main processes.
+    ...MODULES.map((module) => ({
+      from: `../${module}/out`,
+      to: `modules/${module}`,
+      filter: ['renderer/**/*', 'preload/**/*'],
+    })),
 
     {
       from: '../../node_modules/@embedpdf/pdfium/dist/pdfium.wasm',
@@ -628,14 +619,17 @@ const config = {
     fileAssociations: FILE_ASSOCIATIONS,
 
     target: [
-      { target: 'dmg', arch: includeMacX64 ? ['arm64', 'x64'] : ['arm64'] },
-      { target: 'zip', arch: includeMacX64 ? ['arm64', 'x64'] : ['arm64'] },
+      { target: 'dmg', arch: macArchitectures },
+      { target: 'zip', arch: macArchitectures },
     ],
+    artifactName: 'Neuprose-${version}-mac-${arch}.${ext}',
     category: 'public.app-category.productivity',
     hardenedRuntime: true,
     gatekeeperAssess: false,
     entitlements: 'build/entitlements.mac.plist',
     entitlementsInherit: 'build/entitlements.mac.plist',
+    // The official Node binary is signed upstream and its packaged bytes are hash-pinned.
+    signIgnore: ['/agent-runtime/node$'],
 
     extendInfo: {
       NSMicrophoneUsageDescription:
@@ -664,7 +658,10 @@ const config = {
       {
         from: '../../tools/image2ppt-runtime',
         to: 'image2ppt-runtime',
-        filter: ['**/*', '!**/.build/**', '!**/__pycache__/**', '!**/*.pyc'],
+        filter: [
+          '**/*', '!**/.build/**', '!**/__pycache__/**', '!**/*.pyc',
+          '!python/Lib/site-packages/numpy/**/tests/**',
+        ],
       },
       {
         from: WIN_SIDECAR,
@@ -730,9 +727,8 @@ const config = {
 
     fpm: ['--rpm-rpmbuild-define=_build_id_links none'],
   },
-  // Auto-update feed (electron-updater). Builds always run with `--publish never`; the release
-  // assets (installer, its .blockmap and latest.yml) are uploaded by hand. Differential downloads
-  // need the .blockmap of both the installed and the new version on their releases.
+  // GitHub Actions publishes all artifacts after the platform builds finish.
+  // Keep the installer and its blockmap together for differential updates.
   publish: [{ provider: 'github', owner: 'jiassia', repo: 'NeuProse', releaseType: 'release' }],
   nsis: {
     oneClick: false,
@@ -764,7 +760,7 @@ const config = {
     if (!existsSync(join(__dirname, '../../skills/neuprose/SKILL.md'))) {
       throw new Error('Agent runtime package: builtin neuprose Skill is missing')
     }
-    if (context.electronPlatformName === 'darwin' && includeMacX64) {
+    if (context.electronPlatformName === 'darwin' && macArchitectures.length > 1) {
       assertUniversalSidecar()
       assertUniversalVisionOcr()
     }

@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import {
+  chmodSync,
   createReadStream,
   createWriteStream,
   existsSync,
+  mkdtempSync,
   readFileSync,
   renameSync,
-  unlinkSync,
+  rmSync,
 } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
@@ -16,19 +18,31 @@ import { fileURLToPath } from 'node:url'
 const directory = dirname(fileURLToPath(import.meta.url))
 const repository = join(directory, '../..')
 const manifest = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'))
-const { version, platform, arch, sha256 } = manifest.node ?? {}
-
-if (
-  process.platform !== 'win32' ||
-  process.arch !== 'x64' ||
-  platform !== 'win32' ||
-  arch !== 'x64'
-) {
-  throw new Error('The bundled agent runtime is currently prepared for Windows x64 only.')
+const { platform, arch } = process
+const version = '24.11.1'
+const windows = platform === 'win32'
+// Pinned from the signed checksum list for the official Node.js release.
+const releases = {
+  'win32-x64': [
+    'win-x64/node.exe',
+    'f13ac3ca23248dc389507e8fe38c34489ab7edb3e6d6700eb6da6a0b7e128eaf',
+  ],
+  'darwin-arm64': [
+    `node-v${version}-darwin-arm64.tar.gz`,
+    'b05aa3a66efe680023f930bd5af3fdbbd542794da5644ca2ad711d68cbd4dc35',
+  ],
+  'darwin-x64': [
+    `node-v${version}-darwin-x64.tar.gz`,
+    '096081b6d6fcdd3f5ba0f5f1d44a47e83037ad2e78eada26671c252fe64dd111',
+  ],
+  'linux-x64': [
+    `node-v${version}-linux-x64.tar.xz`,
+    '60e3b0a8500819514aca603487c254298cd776de0698d3cd08f11dba5b8289a8',
+  ],
 }
-if (!/^\d+\.\d+\.\d+$/.test(version ?? '') || !/^[a-f0-9]{64}$/.test(sha256 ?? '')) {
-  throw new Error('The agent runtime manifest has an invalid Node version or checksum.')
-}
+const release = releases[`${platform}-${arch}`]
+if (!release) throw new Error(`The agent runtime is unavailable for ${platform}/${arch}.`)
+const [artifact, checksum] = release
 
 async function digestFile(path) {
   const hash = createHash('sha256')
@@ -36,52 +50,29 @@ async function digestFile(path) {
   return hash.digest('hex')
 }
 
-const nodePath = join(directory, 'node.exe')
-if (existsSync(nodePath)) {
-  if ((await digestFile(nodePath)) !== sha256)
-    throw new Error('Existing agent runtime Node checksum does not match the manifest.')
-} else {
-  const base = `https://nodejs.org/dist/v${version}`
-  const checksums = await fetch(`${base}/SHASUMS256.txt`)
-  if (!checksums.ok) throw new Error(`Node checksum download failed: HTTP ${checksums.status}`)
-  const entry = (await checksums.text())
-    .split(/\r?\n/)
-    .find((line) => line.trim().endsWith(' win-x64/node.exe'))
-  if (!entry || entry.trim().split(/\s+/)[0] !== sha256)
-    throw new Error('The pinned Node checksum differs from the official release.')
-  console.log(`Downloading Node.js ${version} for the agent runtime`)
-  const response = await fetch(`${base}/win-x64/node.exe`, {
-    signal: AbortSignal.timeout(30 * 60 * 1000),
+async function downloadNode(path) {
+  console.log(`Downloading Node.js ${version} for ${platform}/${arch}`)
+  const response = await fetch(`https://nodejs.org/dist/v${version}/${artifact}`, {
+    signal: AbortSignal.timeout(5 * 60 * 1000),
   })
-  if (!response.ok) throw new Error(`Node download failed: HTTP ${response.status}`)
-  if (!response.body) throw new Error('Node download returned an empty response.')
-  const temporary = `${nodePath}.${process.pid}.tmp`
-  try {
-    const hash = createHash('sha256')
-    let received = 0
-    let nextReport = 10 * 1024 * 1024
-    const progress = new Transform({
-      transform(chunk, _encoding, callback) {
-        hash.update(chunk)
-        received += chunk.length
-        if (received >= nextReport) {
-          console.log(`Downloaded ${Math.floor(received / 1024 / 1024)} MiB`)
-          nextReport += 10 * 1024 * 1024
-        }
-        callback(null, chunk)
-      },
-    })
-    await pipeline(
-      Readable.fromWeb(response.body),
-      progress,
-      createWriteStream(temporary, { flags: 'wx' }),
-    )
-    if (hash.digest('hex') !== sha256)
-      throw new Error('Downloaded Node checksum does not match the manifest.')
-    renameSync(temporary, nodePath)
-  } finally {
-    if (existsSync(temporary)) unlinkSync(temporary)
-  }
+  if (!response.ok || !response.body)
+    throw new Error(`Node download failed: HTTP ${response.status}`)
+  const hash = createHash('sha256')
+  let received = 0
+  const progress = new Transform({
+    transform(chunk, _encoding, callback) {
+      received += chunk.length
+      if (received > 128 * 1024 * 1024) return callback(new Error('Node download is too large'))
+      hash.update(chunk)
+      callback(null, chunk)
+    },
+  })
+  await pipeline(
+    Readable.fromWeb(response.body),
+    progress,
+    createWriteStream(path, { flags: 'wx' }),
+  )
+  if (hash.digest('hex') !== checksum) throw new Error('Node distribution checksum mismatch.')
 }
 
 function run(command, args, cwd, shell = false) {
@@ -90,7 +81,51 @@ function run(command, args, cwd, shell = false) {
   if (result.status !== 0) throw new Error(`${command} exited with status ${result.status}`)
 }
 
+const nodePath = join(directory, windows ? 'node.exe' : 'node')
+const existingHash = windows
+  ? checksum
+  : manifest.node?.version === version &&
+      manifest.node.platform === platform &&
+      manifest.node.arch === arch &&
+      manifest.origin?.nodeArchiveSha256 === checksum
+    ? manifest.node.sha256
+    : undefined
+if (existsSync(nodePath)) {
+  if (!existingHash || (await digestFile(nodePath)) !== existingHash)
+    throw new Error('Existing agent runtime Node checksum does not match the manifest.')
+} else {
+  const staging = mkdtempSync(join(directory, '.node-release-'))
+  const download = join(staging, basename(artifact))
+  try {
+    await downloadNode(download)
+    if (windows) {
+      renameSync(download, nodePath)
+    } else {
+      const stem = artifact.replace(/\.tar\.(?:gz|xz)$/, '')
+      run('tar', ['-xf', download, '--strip-components=2', `${stem}/bin/node`], staging)
+      const executable = join(staging, 'node')
+      chmodSync(executable, 0o755)
+      renameSync(executable, nodePath)
+    }
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
+}
+
+run(
+  process.execPath,
+  [
+    join(directory, 'build-release-manifest.mjs'),
+    `--verified-node=${version}`,
+    ...(!windows ? [`--node-archive=${checksum}`] : []),
+  ],
+  repository,
+)
 console.log('Installing agent runtime dependencies')
-run('npm.cmd', ['ci', '--omit=dev', '--no-audit', '--no-fund'], directory, true)
-run(process.execPath, [join(directory, 'build-release-manifest.mjs')], repository)
+run(
+  windows ? 'npm.cmd' : 'npm',
+  ['ci', '--omit=dev', '--no-audit', '--no-fund'],
+  directory,
+  windows,
+)
 run(process.execPath, [join(repository, 'tools/check-agent-runtime.cjs')], repository)

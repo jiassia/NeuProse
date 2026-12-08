@@ -1,0 +1,18 @@
+export default {
+  title: '扩展市场',
+  all: '全部',
+  official: '官方',
+  community: '社区',
+  search: '搜索 Skill、MCP 或发布者',
+  submit: '提交扩展',
+  source: '查看来源',
+  install: '安装',
+  installed: '已安装',
+  manage: '管理',
+  offline: '当前显示可用的目录副本。',
+  empty: '没有符合条件的扩展。',
+  tokenRequired: '连接前请在 MCP 设置中添加认证令牌。',
+  loading: '正在加载市场…',
+  failed: '无法完成市场操作。',
+  refresh: '刷新',
+}

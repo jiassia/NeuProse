@@ -587,6 +587,7 @@ export function AiV3Panel({
         {open && extensionsOpen && (
           <AiV3ExtensionsManager
             documentKind={docScope.kind}
+            lang={resolvedLang}
             onClose={() => setExtensionsOpen(false)}
             {...(onExtensionsChanged ? { onChanged: onExtensionsChanged } : {})}
           />

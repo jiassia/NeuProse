@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "items": [
+    {
+      "id": "document-handoff",
+      "kind": "skill",
+      "name": "Document Handoff",
+      "description": "Prepare a handoff note with the document’s purpose, verified changes, open questions, and next actions.",
+      "publisher": "NeuProse",
+      "official": true,
+      "version": "1.0.0",
+      "homepage": "https://github.com/jiassia/NeuProse/tree/main/marketplace",
+      "package": {
+        "format": "markdown",
+        "markdown": "---\nname: document-handoff\ndescription: Prepare a concise handoff note when sharing a document or transferring work.\nmetadata:\n  version: 1.0.0\n---\n\n# Document handoff\n\nUse the current document and any notes the user explicitly supplied. In the user's language, summarize the document's purpose, its current status, verified changes, and open questions. Identify next actions, owners, and due dates when the source gives them. Mark missing details as unassigned or unspecified. Cite document headings when they help the recipient find evidence. Present the handoff as a short Markdown note for review.\n"
+      }
+    },
+    {
+      "id": "github",
+      "kind": "mcp",
+      "name": "GitHub",
+      "description": "Search code and read repositories, issues, and pull requests using GitHub’s official read-only MCP endpoint.",
+      "publisher": "GitHub",
+      "official": true,
+      "version": "1.0.0",
+      "homepage": "https://github.com/github/github-mcp-server",
+      "endpoint": "https://api.githubcopilot.com/mcp/readonly",
+      "requiresToken": true
+    },
+    {
+      "id": "hugging-face",
+      "kind": "mcp",
+      "name": "Hugging Face",
+      "description": "Search public models, datasets, papers, and documentation on the Hugging Face Hub.",
+      "publisher": "Hugging Face",
+      "official": true,
+      "version": "1.0.0",
+      "homepage": "https://huggingface.co/docs/hub/en/agents-mcp",
+      "endpoint": "https://huggingface.co/mcp",
+      "requiresToken": false
+    }
+  ]
+}

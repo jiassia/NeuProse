@@ -19,8 +19,11 @@ const previous = fs.existsSync(manifestPath)
   ? JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
   : {}
 const packageJson = JSON.parse(fs.readFileSync(join(directory, 'package.json'), 'utf8'))
+const binary = process.platform === 'win32' ? 'node.exe' : 'node'
+const verifiedVersion = process.argv.find((arg) => arg.startsWith('--verified-node='))?.split('=')[1]
+const nodeArchiveSha256 = process.argv.find((arg) => arg.startsWith('--node-archive='))?.split('=')[1]
 const names = [
-  'node.exe',
+  binary,
   'host.mjs',
   'carrier.mjs',
   'provider-compat.mjs',
@@ -44,12 +47,19 @@ function sourcePath(name) {
   return path
 }
 const files = Object.fromEntries(names.map((name) => [name, hash(join(directory, name))]))
-const node = { ...previous.node, sha256: files['node.exe'] }
+const node = {
+  version: verifiedVersion ?? previous.node?.version,
+  platform: process.platform,
+  arch: process.arch,
+  sha256: files[binary],
+}
 if (!node.version || !node.platform || !node.arch)
   throw new Error('A fixed Node release must be prepared first')
 let verifiedOfficialNodeHash =
-  previous.origin?.verifiedOfficialNodeHash === true && previous.node?.sha256 === node.sha256
+  Boolean(verifiedVersion) ||
+  (previous.origin?.verifiedOfficialNodeHash === true && previous.node?.sha256 === node.sha256)
 if (process.argv.includes('--verify-node-origin')) {
+  if (process.platform !== 'win32') throw new Error('Use prepare-runtime.mjs to verify the Unix Node archive.')
   const response = await fetch(`https://nodejs.org/dist/v${node.version}/SHASUMS256.txt`)
   if (!response.ok) throw new Error(`Official Node checksum HTTP ${response.status}`)
   const checksums = await response.text()
@@ -181,7 +191,11 @@ const manifest = {
   sdk: { version: packageJson.dependencies['@deepseek-ai/dsh-sdk-client'] },
   files,
   releaseLock,
-  origin: { ...previous.origin, verifiedOfficialNodeHash },
+  origin: {
+    ...previous.origin,
+    verifiedOfficialNodeHash,
+    ...(nodeArchiveSha256 ? { nodeArchiveSha256 } : {}),
+  },
   releaseQualification: previous.releaseQualification ?? {
     securityUpdates: 'not-qualified',
     windowsCleanMachine: 'not-run',

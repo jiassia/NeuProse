@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import {
   AI_CUSTOM_FONT_MAX_PX,
   AI_CUSTOM_FONT_MIN_PX,
+  AiV3ExtensionsManager,
   ConfirmDialog,
   DEFAULT_AI_PANEL_PREFS,
   Dropdown,
@@ -15,6 +16,7 @@ import {
   agentModelLabels,
   aiPanelFontPx,
   clampAiCustomFontSize,
+  marketplaceLabels,
 } from '@neuprose/ui'
 import type { AiFontSize, AiPanelPrefs, AiPanelSide } from '@neuprose/ui'
 import {
@@ -2017,6 +2019,7 @@ export function SettingsModal({
     })
   }, [flushAiSettings, onClose])
   const [section, setSection] = useState<SectionId>(target?.section ?? 'aiModel')
+  const [marketplaceOpen, setMarketplaceOpen] = useState(false)
   useEffect(() => {
     if (target) setSection(target.section)
   }, [target])
@@ -2149,6 +2152,10 @@ export function SettingsModal({
   const sectionLabel = (entry: SettingsNavEntry) =>
     entry.id === 'zhihuKnowledge' ? zhihuSettingsLabels[lang].section : t(entry.labelKey)
 
+  if (marketplaceOpen) {
+    return <AiV3ExtensionsManager lang={lang} initialTab="marketplace" onClose={() => setMarketplaceOpen(false)} />
+  }
+
   return (
     <ModalDialog
       open
@@ -2186,6 +2193,14 @@ export function SettingsModal({
               <span className="set-nav-label">{sectionLabel(s)}</span>
             </button>
           ))}
+          <button
+            type="button"
+            className="as-v2-nav-item set-nav-item"
+            onClick={() => setMarketplaceOpen(true)}
+          >
+            <V2Icon name="skill" size={16} />
+            <span className="set-nav-label">{marketplaceLabels[lang].title}</span>
+          </button>
         </nav>
         <SettingsScrollPane key={section} section={section}>
           <header className="set-pane-header">

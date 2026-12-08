@@ -168,6 +168,7 @@ export class ExplicitMcpClientRegistry {
   private readonly closedRuns = new Set<string>()
   private readonly activeCalls = new Map<string, Set<ActiveMcpCall>>()
   private closed = false
+  private generation = 0
   constructor(private readonly options: ExplicitMcpOptions) {
     if (typeof options.authorizeCall !== 'function') throw new Error('MCP_AUTHORITY_REQUIRED')
   }
@@ -223,8 +224,7 @@ export class ExplicitMcpClientRegistry {
     return pending
   }
   private async connectNow(id: string, c: Connection): Promise<ExplicitMcpStatus> {
-    c.generation++
-    const generation = c.generation
+    const generation = (c.generation = ++this.generation)
     c.state = 'connecting'
     delete c.lastErrorCode
     const oldClient = c.client
@@ -285,7 +285,7 @@ export class ExplicitMcpClientRegistry {
     c.transport = transport
     client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
       if (c.generation !== generation) return
-      c.generation++
+      c.generation = ++this.generation
       c.state = 'error'
       c.lastErrorCode = 'MCP_CATALOG_CHANGED'
       c.tools = []
@@ -359,7 +359,7 @@ export class ExplicitMcpClientRegistry {
   }
   async disconnect(id: string): Promise<void> {
     const c = this.connection(id)
-    c.generation++
+    c.generation = ++this.generation
     c.state = c.config.enabled ? 'disconnected' : 'disabled'
     for (const abort of c.pending) abort.abort(new Error('MCP_CONNECTION_REVOKED'))
     const client = c.client
@@ -368,6 +368,11 @@ export class ExplicitMcpClientRegistry {
     c.tools = []
     delete c.catalogHash
     if (client) await client.close()
+  }
+  async unregister(id: string): Promise<void> {
+    const closing = this.disconnect(id)
+    this.connections.delete(id)
+    await closing.catch(() => undefined)
   }
   async setEnabled(id: string, enabled: boolean): Promise<ExplicitMcpStatus> {
     if (typeof enabled !== 'boolean') throw new Error('MCP_INVALID_ENABLED')

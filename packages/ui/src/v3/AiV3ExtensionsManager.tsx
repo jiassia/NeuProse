@@ -23,6 +23,9 @@ import type {
   AgentUserToolCreateInput,
 } from '../../../agent-runtime/src/extension-contracts'
 import { Dropdown } from '../dropdown'
+import { normalizeLang, type Lang } from '@neuprose/i18n'
+import { marketplaceLabels } from '../i18n/strings-extension-marketplace'
+import { AiV3Marketplace } from './AiV3Marketplace'
 import './extensions-manager.css'
 
 function ExtIcon({
@@ -214,6 +217,8 @@ export interface AiV3ExtensionsManagerProps {
   onClose(): void
   onChanged?(): void
   documentKind?: string
+  lang?: Lang
+  initialTab?: (typeof tabOrder)[number]
   bridge?: AgentExtensionsUiBridge | undefined
   labels?: Partial<AiV3ExtensionsLabels> | undefined
 }
@@ -258,6 +263,7 @@ interface MacroStepDraft {
 }
 
 const PAGE_SIZE = 200
+const tabOrder = ['tools', 'skills', 'mcp', 'marketplace'] as const
 const DEFAULT_SCHEMA_JSON = '{\n  "type": "object",\n  "properties": {\n    "query": { "type": "string" }\n  },\n  "required": []\n}'
 const DEFAULT_PYTHON_SCRIPT = 'import json, sys\nprint(json.dumps({"ok": True, "input": json.load(sys.stdin)}, ensure_ascii=False))\n'
 const DEFAULT_NODE_SCRIPT =
@@ -462,16 +468,19 @@ export function AiV3ExtensionsManager({
   onClose,
   onChanged,
   documentKind,
+  lang,
+  initialTab = 'skills',
   bridge: suppliedBridge,
   labels,
 }: AiV3ExtensionsManagerProps): React.JSX.Element {
   const l: AiV3ExtensionsLabels = { ...DEFAULT_LABELS, ...labels }
+  const marketLang = lang ?? normalizeLang(typeof document === 'undefined' ? null : document.documentElement.lang)
   const bridge =
     suppliedBridge ??
     (typeof window === 'undefined'
       ? undefined
       : (window as Window & { agentExtensions?: AgentExtensionsUiBridge }).agentExtensions)
-  const [tab, setTab] = useState<'tools' | 'skills' | 'mcp'>('skills')
+  const [tab, setTab] = useState(initialTab)
   const [catalog, setCatalog] = useState<Catalog>({
     tools: [],
     skills: [],
@@ -856,8 +865,6 @@ export function AiV3ExtensionsManager({
     scope === 'user' ? l.userScoped : scope === 'app' ? l.appScoped : l.builtin
   const errorText = errorCode === 'EXTENSION_REPLY_INVALID' ? l.invalidReply : l.operationFailed
 
-  const tabOrder: readonly ('tools' | 'skills' | 'mcp')[] = ['tools', 'skills', 'mcp']
-
   return createPortal(
     <div
       className="as-v2-backdrop ai-v3-extensions-backdrop"
@@ -945,18 +952,18 @@ export function AiV3ExtensionsManager({
                   }
                 }}
               >
-                {l[value]}
+                {value === 'marketplace' ? marketplaceLabels[marketLang].title : l[value]}
               </button>
             ))}
           </div>
-          <button
+          {tab !== 'marketplace' && <button
             type="button"
             className="ai-v3-extensions-refresh"
             disabled={busy || !bridge}
             onClick={() => void load(query.current)}
           >
             {l.refresh}
-          </button>
+          </button>}
         </div>
         <div key={tab} className="ai-v3-extensions-content" aria-busy={busy}>
           {!bridge && <p role="status">{l.unavailable}</p>}
@@ -983,7 +990,22 @@ export function AiV3ExtensionsManager({
             </p>
           ))}
 
-          {tab === 'tools' ? (
+          {tab === 'marketplace' ? (
+            <AiV3Marketplace
+              bridge={bridge}
+              lang={marketLang}
+              busy={busy}
+              panelId={`${id}-marketplace`}
+              onInstall={({ id, revision }) => operate({ type: 'marketplace-install', id, revision })}
+              onManage={(kind) => {
+                if (kind === 'skill') {
+                  setSearch('')
+                  void load('')
+                }
+                setTab(kind === 'skill' ? 'skills' : 'mcp')
+              }}
+            />
+          ) : tab === 'tools' ? (
             <div role="tabpanel" id={`${id}-tools`} aria-labelledby={`${id}-tools-tab`}>
               <div className="ai-v3-extensions-toolbar">
                 <input
