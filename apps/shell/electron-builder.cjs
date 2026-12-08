@@ -495,6 +495,28 @@ const excludeForeignPtyPrebuilds = process.platform === 'win32'
   ? [`!node-pty/prebuilds/win32-${winArm64 ? 'x64' : 'arm64'}/**`]
   : []
 
+const sdkProfile = require('../../tools/runtime/product-profile.json')
+// The document SDK profile disables Office skills and loads without the DSH web,
+// inspector or voice profiles. Keep package entry points and license metadata.
+const windowsSdkPayloadFilters = process.platform === 'win32' && !winArm64 &&
+  sdkProfile.sdkProfile === 'sdk' && !sdkProfile.allowPlugins.includes('skill-office') ? [
+  '!@deepseek-ai/libreoffice-kit-win32-x64/{bin,program}/**',
+  '!@deepseek-ai/dsh-experimental-inspector/lib/devtools/**',
+  '!@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/{client.pdf,client.excel}.js',
+  '!@deepseek-ai/dsh-web-frontend/dist/**',
+  '!sherpa-onnx-win-x64/**/*.{dll,node,exe}',
+  '!node-pty/third_party/**',
+] : []
+
+const CHROMIUM_LICENSE_RESOURCE = {
+  from: '../../node_modules/electron/dist/LICENSES.chromium.html',
+  to: 'LICENSES.chromium.html',
+}
+const HWP_WASM_RESOURCE = {
+  from: '../../node_modules/@rhwp/core/rhwp_bg.wasm',
+  to: 'wasm/rhwp_bg.wasm',
+}
+
 /**
  * Chromium UI locales kept in the package. They cover the app's 22 interface languages; Chromium
  * falls back to en-US for any other system locale, which is also the app's own fallback.
@@ -545,15 +567,14 @@ const config = {
     {
       from: '../../tools/runtime/node_modules',
       to: 'agent-runtime/node_modules',
-      filter: ['**/*', '!**/.cache/**', '!**/garbage/**', ...NODE_MODULES_DEV_ONLY, ...excludeForeignPtyPrebuilds],
+      filter: [
+        '**/*', '!**/.cache/**', '!**/garbage/**',
+        ...NODE_MODULES_DEV_ONLY, ...excludeForeignPtyPrebuilds, ...windowsSdkPayloadFilters,
+      ],
     },
     {
       from: 'build/THIRD-PARTY-NOTICES.txt',
       to: 'THIRD-PARTY-NOTICES.txt',
-    },
-    {
-      from: '../../node_modules/electron/dist/LICENSES.chromium.html',
-      to: 'LICENSES.chromium.html',
     },
     // The shell's main bundle already contains the editor main processes.
     ...MODULES.map((module) => ({
@@ -569,11 +590,6 @@ const config = {
     {
       from: '../pdf/node_modules/harfbuzzjs/hb-subset.wasm',
       to: 'wasm/hb-subset.wasm',
-    },
-
-    {
-      from: '../../node_modules/@rhwp/core/rhwp_bg.wasm',
-      to: 'wasm/rhwp_bg.wasm',
     },
 
     {
@@ -637,6 +653,8 @@ const config = {
     },
     notarize: true,
     extraResources: [
+      CHROMIUM_LICENSE_RESOURCE,
+      HWP_WASM_RESOURCE,
       {
         from: '../sheets/native/xlsx-engine/target/release/xlsx-sidecar',
         to: 'native/xlsx-sidecar',
@@ -697,6 +715,8 @@ const config = {
 
     syncDesktopName: true,
     extraResources: [
+      CHROMIUM_LICENSE_RESOURCE,
+      HWP_WASM_RESOURCE,
       {
         from: LINUX_SIDECAR,
         to: 'native/xlsx-sidecar',
@@ -791,8 +811,17 @@ const config = {
       typeof context.arch === 'number'
         ? ['ia32', 'x64', 'armv7l', 'arm64', 'universal'][context.arch]
         : context.arch || (context.electronPlatformName === 'win32' ? winArch : process.arch)
+    const resourcesDir = context.packager.getResourcesDir(context.appOutDir)
+    if (context.electronPlatformName === 'win32') {
+      for (const required of [
+        join(context.appOutDir, 'LICENSES.chromium.html'),
+        join(resourcesDir, 'cli/node_modules/@rhwp/core/rhwp_bg.wasm'),
+      ]) {
+        if (!existsSync(required)) throw new Error(`Required Windows package resource missing: ${required}`)
+      }
+    }
     require('../../tools/check-agent-runtime.cjs').verifyAgentRuntimeResources({
-      root: join(context.packager.getResourcesDir(context.appOutDir), 'agent-runtime'),
+      root: join(resourcesDir, 'agent-runtime'),
       platform: context.electronPlatformName,
       arch: targetArch,
     })

@@ -8,8 +8,7 @@
  * renderer/main graph into out/ and no node_modules directory is packaged, so
  * several genuinely-bundled libraries are declared as devDependencies.
  *
- * The Chromium part is too large (18MB); electron-builder extraResources ships
- * LICENSES.chromium.html separately, referenced from the body text.
+ * Chromium licenses are shipped separately and referenced from the body text.
  */
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
@@ -228,7 +227,8 @@ This application includes third-party software components under the licenses
 reproduced below.
 
 Chromium (bundled via Electron) is licensed under BSD-style and other
-licenses — see LICENSES.chromium.html next to this file.
+licenses. See LICENSES.chromium.html in this directory or, on Windows, in
+the installation directory one level above it.
 `
 
 out += hr(`1. npm packages (${resolved.length})`)

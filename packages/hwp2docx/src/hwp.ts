@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { convertHwpxToDocx, type HwpxToDocxResult } from './hwpx-docx'
@@ -13,7 +14,10 @@ function rhwpWasmPath(): string {
     return createRequire(import.meta.url).resolve('@rhwp/core/rhwp_bg.wasm')
   } catch {
     const resources = (process as { resourcesPath?: string }).resourcesPath
-    if (resources) return join(resources, 'wasm', 'rhwp_bg.wasm')
+    if (resources) {
+      const shared = join(resources, 'cli', 'node_modules', '@rhwp', 'core', 'rhwp_bg.wasm')
+      return existsSync(shared) ? shared : join(resources, 'wasm', 'rhwp_bg.wasm')
+    }
     throw new HwpConvertError('unreadable')
   }
 }
