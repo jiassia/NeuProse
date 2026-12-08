@@ -7,7 +7,7 @@
     <img src=".github/readme/promo.webp" width="100%" alt="NeuProse 宣传片" />
   </a>
   <br />
-  <sub>▲ 宣传片预览 · <a href=".github/readme/neuprose-promo.mp4">观看完整版（1 分 50 秒，含配乐）</a></sub>
+  <sub>▲ 宣传片预览 · <a href=".github/readme/neuprose-promo.mp4">观看完整版（2 分 15 秒，含原创配乐）</a></sub>
 </p>
 
 <h1 align="center">NeuProse</h1>
