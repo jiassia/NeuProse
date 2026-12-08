@@ -63,7 +63,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 65
     env:
-      NODE_OPTIONS: --max-old-space-size=${{ runner.os == 'macOS' && matrix.macArch == 'arm64' && '5632' || '8192' }}
+      NODE_OPTIONS: --max-old-space-size=${{ matrix.id == 'mac-arm64' && '5632' || '8192' }}
     strategy:
       fail-fast: false
       matrix:
