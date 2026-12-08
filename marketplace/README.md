@@ -15,4 +15,4 @@
 
 维护者审核版权、发布者关联、资源内容、服务能力和认证范围后，将条目合入主分支。市场从主分支读取目录，网络不可达时使用当前会话最近一次成功获取的目录，首次启动则使用随应用附带的目录。
 
-合入包含 `apps/shell/package.json` 版本更新的主分支提交会触发 GitHub Actions。工作流构建 Windows x64 EXE、macOS Apple Silicon 和 Intel 的 DMG 与 ZIP，以及 Linux x64 AppImage、DEB 和 RPM，再将安装包和自动更新元数据发布到同一个 GitHub Release。仅调整市场目录的投稿无需重新打包应用。
+合入包含 `apps/shell/package.json` 版本更新的主分支提交会触发 Windows x64 安装包构建。工作流将安装程序、增量更新映射和 `latest.yml` 发布到同一个 GitHub Release。仅调整市场目录的投稿无需重新打包应用。

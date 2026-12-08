@@ -1,4 +1,4 @@
-name: Desktop release
+name: Windows release
 
 on:
   pull_request:
@@ -6,15 +6,14 @@ on:
       - 'marketplace/**'
       - 'apps/shell/src/main/extension-marketplace.ts'
       - 'apps/shell/tests/extension-marketplace.test.ts'
-      - '.github/workflows/release.yml'
   push:
     branches: [main]
     paths:
       - 'apps/shell/package.json'
   workflow_dispatch:
     inputs:
-      reuse_desktop_run:
-        description: Reuse Windows and Linux artifacts from a run with identical app source
+      reuse_windows_run:
+        description: Reuse a successful Windows installer from an earlier run of the same source
         type: string
 
 permissions:
@@ -47,7 +46,6 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       published: ${{ steps.version.outputs.published }}
-      targets: ${{ steps.version.outputs.targets }}
       reuse_run: ${{ steps.version.outputs.reuse_run }}
     steps:
       - uses: actions/checkout@v4
@@ -58,42 +56,30 @@ jobs:
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
-          REUSE_RUN: ${{ inputs.reuse_desktop_run }}
+          REUSE_RUN: ${{ inputs.reuse_windows_run }}
         run: |
           set -o pipefail
           version=$(node -p 'require("./apps/shell/package.json").version')
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           published=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq --arg tag "v$version" 'flatten | any(.tag_name == $tag and (.draft | not))')
-          targets='[
-            {"id":"win-x64","runner":"windows-2025","command":"win"},
-            {"id":"mac-arm64","runner":"macos-15","command":"mac","macArch":"arm64"},
-            {"id":"mac-x64","runner":"macos-15-intel","command":"mac","macArch":"x64"},
-            {"id":"linux-x64","runner":"ubuntu-22.04","command":"linux"}
-          ]'
           if [[ -n "$REUSE_RUN" ]]; then
             [[ "$REUSE_RUN" =~ ^[0-9]+$ ]]
             source_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REUSE_RUN")
             source_sha=$(jq -er 'select(.head_branch == "main" and .path == ".github/workflows/release.yml") | .head_sha' <<< "$source_run")
             git merge-base --is-ancestor "$source_sha" "$GITHUB_SHA"
-            git diff --quiet "$source_sha" "$GITHUB_SHA" -- . ':(exclude).github/workflows/release.yml'
-            targets=$(jq -c '[.[] | select(.command == "mac")]' <<< "$targets")
+            git diff --quiet "$source_sha" "$GITHUB_SHA" -- . ':(exclude).github/workflows/release.yml' ':(exclude)marketplace/README.md'
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "published=$published" >> "$GITHUB_OUTPUT"
-          echo "targets=$(jq -c . <<< "$targets")" >> "$GITHUB_OUTPUT"
           echo "reuse_run=$REUSE_RUN" >> "$GITHUB_OUTPUT"
 
   build:
     needs: version
-    if: needs.version.outputs.published == 'false'
-    runs-on: ${{ matrix.runner }}
+    if: needs.version.outputs.published == 'false' && needs.version.outputs.reuse_run == ''
+    runs-on: windows-2025
     timeout-minutes: 65
     env:
-      NODE_OPTIONS: --max-old-space-size=${{ matrix.id == 'mac-arm64' && '5632' || '8192' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.version.outputs.targets) }}
+      NODE_OPTIONS: --max-old-space-size=8192
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
@@ -104,63 +90,40 @@ jobs:
           node-version: '24.11.1'
           cache: npm
       - uses: actions/setup-python@v5
-        if: runner.os == 'Windows'
         with:
           python-version: '3.12.10'
-      - if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y rpm fakeroot libfuse2
       - run: npm ci --no-audit --no-fund
       - run: npm run prepare:agent-runtime
-      - name: Prepare Image2PPT on Windows
-        if: runner.os == 'Windows'
+      - name: Prepare Image2PPT
         shell: pwsh
         run: ./tools/image2ppt-runtime/prepare-runtime.ps1 -BootstrapPython (Get-Command python.exe).Source
       - run: npm test -w @neuprose/shell -- tests/extension-marketplace.test.ts
-      - name: Build ${{ matrix.id }}
+      - name: Build Windows x64
         env:
           NEUPROSE_ZHIHU_OAUTH_APP_ID: ${{ secrets.NEUPROSE_ZHIHU_OAUTH_APP_ID }}
           NEUPROSE_ZHIHU_OAUTH_APP_KEY: ${{ secrets.NEUPROSE_ZHIHU_OAUTH_APP_KEY }}
           NEUPROSE_ZHIHU_OAUTH_REDIRECT_URI: ${{ vars.NEUPROSE_ZHIHU_OAUTH_REDIRECT_URI }}
           NEUPROSE_ZHIHU_ACCESS_SECRET: ${{ secrets.NEUPROSE_ZHIHU_ACCESS_SECRET }}
         run: npm run build:all
-      - name: Package ${{ matrix.id }}
-        shell: bash
+      - name: Package Windows x64
         env:
           BUILD_DIR: release/ci
-          NEUPROSE_MAC_ARCH: ${{ matrix.macArch }}
-          CSC_LINK: ${{ runner.os == 'Windows' && secrets.WINDOWS_CSC_LINK || secrets.MAC_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ runner.os == 'Windows' && secrets.WINDOWS_CSC_KEY_PASSWORD || secrets.MAC_CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          args=()
-          if [[ -z "$CSC_LINK" ]]; then
-            unset CSC_LINK CSC_KEY_PASSWORD
-            if [[ "$RUNNER_OS" == macOS ]]; then
-              args+=(--config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.notarize=false --config.dmg.sign=false)
-            fi
-          fi
-          npm exec -w @neuprose/shell -- electron-builder --${{ matrix.command }} --publish never "${args[@]}"
+          CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
+        run: npm exec -w @neuprose/shell -- electron-builder --win --publish never
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.id }}
+          name: win-x64
           compression-level: 0
           if-no-files-found: error
           path: |
-            apps/shell/release/ci/*.exe
-            apps/shell/release/ci/*.dmg
-            apps/shell/release/ci/*.zip
-            apps/shell/release/ci/*.AppImage
-            apps/shell/release/ci/*.deb
-            apps/shell/release/ci/*.rpm
-            apps/shell/release/ci/*.blockmap
-            apps/shell/release/ci/latest*.yml
+            apps/shell/release/ci/Neuprose-Setup-*.exe
+            apps/shell/release/ci/Neuprose-Setup-*.exe.blockmap
+            apps/shell/release/ci/latest.yml
 
   publish:
     needs: [version, build]
+    if: always() && !cancelled() && needs.version.result == 'success' && needs.version.outputs.published == 'false' && (needs.build.result == 'success' || needs.version.outputs.reuse_run != '')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -168,60 +131,32 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          path: artifacts
-      - uses: actions/download-artifact@v4
-        if: needs.version.outputs.reuse_run != ''
-        with:
           name: win-x64
-          path: artifacts/win-x64
+          path: release-assets
           github-token: ${{ github.token }}
-          run-id: ${{ needs.version.outputs.reuse_run }}
-      - uses: actions/download-artifact@v4
-        if: needs.version.outputs.reuse_run != ''
-        with:
-          name: linux-x64
-          path: artifacts/linux-x64
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.version.outputs.reuse_run }}
-      - name: Verify files and merge macOS update metadata
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          mkdir release-assets
-          for path in \
-            "win-x64/Neuprose-Setup-$VERSION.exe" "win-x64/Neuprose-Setup-$VERSION.exe.blockmap" win-x64/latest.yml \
-            "mac-arm64/Neuprose-$VERSION-mac-arm64.dmg" "mac-arm64/Neuprose-$VERSION-mac-arm64.zip" mac-arm64/latest-mac.yml \
-            "mac-x64/Neuprose-$VERSION-mac-x64.dmg" "mac-x64/Neuprose-$VERSION-mac-x64.zip" mac-x64/latest-mac.yml \
-            "linux-x64/neuprose_${VERSION}_amd64.deb" "linux-x64/neuprose-$VERSION.x86_64.rpm" linux-x64/latest-linux.yml; do
-            test -s "artifacts/$path"
-          done
-          compgen -G 'artifacts/linux-x64/*.AppImage' >/dev/null
-          for file in artifacts/*/*; do
-            [[ $(basename "$file") == latest-mac.yml ]] && continue
-            test ! -e "release-assets/$(basename "$file")"
-            cp "$file" release-assets/
-          done
-          ruby -ryaml -rdate <<'RUBY'
-          arm, intel = %w[mac-arm64 mac-x64].map do |platform|
-            YAML.safe_load_file("artifacts/#{platform}/latest-mac.yml", permitted_classes: [Date, Time])
-          end
-          abort 'macOS metadata version mismatch' unless [arm, intel].all? { |metadata| metadata['version'] == ENV['VERSION'] }
-          arm['files'] += intel.fetch('files')
-          File.write('release-assets/latest-mac.yml', YAML.dump(arm))
-          RUBY
-      - name: Publish GitHub release
+          run-id: ${{ needs.version.outputs.reuse_run || github.run_id }}
+      - name: Verify installer and publish release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -o pipefail
+          cd release-assets
           tag="v$VERSION"
+          installer="Neuprose-Setup-$VERSION.exe"
+          for asset in "$installer" "$installer.blockmap" latest.yml; do
+            test -s "$asset"
+          done
+          grep -Fx "version: $VERSION" latest.yml
+          grep -Fx "path: $installer" latest.yml
+          sha=$(openssl dgst -sha512 -binary "$installer" | base64 -w0)
+          grep -Fx "sha512: $sha" latest.yml
           draft=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -r --arg tag "$tag" 'flatten | .[] | select(.tag_name == $tag) | [.draft, .target_commitish] | @tsv')
           if [[ -z "$draft" ]]; then
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "NeuProse $tag" --generate-notes
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "NeuProse $tag" --notes 'Windows x64' --generate-notes
           elif [[ "$draft" != $'true\t'"$GITHUB_SHA" ]]; then
             echo 'The existing release belongs to a different build.' >&2
             exit 1
           fi
-          gh release upload "$tag" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$tag" "$installer" "$installer.blockmap" latest.yml --clobber --repo "$GITHUB_REPOSITORY"
           gh release edit "$tag" --draft=false --latest --repo "$GITHUB_REPOSITORY"
