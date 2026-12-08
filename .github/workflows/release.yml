@@ -12,6 +12,9 @@ on:
       - 'apps/shell/package.json'
   workflow_dispatch:
     inputs:
+      release_tag:
+        description: Optional release tag (e.g. v1.1 for app version 1.1.0)
+        type: string
       reuse_windows_run:
         description: Reuse a successful Windows installer from an earlier run of the same source
         type: string
@@ -45,6 +48,7 @@ jobs:
       actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
       published: ${{ steps.version.outputs.published }}
       reuse_run: ${{ steps.version.outputs.reuse_run }}
     steps:
@@ -57,11 +61,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REUSE_RUN: ${{ inputs.reuse_windows_run }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -o pipefail
           version=$(node -p 'require("./apps/shell/package.json").version')
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          published=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq --arg tag "v$version" 'flatten | any(.tag_name == $tag and (.draft | not))')
+          full_tag="v$version"
+          tag="${RELEASE_TAG:-$full_tag}"
+          equivalent=''
+          if [[ "$tag" != "$full_tag" ]]; then
+            [[ "$version" == *.0 && "$tag" == "v${version%.0}" ]]
+          elif [[ "$version" == *.0 ]]; then
+            equivalent="v${version%.0}"
+          fi
+          published=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq --arg tag "$tag" --arg equivalent "$equivalent" 'flatten | any((.tag_name == $tag or .tag_name == $equivalent) and (.draft | not))')
           if [[ -n "$REUSE_RUN" ]]; then
             [[ "$REUSE_RUN" =~ ^[0-9]+$ ]]
             source_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REUSE_RUN")
@@ -70,6 +83,7 @@ jobs:
             git diff --quiet "$source_sha" "$GITHUB_SHA" -- . ':(exclude).github/workflows/release.yml' ':(exclude)marketplace/README.md'
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "published=$published" >> "$GITHUB_OUTPUT"
           echo "reuse_run=$REUSE_RUN" >> "$GITHUB_OUTPUT"
 
@@ -97,7 +111,7 @@ jobs:
       - name: Prepare Image2PPT
         shell: pwsh
         run: ./tools/image2ppt-runtime/prepare-runtime.ps1 -BootstrapPython (Get-Command python.exe).Source
-      - run: npm test -w @neuprose/shell -- tests/extension-marketplace.test.ts
+      - run: npm test -w @neuprose/shell -- tests/extension-marketplace.test.ts tests/app-updater-release.test.ts
       - name: Build Windows x64
         env:
           NEUPROSE_ZHIHU_OAUTH_APP_ID: ${{ secrets.NEUPROSE_ZHIHU_OAUTH_APP_ID }}
@@ -129,6 +143,9 @@ jobs:
       contents: write
       actions: read
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: win-x64
@@ -139,10 +156,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
           set -o pipefail
           cd release-assets
-          tag="v$VERSION"
           installer="Neuprose-Setup-$VERSION.exe"
           for asset in "$installer" "$installer.blockmap" latest.yml; do
             test -s "$asset"
@@ -151,12 +168,17 @@ jobs:
           grep -Fx "path: $installer" latest.yml
           sha=$(openssl dgst -sha512 -binary "$installer" | base64 -w0)
           grep -Fx "sha512: $sha" latest.yml
-          draft=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -r --arg tag "$tag" 'flatten | .[] | select(.tag_name == $tag) | [.draft, .target_commitish] | @tsv')
+          draft=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -r --arg tag "$TAG" 'flatten | .[] | select(.tag_name == $tag) | [.draft, .target_commitish] | @tsv')
+          notes="$GITHUB_WORKSPACE/release-notes/$TAG.md"
           if [[ -z "$draft" ]]; then
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "NeuProse $tag" --notes 'Windows x64' --generate-notes
+            notes_args=(--notes 'Windows x64' --generate-notes)
+            if [[ -f "$notes" ]]; then
+              notes_args=(--notes-file "$notes")
+            fi
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "NeuProse $TAG" "${notes_args[@]}"
           elif [[ "$draft" != $'true\t'"$GITHUB_SHA" ]]; then
             echo 'The existing release belongs to a different build.' >&2
             exit 1
           fi
-          gh release upload "$tag" "$installer" "$installer.blockmap" latest.yml --clobber --repo "$GITHUB_REPOSITORY"
-          gh release edit "$tag" --draft=false --latest --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" "$installer" "$installer.blockmap" latest.yml --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit "$TAG" --draft=false --latest --repo "$GITHUB_REPOSITORY"

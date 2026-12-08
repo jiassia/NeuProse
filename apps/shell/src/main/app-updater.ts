@@ -561,7 +561,7 @@ const RELEASE_API = 'https://api.github.com/repos/jiassia/NeuProse/releases/tags
 const RELEASE_FETCH_TIMEOUT_MS = 10_000
 
 /**
- * Reads the Markdown body of the public GitHub release `v<version>` (no token: the repo is public).
+ * Reads the Markdown body of the public GitHub release, including shortened stable tags.
  * The Atom feed electron-updater reads only carries rendered HTML.
  */
 export async function fetchGitHubRelease(
@@ -569,10 +569,14 @@ export async function fetchGitHubRelease(
   version: string,
 ): Promise<{ notes: string; releaseDate: string } | null> {
   if (!VERSION_RE.test(version)) return null
-  const response = await fetchImpl(`${RELEASE_API}v${encodeURIComponent(version)}`, {
+  const init = {
     headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
     signal: AbortSignal.timeout(RELEASE_FETCH_TIMEOUT_MS),
-  })
+  }
+  let response = await fetchImpl(`${RELEASE_API}v${encodeURIComponent(version)}`, init)
+  if (response.status === 404 && /^\d+\.\d+\.0$/.test(version)) {
+    response = await fetchImpl(`${RELEASE_API}v${version.slice(0, -2)}`, init)
+  }
   if (!response.ok) return null
   const body = (await response.json()) as { body?: unknown; published_at?: unknown }
   return {
