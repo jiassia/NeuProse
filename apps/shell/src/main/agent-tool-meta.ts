@@ -76,7 +76,7 @@ export const TOOL_META_ROWS: readonly Row[] = [
   ['office_export_pdf', '导出为 PDF', '把当前文档导出为 PDF 文件。', 'files', 'write', 'builtin'],
   ['office_set_document_title', '设置文档标题', '修改文档属性里的标题。', 'files', 'write', 'builtin'],
   ['files_list_grants', '可用位置', '查看任务工作区和可读写的授权文件夹及各自权限。', 'files', 'read', 'builtin'],
-  ['files_import', '导入到工作区', '把授权文件夹里的文件或文件夹复制到任务工作区，供脚本处理。', 'files', 'read', 'builtin'],
+  ['files_import', '导入到工作区', '把授权文件夹里的文件或文件夹复制到任务工作区，供脚本处理。', 'files', 'write', 'builtin'],
   ['files_commit', '保存成果', '把工作区里的结果新建或替换到授权位置，替换前保留旧版本。', 'files', 'write', 'builtin'],
   ['files_restore', '恢复旧版本', '把被替换的文件恢复成替换前的版本。', 'files', 'write', 'builtin'],
   ['office_undo', '撤销', '撤销编辑器中最近的修改，最多 10 步。', 'content', 'write', 'builtin'],

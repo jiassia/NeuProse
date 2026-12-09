@@ -1,6 +1,6 @@
+import { readStoredAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
 import { app, dialog, ipcMain, shell, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chatForProvider } from '@neuprose/ai-provider'
 import {
@@ -34,7 +34,7 @@ async function requestWritingModel(
 ) {
   const path = join(data, 'ai-settings.json')
   const provider = resolveNamingProvider(
-    existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {},
+    readStoredAiSettings(path),
   )
   if (!provider) throw new Error('Configure a writing model, or enter an author revision.')
   const controller = new AbortController(),

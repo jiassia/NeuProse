@@ -1,4 +1,18 @@
 import { statSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+export function sameCsvTarget(left: string, right: string): boolean {
+  const normalize = (p: string) => process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p)
+  if (normalize(left) === normalize(right)) return true
+  const a = fileIdentity(left)
+  return a !== undefined && a === fileIdentity(right)
+}
+
+export function isBoundCsvSheet(names: ReadonlyMap<string, string>, id: string | undefined, ops: readonly {kind: string}[]): boolean {
+  return !!id && names.size === 1 && names.has(id) && !ops.some(({kind}) =>
+    kind === 'add-sheet' || kind === 'duplicate-sheet' || kind === 'remove-sheet')
+}
+
 
 export interface CsvDigestSession {
   readonly csvSourcePath?: string

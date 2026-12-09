@@ -10,6 +10,8 @@
     "./browser": "./src/browser.ts",
     "./codex-app-server": "./src/codex-app-server.ts",
     "./custom-models": "./src/custom-models.ts",
+    "./settings-vault": "./src/settings-vault.ts",
+    "./settings-vault-dpapi": "./src/settings-vault-dpapi.ts",
     "./trace": "./src/trace.ts"
   },
   "scripts": {

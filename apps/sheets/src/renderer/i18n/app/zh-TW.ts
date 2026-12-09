@@ -515,6 +515,7 @@ export const zhTW = {
   appSheetOrderReadFailed: '無法讀取工作表順序——請重試。',
   appSavingEdits: '正在儲存 {count} 處編輯…',
   appSaveCanceled: '儲存已取消。',
+  appCommittedReopen: "已寫入 {path}。目前編輯未清除。可先「另存新檔」到不同路徑保留修改，再開啟已儲存的檔案；請勿覆寫原路徑。",
   appSaved: '已儲存。',
   appSaveFailed: '無法儲存活頁簿。',
   appCfRuleUnsaveable: '這種設定格式化的條件規則無法儲存到 xlsx——請改用其他規則類型。',

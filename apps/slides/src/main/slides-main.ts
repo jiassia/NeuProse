@@ -5,7 +5,7 @@ import { registerAgentWorkspaceIpc, fenceAgentWorkspaceAuthority, requireAgentWo
 import { prepareNativeSaveIdentity, reserveNativeDocumentSave } from '../../../../packages/electron-utils/src/agent-native-save-main'
 import { assertSlidesNativeIdentityCurrent, beginSlidesIdentityTransition, captureSlidesAgentFocus } from './agent-workspace'
 import { captureSlidesSaveSnapshot } from './agent-save-snapshot'
-import { recordSlidesNativeDiskBaseline } from './native-save-baseline'
+import { recordSlidesNativeDiskBaseline, slidesDiskGuard, slidesFileDigest, slidesCommittedNeedsReopen } from './native-save-baseline'
 import { getSlidesFocusStore } from './agent-focus'
 import {
   clipboard,
@@ -468,8 +468,15 @@ export function syncAttachedPaths(session: Session, path: string): void {
   }
 }
 
-const writeDeckFile = (opened: OpenedPptx, filePath: string) =>
-  atomicWriteVia(filePath, (tmp) => savePptxToFile(opened, tmp))
+async function writeDeckFile(opened: OpenedPptx, filePath: string, beforeCommit?: () => Promise<void>, exclusive = false) {
+  let digest = ''
+  await atomicWriteVia(filePath, async (tmp) => {
+    await savePptxToFile(opened, tmp)
+    // Track our staged bytes, not an external version written after the rename.
+    if (beforeCommit) digest = await slidesFileDigest(tmp)
+  }, beforeCommit, { exclusive })
+  return digest
+}
 
 async function prepareSlidesCopyIdentity(session: Session, target: string) {
   const normalized = (path: string) => process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path)
@@ -485,16 +492,29 @@ async function prepareSlidesCopyIdentity(session: Session, target: string) {
   } catch (error) { transition.release(); throw error }
 }
 
-export async function saveSessionDeckTo(session: Session, filePath: string): Promise<void> {
+export async function saveSessionDeckTo(session: Session, filePath: string, expectNew = false): Promise<void> {
 
   const release = reserveNativeDocumentSave(resolve(filePath), `slides-native:${randomUUID()}`)
   let transition: Awaited<ReturnType<typeof prepareSlidesCopyIdentity>>
+  let published = false
+  const sourcePath = session.path
+  const owners = attachedIds(session)
+  const assertCurrent = () => {
+    if (session.path !== sourcePath || !owners.some(id => sessions.get(id) === session))
+      throw new Error('HOST_EPOCH_STALE: presentation changed during native Save As')
+  }
   try {
+    assertCurrent()
+    const verifyDisk = await slidesDiskGuard(session, filePath, expectNew, true)
     transition = await prepareSlidesCopyIdentity(session, filePath)
     await mkdir(dirname(filePath), { recursive: true })
     const snapshot = captureSlidesSaveSnapshot(session)
-    await writeDeckFile(snapshot.opened, filePath)
-    recordSlidesNativeDiskBaseline(session, filePath, readFileSync(filePath))
+    const savedDigest = await writeDeckFile(snapshot.opened, filePath, async () => {
+      await verifyDisk()
+      assertCurrent()
+    }, expectNew)
+    published = true
+    recordSlidesNativeDiskBaseline(session, filePath, savedDigest)
     session.path = filePath
     snapshot.finish()
     autosaveBackoff.delete(filePath)
@@ -502,6 +522,11 @@ export async function saveSessionDeckTo(session: Session, filePath: string): Pro
     await pushRecent(filePath)
     transition?.retire()
     syncAttachedPaths(session, filePath)
+    delete session.nativeSaveNeedsReopen
+    delete session.nativeSaveCommittedPath
+  } catch (error) {
+    if (published) throw new Error(slidesCommittedNeedsReopen(session, filePath, error))
+    throw error
   } finally { transition?.release(); release() }
 }
 
@@ -4403,6 +4428,7 @@ export function registerSlidesIpc(): void {
     if (!session) return { ok: false, error: 'no file open' }
     const firstSave = !session.path
     const senderFrame = e.senderFrame
+    let publishedPath: string | undefined
     let release: (() => void) | undefined
     try {
       const assertSession = () => {
@@ -4431,11 +4457,14 @@ export function registerSlidesIpc(): void {
       }
       release = reserveNativeDocumentSave(resolve(targetPath), `slides-gui:${e.sender.id}:${randomUUID()}`)
       assertCurrent()
+      const verifyDisk = await slidesDiskGuard(session, targetPath, firstSave)
+      assertCurrent()
       const snapshot = captureSlidesSaveSnapshot(session)
       const commitIdentity = await prepareNativeSaveIdentity(e.sender, targetPath)
       assertCurrent()
-      await writeDeckFile(snapshot.opened, targetPath)
-      recordSlidesNativeDiskBaseline(session, targetPath, readFileSync(targetPath))
+      const savedDigest = await writeDeckFile(snapshot.opened, targetPath, async () => { await verifyDisk(); assertCurrent() }, firstSave)
+      publishedPath = targetPath
+      recordSlidesNativeDiskBaseline(session, targetPath, savedDigest)
       commitIdentity()
       assertCurrent()
       if (firstSave) {
@@ -4459,7 +4488,7 @@ export function registerSlidesIpc(): void {
         stillDirty,
       }
     } catch (err) {
-      return { ok: false, error: String(err) }
+      return { ok: false, error: publishedPath ? slidesCommittedNeedsReopen(session, publishedPath, err) : String(err) }
     } finally { release?.() }
   })
 
@@ -4471,17 +4500,31 @@ export function registerSlidesIpc(): void {
       defaultPath: saveAsSuggestion(session.path, defaultName),
       filters: [{ name: 'PowerPoint', extensions: ['pptx'] }],
     }
+    const sourceFrame = e.sender.mainFrame
+    const sourcePath = session.path
     const r = await showSaveDialogWithMemory(dialog, parent, options, getDraftsDir())
     if (r.canceled || !r.filePath) return { ok: false }
+    let publishedPath: string | undefined
     let release: (() => void) | undefined
     let transition: Awaited<ReturnType<typeof prepareSlidesCopyIdentity>>
     try {
-      if (sessions.get(e.sender.id) !== session) throw new Error('HOST_EPOCH_STALE: presentation changed while choosing a save path')
+      const assertCurrent = () => {
+        if (e.sender.isDestroyed() || e.sender.mainFrame !== sourceFrame || e.senderFrame !== sourceFrame ||
+            sessions.get(e.sender.id) !== session || session.path !== sourcePath ||
+            !editorAttachedIds(session).includes(e.sender.id))
+          throw new Error('HOST_EPOCH_STALE: presentation changed during native Save As')
+      }
+      assertCurrent()
       release = reserveNativeDocumentSave(resolve(r.filePath), `slides-save-as:${e.sender.id}:${randomUUID()}`)
+      const verifyDisk = await slidesDiskGuard(session, r.filePath, false, true)
       transition = await prepareSlidesCopyIdentity(session, r.filePath)
       const snapshot = captureSlidesSaveSnapshot(session)
-      await writeDeckFile(snapshot.opened, r.filePath)
-      recordSlidesNativeDiskBaseline(session, r.filePath, readFileSync(r.filePath))
+      const savedDigest = await writeDeckFile(snapshot.opened, r.filePath, async () => {
+        await verifyDisk()
+        assertCurrent()
+      })
+      publishedPath = r.filePath
+      recordSlidesNativeDiskBaseline(session, r.filePath, savedDigest)
       if (sessions.get(e.sender.id) !== session) throw new Error('HOST_EPOCH_STALE: presentation changed during native Save As')
       session.path = r.filePath
       const { stillDirty } = snapshot.finish()
@@ -4490,6 +4533,8 @@ export function registerSlidesIpc(): void {
       await pushRecent(r.filePath)
       transition?.retire()
       syncAttachedPaths(session, r.filePath)
+      delete session.nativeSaveNeedsReopen
+      delete session.nativeSaveCommittedPath
       return {
         ok: true,
         path: r.filePath,
@@ -4497,7 +4542,7 @@ export function registerSlidesIpc(): void {
         stillDirty,
       }
     } catch (err) {
-      return { ok: false, error: String(err) }
+      return { ok: false, error: publishedPath ? slidesCommittedNeedsReopen(session, publishedPath, err) : String(err) }
     } finally { transition?.release(); release?.() }
   })
 

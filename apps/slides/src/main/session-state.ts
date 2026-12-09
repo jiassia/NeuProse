@@ -50,6 +50,8 @@ export interface Session {
   path: string
   opened: OpenedPptx
 
+  nativeSaveNeedsReopen?: string
+  nativeSaveCommittedPath?: string
   nativeDiskBaseline?: { path: string; sha256: string }
 
   presentationPublication?: PresentationPublication

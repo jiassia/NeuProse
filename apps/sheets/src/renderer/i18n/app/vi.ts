@@ -575,6 +575,7 @@ export const vi = {
   appSheetOrderReadFailed: 'Không thể đọc thứ tự trang tính — vui lòng thử lại.',
   appSavingEdits: 'Đang lưu {count} chỉnh sửa…',
   appSaveCanceled: 'Đã hủy lưu.',
+  appCommittedReopen: "Đã lưu vào {path}. Hãy mở lại tệp trước khi tiếp tục; không lặp lại thao tác lưu.",
   appSaved: 'Đã lưu.',
   appSaveFailed: 'Không thể lưu sổ làm việc.',
   appCfRuleUnsaveable:

@@ -1,3 +1,4 @@
+import { confirmTabRecovery, refreshCleanView } from './tab-recovery'
 import { basename, resolve } from 'node:path'
 import { realpathSync } from 'node:fs'
 import { app, BrowserWindow, WebContentsView } from 'electron'
@@ -499,8 +500,23 @@ export class TabManager {
     const tab = this.tabs.find((t) => t.id === id)
     const wc = tab?.view?.webContents
     if (!wc || wc.isDestroyed()) return
-    if (tab.kind === 'pdf') clearPdfDirty(wc.id)
+    if (tab.kind === 'pdf') {
+      refreshCleanView(() => pdfIsDirty(wc.id), () => clearPdfDirty(wc.id), () => wc.reload())
+      return
+    }
     wc.reload()
+  }
+
+  /** An unhealthy renderer cannot reliably attest that its in-memory buffer is clean. */
+  async requestFailedReload(id: string, confirm: (title: string) => Promise<boolean>): Promise<boolean> {
+    const tab = this.tabs.find(t => t.id === id)
+    const failed = tab?.failure, original = tab?.view
+    if (!tab || !failed || !original) return false
+    return confirmTabRecovery(
+      () => confirm(tab.title),
+      () => this.tabs.includes(tab) && tab.view === original && tab.failure === failed,
+      () => this.reloadFailedTab(id),
+    )
   }
 
   /** Reload a tab whose renderer crashed, failed to load, or stalled (the shell's recovery panel). */
@@ -525,7 +541,7 @@ export class TabManager {
       return true
     }
     if (tab.view.webContents.isDestroyed()) return false
-    this.reloadTab(id)
+    tab.view.webContents.reload()
     return true
   }
 

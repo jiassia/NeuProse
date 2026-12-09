@@ -16,6 +16,7 @@ export const ko = {
   appPhPromptBody: '텍스트를 추가하려면 클릭',
   appStatusOpened: '{name}을(를) 열었습니다({count}페이지)',
   appStatusNewBlank: '새 프레젠테이션을 만들었습니다',
+  appCommittedReopen: "{path}에 저장했습니다. 계속 편집하려면 파일을 다시 여세요. 저장을 반복하지 마세요.",
   appStatusSaved: '저장했습니다',
   appStatusSaveFailed: '저장 실패: {error}',
   appErrorCanceled: '취소됨',

@@ -643,6 +643,7 @@ export const fr = {
   appSheetOrderReadFailed: "Impossible de lire l'ordre des feuilles — réessayez.",
   appSavingEdits: 'Enregistrement de {count} modification(s)…',
   appSaveCanceled: 'Enregistrement annulé.',
+  appCommittedReopen: "Fichier enregistré dans {path}. Rouvrez-le avant de continuer. Ne relancez pas cet enregistrement.",
   appSaved: 'Enregistré.',
   appSaveFailed: "Impossible d'enregistrer le classeur.",
   appCfRuleUnsaveable:

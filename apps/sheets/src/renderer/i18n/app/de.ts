@@ -632,6 +632,7 @@ export const de = {
     'Die Blattreihenfolge kann nicht gelesen werden — versuchen Sie es erneut.',
   appSavingEdits: '{count} Bearbeitung(en) werden gespeichert…',
   appSaveCanceled: 'Speichern abgebrochen.',
+  appCommittedReopen: "Unter {path} gespeichert. Öffnen Sie die Datei vor dem Weiterarbeiten erneut. Wiederholen Sie den Speichervorgang nicht.",
   appSaved: 'Gespeichert.',
   appSaveFailed: 'Die Arbeitsmappe kann nicht gespeichert werden.',
   appCfRuleUnsaveable:

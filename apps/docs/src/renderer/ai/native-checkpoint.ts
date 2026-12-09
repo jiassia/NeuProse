@@ -3,64 +3,8 @@ import type { FileActionContext } from '../file-actions'
 import { AgentWorkspaceAuthorityError } from '../../../../../packages/electron-utils/src/agent-workspace-wire'
 import { docsAuthoredJson } from './selection-fence'
 
-export const DOCS_AUTHOR_KEYS = [
-  'section',
-  'sections',
-  'trailingStartType',
-  'pageColor',
-  'header',
-  'footer',
-  'hfVariants',
-  'sectionHfEdits',
-  'hfLinks',
-  'titlePg',
-  'evenOddHf',
-  'mirrorMargins',
-  'pgNumEdit',
-  'pendingNumbering',
-  'defaultFonts',
-  'styleUpserts',
-  'comments',
-  'watermark',
-  'watermarkStyle',
-  'watermarkPicture',
-  'inkAnnotations',
-  'footnotes',
-  'endnotes',
-  'sources',
-  'zoteroDocumentData',
-  'themeFonts',
-  'themeColors',
-  'trackChanges',
-  'protection',
-  'writeProtection',
-  'removePersonalInfo',
-] as const
-export const DOCS_DIRTY_KEYS = [
-  'sectionDirty',
-  'sectionsDirty',
-  'pageColorDirty',
-  'headerDirty',
-  'footerDirty',
-  'hfVariantsDirty',
-  'titlePgDirty',
-  'evenOddHfDirty',
-  'mirrorMarginsDirty',
-  'pgNumDirtySections',
-  'numberingDirty',
-  'commentsDirty',
-  'watermarkDirty',
-  'inksDirty',
-  'notesDirty',
-  'sourcesDirty',
-  'zoteroDocumentDataDirty',
-  'themeFontsDirty',
-  'themeColorsDirty',
-  'trackRevisionsDirty',
-  'protectionDirty',
-  'writeProtectionDirty',
-  'removePersonalInfoDirty',
-] as const
+import { DOCS_AUTHOR_KEYS, DOCS_DIRTY_KEYS } from '../save-side-state'
+export { DOCS_AUTHOR_KEYS, DOCS_DIRTY_KEYS } from '../save-side-state'
 
 const DERIVED_KEYS = new Set(['numberingDirty'])
 interface DocsNativeCheckpoint {

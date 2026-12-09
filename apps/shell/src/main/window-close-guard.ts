@@ -11,8 +11,10 @@ import type { TabManager } from './tab-manager'
 import { createQuitCoordinator } from '../../../../packages/electron-utils/src/confirmed-quit'
 
 let coordinator: ReturnType<typeof createQuitCoordinator> | undefined
+let onConfirmedQuit: (() => void) | undefined
+export function setShellConfirmedQuitListener(listener: () => void): void { onConfirmedQuit = listener }
 export function shellQuitTracker() {
-  return coordinator ??= createQuitCoordinator(app)
+  return coordinator ??= createQuitCoordinator(app, () => onConfirmedQuit?.())
 }
 
 export function installShellCloseGuard(win: BrowserWindow, manager: TabManager, guard = shellQuitTracker()): void {

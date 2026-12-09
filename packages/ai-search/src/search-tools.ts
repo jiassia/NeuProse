@@ -4,7 +4,7 @@ import {
   type AiSettings,
 } from '@neuprose/ai-provider'
 import { imageSearch, webSearch, type SearchOptions } from './index'
-import { readAiSettingsFile } from './media-tools'
+import { loadAiSettingsSource, type AiSettingsSource } from './settings-source'
 
 export function searchOptionsFromSettings(settings: AiSettings): SearchOptions {
   const provider = activeSearchProvider(settings)
@@ -22,12 +22,12 @@ export function searchOptionsFromSettings(settings: AiSettings): SearchOptions {
     : { ...reuse, serperKey: key }
 }
 
-export function webSearchTool(settingsPath: string, query: string, maxResults = 6) {
-  return webSearch(query, maxResults, searchOptionsFromSettings(readAiSettingsFile(settingsPath)))
+export async function webSearchTool(settingsSource: AiSettingsSource, query: string, maxResults = 6) {
+  return webSearch(query, maxResults, searchOptionsFromSettings(await loadAiSettingsSource(settingsSource)))
 }
 
-export function imageSearchTool(settingsPath: string, query: string, maxResults = 8) {
-  return imageSearch(query, maxResults, searchOptionsFromSettings(readAiSettingsFile(settingsPath)))
+export async function imageSearchTool(settingsSource: AiSettingsSource, query: string, maxResults = 8) {
+  return imageSearch(query, maxResults, searchOptionsFromSettings(await loadAiSettingsSource(settingsSource)))
 }
 
 export async function testSearchProvider(

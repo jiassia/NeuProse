@@ -610,6 +610,7 @@ export const tr = {
   appSheetOrderReadFailed: 'Sayfa sırası okunamıyor — yeniden deneyin.',
   appSavingEdits: '{count} düzenleme kaydediliyor…',
   appSaveCanceled: 'Kaydetme iptal edildi.',
+  appCommittedReopen: "Dosya {path} konumuna kaydedildi. Devam etmeden önce dosyayı yeniden açın; kaydetme işlemini tekrarlamayın.",
   appSaved: 'Kaydedildi.',
   appSaveFailed: 'Çalışma kitabı kaydedilemiyor.',
   appCfRuleUnsaveable:

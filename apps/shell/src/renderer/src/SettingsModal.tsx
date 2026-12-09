@@ -1,3 +1,4 @@
+import { formatPublicProductVersion } from '@neuprose/electron-utils/product-version'
 import { DeepSeekAccountRow, useDeepSeekAccount } from './DeepSeekAccountRow'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
@@ -2608,14 +2609,14 @@ export function SettingsModal({
                   <div className="set-about-meta">
                     <div className="set-about-name">Neuprose</div>
                     <div className="set-about-ver">
-                      {t('versionLabel')}: {appVersion || '—'}
+                      {t('versionLabel')}: {formatPublicProductVersion(appVersion) || '—'}
                     </div>
                   </div>
                 </div>
                 <InsetRow
                   className="set-field"
                   label={t('versionLabel')}
-                  control={<span className="set-mono-value">{appVersion || '—'}</span>}
+                  control={<span className="set-mono-value">{formatPublicProductVersion(appVersion) || '—'}</span>}
                 />
               </InsetGroup>
               <AppUpdateSettings lang={lang} updater={appUpdater} />

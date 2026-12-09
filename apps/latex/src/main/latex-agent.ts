@@ -1,11 +1,9 @@
+import { loadElectronAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
 import { app } from 'electron'
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   activeProvider,
   chatForProvider,
-  defaultAiSettings,
-  resolveAiSettings,
   resolveProfileCredential,
 } from '@neuprose/ai-provider'
 import type { LatexChatMessage, LatexChatRequest, LatexChatResult } from '../shared/ipc'
@@ -164,15 +162,7 @@ export async function askLatexModel(
   signal: AbortSignal,
 ): Promise<LatexChatResult> {
   try {
-    let stored: unknown = {}
-    try {
-      const bytes = readFileSync(join(app.getPath('userData'), 'ai-settings.json'))
-      if (bytes.length > 2 * 1024 * 1024) return { ok: false, error: 'model-unavailable' }
-      stored = JSON.parse(bytes.toString('utf8')) as unknown
-    } catch {
-      // An unconfigured provider is reported below.
-    }
-    const settings = resolveAiSettings(stored, defaultAiSettings())
+    const settings = loadElectronAiSettings(join(app.getPath('userData'), 'ai-settings.json'))
     const provider = activeProvider(settings)
     // The Codex app-server fallback can expose native tools outside this scope.
     if (provider === 'codex') return { ok: false, error: 'unsupported-provider' }

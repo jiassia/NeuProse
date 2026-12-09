@@ -607,6 +607,7 @@ export const pl = {
   appSheetOrderReadFailed: 'Nie można odczytać kolejności arkuszy — spróbuj ponownie.',
   appSavingEdits: 'Zapisywanie {count} zmian(y)…',
   appSaveCanceled: 'Anulowano zapisywanie.',
+  appCommittedReopen: "Zapisano w {path}. Przed kontynuowaniem otwórz ten plik ponownie. Nie ponawiaj zapisu.",
   appSaved: 'Zapisano.',
   appSaveFailed: 'Nie można zapisać skoroszytu.',
   appCfRuleUnsaveable:

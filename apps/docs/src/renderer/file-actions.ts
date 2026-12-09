@@ -86,7 +86,8 @@ import { carryDocSeen } from './ai/tools'
 import { isDocDirty, resetCrossDocEditState } from './doc-dirty'
 import { pruneUnreferencedNumbering } from './numbering-actions'
 import { applySectPrRewrites, type SectPrRewrite } from './sectpr-rewrite'
-import { createSaveSerializer } from './save-until-persisted'
+import { createCommittedWordSaveFence, createSaveSerializer } from './save-until-persisted'
+import { captureSaveSideState } from './save-side-state'
 import { checkMissingFonts, collectDocFonts } from './font-check'
 import { loadSystemFontFamilies, resolveFontAliases } from './system-fonts'
 import {
@@ -195,6 +196,7 @@ export interface FileActionContext {
   defaultFonts?: DefaultFonts
   setDefaultFonts?: (fonts: DefaultFonts | undefined) => void
   fontSettingsVersionRef?: { current: number }
+  currentSaveContext?: () => FileActionContext
   settleFontSettings?: () => Promise<FileActionContext>
   styleUpserts: Record<string, StyleUpsert>
   setStyleUpserts: (value: Record<string, StyleUpsert>) => void
@@ -619,6 +621,7 @@ export async function newFile(ctx: FileActionContext): Promise<boolean | undefin
     ctx.editor.storage.listNumbering.defs = parsed.numbering
     applyDocLayoutSettings(ctx.editor, parsed)
 
+    if (!window.desktop.bindBlankSaveContext()) return false
     cancelPhasedContent()
     ctx.editor.commands.setContent(
       blocksToPmDoc(parsed.blocks, readSections(parsed), pmDocOptions(parsed)) as never,
@@ -863,7 +866,7 @@ export async function writeRecoveryCopy(ctx: FileActionContext): Promise<void> {
 
   if (isPhasedContentPending()) return
   if (!doc.filePath) {
-    if (isBlankDocument(editor)) return
+    if (committedWordSave.blockedPath() || isBlankDocument(editor)) return
     if (editor.view.composing) return
     const active = document.activeElement as HTMLElement | null
     if (active?.closest('td[contenteditable], .doc-textbox')) return
@@ -871,8 +874,14 @@ export async function writeRecoveryCopy(ctx: FileActionContext): Promise<void> {
     return
   }
   try {
+    const generation = docGeneration
+    const snapshot = editor.state.doc
+    const sideStillCurrent = captureSaveSideState(ctx)
     const bytes = await buildDocBytes(ctx)
-    if (!bytes) return
+    const live = ctx.currentSaveContext?.() ?? ctx
+    if (!bytes || generation !== docGeneration || live.doc !== doc ||
+        live.saveInFlightRef.current || !isDocDirty(live) ||
+        snapshot !== editor.state.doc || !sideStillCurrent()) return
     const buffer = bytes.buffer.slice(
       bytes.byteOffset,
       bytes.byteOffset + bytes.byteLength,
@@ -898,11 +907,13 @@ function discardStalePasswordIntents(): void {
 }
 
 let pathlessDocSavedPath: string | null = null
+const committedWordSave = createCommittedWordSaveFence()
 
 let docGeneration = 0
 
 export function noteDocumentSwapped(): void {
   pathlessDocSavedPath = null
+  committedWordSave.reset()
   docGeneration++
 }
 
@@ -1220,11 +1231,31 @@ async function saveOnce(
 ): Promise<boolean> {
   const { doc, editor } = ctx
   if (!doc || !editor || (auto && formatTaskNeedsManualSave(editor))) return false
+  const notifyCommittedSavePath = (path: string) => {
+    const message = t('appSaveFailed', { error: `Word already saved the file at ${path}. Reopen it before saving again.` })
+    ctx.setStatus(message)
+    if (!auto) showToast(message, 'error')
+    explicitTarget?.onError?.(message)
+  }
+  const blockedPath = committedWordSave.blockedPath()
+  if (blockedPath) {
+    if (!auto) notifyCommittedSavePath(blockedPath)
+    return false
+  }
+  const rememberCommit = (result: { ok: boolean; committed?: true; path?: string }, knownPath?: string | null) => {
+    committedWordSave.record(result, knownPath)
+    const path = committedWordSave.blockedPath()
+    if (!path) return false
+    ctx.saveIncompleteRef.current = true
+    ctx.dirtyRef.current = true
+    notifyCommittedSavePath(path)
+    return true
+  }
   ctx.saveInFlightRef.current = true
   if (!saveAs) ctx.saveIncompleteRef.current = false
+  const generation = docGeneration
+  let publishedPath: string | null = null
   try {
-
-    const generation = docGeneration
     await waitForFullContent()
 
     if (docGeneration !== generation) return false
@@ -1232,6 +1263,7 @@ async function saveOnce(
     window.dispatchEvent(new Event('ai-docs-commit-tables'))
 
     const fontSettingsVersion = ctx.fontSettingsVersionRef?.current
+    const sideSnapshotStillCurrent = captureSaveSideState(ctx)
     const docSnapshot = editor.state.doc
     const bytes = await buildDocBytes(ctx)
     if (!bytes || docGeneration !== generation || (auto && formatTaskNeedsManualSave(editor))) return false
@@ -1250,6 +1282,7 @@ async function saveOnce(
         buffer,
         explicitTarget.overwrite,
       )
+      if (docGeneration !== generation || rememberCommit(result, explicitTarget.path)) return false
       if (!result.ok) {
         ctx.setStatus(t('appSaveFailed', { error: result.error ?? '' }))
         showToast(t('appSaveFailed', { error: result.error ?? '' }), 'error')
@@ -1257,9 +1290,10 @@ async function saveOnce(
         return false
       }
       savedPath = result.path!
+      publishedPath = savedPath
       passwordIntentPending = result.passwordIntentPending === true
       if (result.dataUrl) fullBytes = await fetchDocBytes(result.dataUrl)
-      if (!doc.filePath) pathlessDocSavedPath = savedPath
+      if (docGeneration === generation && !doc.filePath) pathlessDocSavedPath = savedPath
     } else if (saveAs || !savedPath) {
 
       const autoName =
@@ -1277,6 +1311,7 @@ async function saveOnce(
             dialogNameFor(newDocName, autoName, doc.fileName),
             buffer,
           )
+      if (docGeneration !== generation || rememberCommit(result)) return false
       if (!result.ok) {
         if (result.error) {
           ctx.setStatus(t('appSaveFailed', { error: result.error }))
@@ -1293,11 +1328,13 @@ async function saveOnce(
       }
       if (saveAs) ctx.saveIncompleteRef.current = false
       savedPath = result.path!
+      publishedPath = savedPath
       passwordIntentPending = result.passwordIntentPending === true
       if (result.dataUrl) fullBytes = await fetchDocBytes(result.dataUrl)
-      if (!doc.filePath) pathlessDocSavedPath = savedPath
+      if (docGeneration === generation && !doc.filePath) pathlessDocSavedPath = savedPath
     } else {
       const result = await window.desktop.saveDocx(savedPath, buffer, auto)
+      if (docGeneration !== generation || rememberCommit(result, savedPath)) return false
       if (!result.ok) {
 
         if (result.reason !== 'external-modified') {
@@ -1306,18 +1343,21 @@ async function saveOnce(
         }
         return false
       }
+      publishedPath = savedPath
       passwordIntentPending = result.passwordIntentPending === true
       if (result.dataUrl) fullBytes = await fetchDocBytes(result.dataUrl)
     }
 
     const reparsed = await parseDocxOffThread(fullBytes ?? bytes)
+    if (docGeneration !== generation) return false
     if (
       editor.state.doc !== docSnapshot ||
+      !sideSnapshotStillCurrent() ||
       passwordIntentPending ||
       ctx.fontSettingsVersionRef?.current !== fontSettingsVersion
     ) {
 
-      if (passwordIntentPending) ctx.dirtyRef.current = true
+      ctx.dirtyRef.current = true
       ctx.saveIncompleteRef.current = true
       ctx.setDoc((prev) =>
         prev
@@ -1337,6 +1377,8 @@ async function saveOnce(
     acknowledgeDocSaveSnapshot(ctx, reparsed, savedPath, { auto })
     return true
   } catch (err) {
+    if (docGeneration !== generation) return false
+    if (publishedPath && rememberCommit({ ok: false, committed: true }, publishedPath)) return false
     ctx.setStatus(t('appSaveFailed', { error: String(err) }))
     if (!auto) showToast(t('appSaveFailed', { error: String(err) }), 'error')
     return false

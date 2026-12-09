@@ -557,6 +557,7 @@ export const ar = {
   appSheetOrderReadFailed: 'يتعذر قراءة ترتيب الأوراق — أعد المحاولة.',
   appSavingEdits: 'جارٍ حفظ {count} من التعديلات…',
   appSaveCanceled: 'أُلغي الحفظ.',
+  appCommittedReopen: "حُفظ الملف في {path}. أعد فتحه قبل المتابعة ولا تكرر عملية الحفظ هذه.",
   appSaved: 'تم الحفظ.',
   appSaveFailed: 'يتعذر حفظ المصنف.',
   appCfRuleUnsaveable: 'لا يمكن حفظ قاعدة التنسيق الشرطي هذه في xlsx — استخدم نوع قاعدة آخر.',

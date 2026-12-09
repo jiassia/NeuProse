@@ -1,0 +1,38 @@
+name: Desktop version policy
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/product-version.yml'
+      - 'apps/shell/package.json'
+      - 'apps/shell/electron-builder.cjs'
+      - 'apps/shell/build/product-release-config.cjs'
+      - 'package-lock.json'
+      - 'packages/electron-utils/src/product-version.mjs'
+      - 'tools/product-version.mjs'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  validate-desktop-version:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.11.1'
+      - name: Validate version identity (no build or publishing)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            node tools/product-version.mjs --check-tag "$GITHUB_REF_NAME"
+          else
+            node tools/product-version.mjs
+          fi

@@ -1,3 +1,4 @@
+import { formatPublicProductVersion } from '@neuprose/electron-utils/product-version'
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { htmlLang, type Lang } from '@neuprose/i18n'
@@ -81,13 +82,15 @@ export function UpdateDialog({
   const dismiss = () => close(phase === 'offer' ? updater.remindLater : undefined)
 
   const releaseDate = formatReleaseDate(lang, release.releaseDate)
-  const title = phase === 'ready' ? t('readyTitle') : t('dialogTitle', { version: release.version })
+  const releaseLabel = formatPublicProductVersion(release.version)
+  const currentLabel = formatPublicProductVersion(status.currentVersion)
+  const title = phase === 'ready' ? t('readyTitle') : t('dialogTitle', { version: releaseLabel })
   const subtitle =
     phase === 'ready'
-      ? t('readySubtitle', { version: release.version })
+      ? t('readySubtitle', { version: releaseLabel })
       : releaseDate
-        ? t('dialogSubtitle', { current: status.currentVersion, date: releaseDate })
-        : t('dialogSubtitleNoDate', { current: status.currentVersion })
+        ? t('dialogSubtitle', { current: currentLabel, date: releaseDate })
+        : t('dialogSubtitleNoDate', { current: currentLabel })
   const downloadError = state.kind === 'error' && state.during === 'download' ? state.message : null
 
   let footer: ReactNode
@@ -194,9 +197,9 @@ export function UpdateDialog({
               </p>
             </div>
             <span className="upd-version-chip" aria-hidden="true">
-              <span>v{status.currentVersion}</span>
+              <span>v{currentLabel}</span>
               <V2Icon name="arrow-right" size={12} />
-              <strong>v{release.version}</strong>
+              <strong>v{releaseLabel}</strong>
             </span>
           </header>
 
@@ -257,7 +260,7 @@ export function UpdateDialog({
             <div className="upd-progress" data-testid="update-progress">
               <div className="upd-progress-row">
                 <span className="upd-progress-label">
-                  {phase === 'ready' ? t('downloadedLabel') : t('downloadingTitle', { version: release.version })}
+                  {phase === 'ready' ? t('downloadedLabel') : t('downloadingTitle', { version: releaseLabel })}
                 </span>
                 <span className="upd-progress-percent" data-testid="update-percent">
                   {percent}%

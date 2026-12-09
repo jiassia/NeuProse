@@ -585,6 +585,7 @@ export const cs = {
   appSheetOrderReadFailed: 'Nelze načíst pořadí listů — zkuste to znovu.',
   appSavingEdits: 'Ukládá se {count} úprav…',
   appSaveCanceled: 'Ukládání zrušeno.',
+  appCommittedReopen: "Uloženo do {path}. Než budete pokračovat, otevřete soubor znovu. Uložení neopakujte.",
   appSaved: 'Uloženo.',
   appSaveFailed: 'Sešit nelze uložit.',
   appCfRuleUnsaveable:

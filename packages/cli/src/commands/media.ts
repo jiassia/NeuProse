@@ -2,7 +2,7 @@ import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { analyzeMediaTool, localMediaRoots } from '@neuprose/ai-search'
 import { flagString } from '../args'
-import { aiSettingsPath, prepareCloud } from '../cloud'
+import { cliAiSettingsSource, prepareCloud } from '../cloud'
 import { resolveInput } from '../fs'
 import type { CommandDef } from '../registry'
 import { CliError, EXIT } from '../result'
@@ -30,7 +30,7 @@ export const mediaCommand: CommandDef = {
 
     const mediaRoots = localMediaRoots(/^https?:\/\//i.test(target) ? undefined : dirname(target))
     const r = await analyzeMediaTool(
-      aiSettingsPath(ctx.env),
+      cliAiSettingsSource(ctx.env),
       {
         mediaUrls: [target],
         requirements: flagString(args, 'ask') ?? DEFAULT_ASK,

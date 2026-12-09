@@ -38,7 +38,7 @@ import {
   type DocEnvelope,
 } from './markdown/docText'
 import { buildSourceMap, spliceMarkdown, type SourceMap } from './markdown/sourceSplice'
-import { applySourceText } from './markdown/sourceView'
+import { applySourceText, readEditorSource, saveBeforeClose } from './markdown/sourceView'
 import { markdownCompletionContext, normalizeMarkdownCompletion } from './markdown/inlineCompletion'
 import { applyVisualSourceInsertion, mapVisualSourcePosition, preserveVisualTypingSource, type VisualSourcePosition } from './markdown/inlineVisualSource'
 import { isSourceMode, textModeForPath, type TextMode } from '../shared/text-mode'
@@ -256,6 +256,7 @@ export default function App() {
 
   const statusRef = useRef<LoadStatus>('loading')
   const dirtyRef = useRef(false)
+  const editRevision = useRef(0)
   const savingRef = useRef(false)
   const [roundTripEnabled] = useState(roundTripMarkdownEnabled)
   const originalSourceRef = useRef<MarkdownSourceSnapshot | undefined>(undefined)
@@ -304,7 +305,9 @@ export default function App() {
   )
 
   const markDirty = useCallback(() => {
-    if (statusRef.current !== 'ready' || dirtyRef.current) return
+    if (statusRef.current !== 'ready') return
+    editRevision.current++
+    if (dirtyRef.current) return
     dirtyRef.current = true
     setDirty(true)
     setSaveState('idle')
@@ -417,8 +420,11 @@ export default function App() {
         if (statusRef.current === 'ready' && !sourceViewOpenRef.current &&
             updated.view.hasFocus() && previousSource === originalSourceRef.current &&
             previousSource?.doc.eq(transaction.before) && previousSource.envelope.frontmatter === envelopeRef.current.frontmatter) {
-          const text = preserveVisualTypingSource(updated, previousSource.source, transaction)
-          if (text !== null) originalSourceRef.current = captureMarkdownSource(text, envelopeRef.current, updated.state.doc)
+          const edit = preserveVisualTypingSource(updated, previousSource.source, transaction, sourceMapRef.current)
+          if (edit) {
+            originalSourceRef.current = captureMarkdownSource(edit.source, envelopeRef.current, updated.state.doc)
+            if (edit.map) sourceMapRef.current = edit.map
+          }
         }
       }
       if (!transaction.getMeta('uiOnly')) markDirty()
@@ -572,6 +578,7 @@ export default function App() {
     }
     savingRef.current = true
     setSaveState('saving')
+    const revisionAtSave = editRevision.current
     const textAtSave = sourceTextRef.current
     try {
       const exact = exactPlainSourceRef.current
@@ -588,7 +595,7 @@ export default function App() {
         overwriteRef.current = false
         setDiskNotice(null)
 
-        const unchanged = sourceTextRef.current === textAtSave
+        const unchanged = editRevision.current === revisionAtSave && sourceTextRef.current === textAtSave
         setFilePath(result.path)
         if (unchanged) {
           dirtyRef.current = false
@@ -766,7 +773,7 @@ export default function App() {
       if (source === null) return null
       const doc = editor.state.doc, pos = editor.state.selection.from
       if (!cached || cached.doc !== doc || cached.pos !== pos || cached.source !== source) {
-        cached = { doc, pos, source, mapping: mapVisualSourcePosition(editor, source) }
+        cached = { doc, pos, source, mapping: mapVisualSourcePosition(editor, source, editor.state, sourceMapRef.current) }
       }
       return cached.mapping
     }
@@ -861,15 +868,15 @@ export default function App() {
     event.preventDefault()
     setSourceQuoteMenu({ x: event.clientX, y: event.clientY, target, surface })
   }
+  const liveSource = useCallback(() => readEditorSource(
+    isSourceMode(textModeRef.current)
+      ? { text: sourceTextRef.current, exact: exactPlainSourceRef.current, format: sourceFormatRef.current } : null,
+    pendingSourceRef.current, currentFileText,
+  ), [currentFileText])
+
   useEffect(() => {
     if (!editor || status !== 'ready') return
-    const source = (): string => {
-      if (isSourceMode(textModeRef.current)) {
-        const exact = exactPlainSourceRef.current
-        return exact?.normalized === sourceTextRef.current ? exact.raw : writeSourceText(sourceTextRef.current, sourceFormatRef.current)
-      }
-      return pendingSourceRef.current ?? serializeMarkdown(envelopeRef.current, editor.state.doc, () => bodyMarkdown(editor), originalSourceRef.current)
-    }
+    const source = liveSource
     const commit = (text: string, next?: import('@tiptap/pm/model').Node, runId?: string) => {
       if (sourceApplyTimerRef.current) clearTimeout(sourceApplyTimerRef.current)
       sourceApplyTimerRef.current = null
@@ -1007,7 +1014,7 @@ export default function App() {
     return () => { setAgentSelection(null); setSourceQuoteMenu(null); unsubscribe?.(); authority.dispose(); if (markdownAuthorityRef.current === authority) markdownAuthorityRef.current = null }
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor, status])
+  }, [editor, status, liveSource])
 
   const doSave = useCallback(
     async (mode: SaveMode, suggestedName?: string, proposedName?: string): Promise<boolean> => {
@@ -1023,6 +1030,7 @@ export default function App() {
       setSaveState('saving')
       try {
 
+        const revisionAtSave = editRevision.current
         const docAtSave = current.state.doc
         const fmAtSave = envelopeRef.current.frontmatter
         const sourceAtSave = originalSourceRef.current
@@ -1056,6 +1064,7 @@ export default function App() {
 
           invalidateWikiHeads()
           const unchanged =
+            editRevision.current === revisionAtSave && pendingSourceRef.current === null &&
             editorRef.current?.state.doc === docAtSave &&
             envelopeRef.current.frontmatter === fmAtSave
 
@@ -1064,21 +1073,13 @@ export default function App() {
             applyImageRewrites(editorRef.current, result.imageRewrites)
           }
 
-          if (result.writtenText === undefined) {
-            sourceMapRef.current = buildSourceMap(
-              current,
-              docAtSave,
-              body ?? stripLegacyFencedDivs(parseDocText(text).body),
-            )
-          } else {
-            sourceMapRef.current =
-              unchanged && editorRef.current
-                ? buildSourceMap(
-                    editorRef.current,
-                    editorRef.current.state.doc,
-                    stripLegacyFencedDivs(parseDocText(result.writtenText).body),
-                  )
-                : null
+          // A stale acknowledgement must not replace the current editor's map.
+          // It remains the base for splicing newer edits, including unchanged markup
+          // that ProseMirror cannot serialize verbatim.
+          if (unchanged) {
+            sourceMapRef.current = result.writtenText === undefined
+              ? buildSourceMap(current, docAtSave, body ?? stripLegacyFencedDivs(parseDocText(text).body))
+              : buildSourceMap(current, current.state.doc, stripLegacyFencedDivs(parseDocText(result.writtenText).body))
           }
           if (
             unchanged &&
@@ -1181,6 +1182,7 @@ export default function App() {
     async (format: ExportFormat, outPath?: string) => {
 
       if (sourceMode) return false
+      flushSource()
       const current = editorRef.current
       if (!current || statusRef.current !== 'ready') return false
       const suggestedName =
@@ -1192,6 +1194,7 @@ export default function App() {
         exportingImagesRef.current = true
         setImageExportStatus({ key: 'appExportingImages' })
         try {
+          const html = buildPrintHtml(current.view.dom, suggestedName)
           await document.fonts.ready
           await Promise.all(
             [
@@ -1201,7 +1204,7 @@ export default function App() {
             ].map((image) => image.decode().catch(() => {})),
           )
           const result = await exportImages(
-            buildPrintHtml(current.view.dom, suggestedName),
+            html,
             suggestedName,
             (count) => setImageExportStatus({ key: 'appExportImagesProgress', params: { count } }),
           )
@@ -1233,7 +1236,7 @@ export default function App() {
             suggestedName,
             ...(outPath ? { outPath } : {}),
           })
-          if (!result.ok) console.error('[markdown] pdf export failed:', result.error)
+          if (!result.ok) showToast(result.error, 'error')
           return result.ok && !('canceled' in result)
         }
         const loadImage = async (src: string) => {
@@ -1250,14 +1253,14 @@ export default function App() {
           suggestedName,
           mode: format === 'docs' ? 'openInDocs' : 'dialog',
         })
-        if (!result.ok) console.error('[markdown] docx export failed:', result.error)
+        if (!result.ok) showToast(result.error, 'error')
         return result.ok && !('canceled' in result)
       } catch (err) {
         console.error('[markdown] export failed:', err)
         return false
       }
     },
-    [sourceMode],
+    [sourceMode, flushSource],
   )
 
   const headlessExportStartedRef = useRef(false)
@@ -1300,6 +1303,7 @@ export default function App() {
 
   const printingRef = useRef(false)
   const printDoc = useCallback(async () => {
+    if (!sourceMode) flushSource()
     const current = editorRef.current
     if (!current || statusRef.current !== 'ready' || printingRef.current) return
     printingRef.current = true
@@ -1346,7 +1350,7 @@ export default function App() {
       frame.remove()
       printingRef.current = false
     }
-  }, [sourceMode])
+  }, [sourceMode, flushSource])
 
   useEffect(() => {
     const offExport = window.markdownApi.onExportRequest((format) => void runExport(format))
@@ -1378,13 +1382,7 @@ export default function App() {
       const current = editorRef.current
       if (!current || statusRef.current !== 'ready') return
       try {
-        const text = serializeMarkdown(
-          envelopeRef.current,
-          current.state.doc,
-          () => bodyMarkdown(current),
-          originalSourceRef.current,
-        )
-        window.markdownApi.sendReadTextResult({ text })
+        window.markdownApi.sendReadTextResult({ text: liveSource() })
       } catch (err) {
         window.markdownApi.sendReadTextResult({
           error: err instanceof Error ? err.message : String(err),
@@ -1398,12 +1396,14 @@ export default function App() {
           await new Promise((resolve) => setTimeout(resolve, 50))
         }
 
-        if (!dirtyRef.current) {
-          window.markdownApi.sendCloseSaveResult(true)
-          return
-        }
-        const ok = await doSave('save')
-        window.markdownApi.sendCloseSaveResult(ok)
+        // Count a pending source-to-visual flush before taking the close checkpoint.
+        flushSource()
+        const safe = await saveBeforeClose(
+          () => editRevision.current,
+          () => dirtyRef.current || pendingSourceRef.current !== null,
+          () => doSave('save'),
+        )
+        window.markdownApi.sendCloseSaveResult(safe)
       })()
     })
     const offDisk = window.markdownApi.onFileChangedOnDisk((changedPath) => {
@@ -1491,7 +1491,7 @@ export default function App() {
       offRenamed()
       window.removeEventListener('keydown', onKeyDown, true)
     }
-  }, [doSave, printDoc, zoomIn, zoomOut, openFind, toggleSource, loadFromPath, reloadFromDisk, t])
+  }, [doSave, printDoc, zoomIn, zoomOut, openFind, toggleSource, loadFromPath, reloadFromDisk, liveSource, flushSource, t])
 
   useEffect(() => {
     const onWheel = (event: WheelEvent) => {

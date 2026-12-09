@@ -1,3 +1,4 @@
+import { loadElectronAiSettings, updateElectronAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
 import { registerRetiredAgentIpc } from '@neuprose/electron-utils'
 
 import { app, ipcMain, nativeImage, net, webContents } from 'electron'
@@ -13,14 +14,11 @@ import { randomUUID } from 'node:crypto'
 import { open, rename, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
-  defaultAiSettings,
   activeProvider,
-  resolveAiSettings,
   sanitizeAiSettings,
   setAiUserAgent,
   setRescueFetch,
   type AiSettings,
-  type LegacyAiSettings,
 } from '@neuprose/ai-provider'
 import { shutdownCodexAppServers } from '@neuprose/ai-provider/codex-app-server'
 import {
@@ -92,8 +90,7 @@ export function registerAiIpc(): void {
   setAiUserAgent(`Neuprose/${app.getVersion()}`)
 
   ipcMain.handle('ai:get-settings', (): AiSettings => {
-    const stored = readJson<Partial<AiSettings> & LegacyAiSettings>(AI_SETTINGS_PATH(), {})
-    const settings = resolveAiSettings(stored, defaultAiSettings())
+    const settings = loadElectronAiSettings(AI_SETTINGS_PATH())
 
     settings.provider = activeProvider(settings)
     return settings
@@ -106,7 +103,7 @@ export function registerAiIpc(): void {
       console.warn('[ai] rejected invalid ai:set-settings payload')
       return
     }
-    writeJsonAtomic(AI_SETTINGS_PATH(), sanitized)
+    updateElectronAiSettings(AI_SETTINGS_PATH(), () => sanitized)
     for (const wc of webContents.getAllWebContents())
       if (!wc.isDestroyed()) wc.send('ai:settings-changed')
   })
@@ -120,7 +117,7 @@ export function registerAiIpc(): void {
   ipcMain.handle('ai:web-search', async (_event, query: string, maxResults?: number) => {
     try {
       return await webSearchTool(
-        AI_SETTINGS_PATH(),
+        () => loadElectronAiSettings(AI_SETTINGS_PATH()),
         String(query),
         typeof maxResults === 'number' ? maxResults : 6,
       )
@@ -132,7 +129,7 @@ export function registerAiIpc(): void {
   ipcMain.handle('ai:image-search', async (_event, query: string, maxResults?: number) => {
     try {
       return await imageSearchTool(
-        AI_SETTINGS_PATH(),
+        () => loadElectronAiSettings(AI_SETTINGS_PATH()),
         String(query),
         typeof maxResults === 'number' ? maxResults : 8,
       )
@@ -156,7 +153,7 @@ export function registerSlidesOnlyAiIpc(): void {
       },
     ) => {
       return generateImageTool(
-        AI_SETTINGS_PATH(),
+        () => loadElectronAiSettings(AI_SETTINGS_PATH()),
         {
           prompt: String(op.prompt),
           referenceImageUrls: Array.isArray(op.referenceImageUrls)
@@ -176,7 +173,7 @@ export function registerSlidesOnlyAiIpc(): void {
     'ai:analyze-media',
     async (event, op: { mediaUrls: string[]; requirements: string }) => {
       return analyzeMediaTool(
-        AI_SETTINGS_PATH(),
+        () => loadElectronAiSettings(AI_SETTINGS_PATH()),
         {
           mediaUrls: (op.mediaUrls ?? []).map(String),
           requirements: String(op.requirements ?? ''),

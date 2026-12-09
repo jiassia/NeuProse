@@ -538,6 +538,7 @@ export interface OutlineEntryInput {
 }
 
 export interface TextEditFailure {
+  editIndex: number
   pageIndex: number
   oldText: string
   reason: string
@@ -560,11 +561,8 @@ export type SavePdfResult =
       ok: true
 
       nativeSaveToken?: string
-      skippedTextEdits?: TextEditFailure[]
-      skippedTextInserts?: TextInsertFailure[]
-      skippedImageEdits?: ImageEditFailure[]
     }
-  | { ok: false; error: string }
+  | { ok: false; error: string; committed?: true }
 
 export interface ValidateTextEditsRequest {
   path: string

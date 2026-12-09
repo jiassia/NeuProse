@@ -3,6 +3,11 @@ const { execFileSync } = require('node:child_process')
 const { closeSync, existsSync, openSync, readFileSync, readSync, rmSync, statSync } = require('node:fs')
 const { join } = require('node:path')
 
+const { productVersionOutput, readProductVersion } = require('../../tools/product-version.mjs')
+const { desktopReleaseConfig } = require('./build/product-release-config.cjs')
+const desktopRelease = desktopReleaseConfig(readProductVersion().version, process.env)
+const releaseTitle = productVersionOutput(['--release-title'])
+
 function normalizeHttpsBaseUrl(name, value) {
   if (!value || !value.trim()) return null
   try {
@@ -235,12 +240,6 @@ const CLI_BUILD_REL = '../../packages/cli/build.mjs'
 const CLI_VERSION_ENV = 'NEUPROSE_APP_VERSION'
 const CLI_VERSION_BANNER = /^const __cliAppVersion = ("(?:[^"\\]|\\.)*");$/m
 
-function packagedAppVersion() {
-  const injected = config.extraMetadata && config.extraMetadata.version
-  if (typeof injected === 'string' && injected.trim()) return injected.trim()
-  return require('./package.json').version
-}
-
 function bundledCliVersion(bundlePath) {
   const baked = CLI_VERSION_BANNER.exec(readFileSync(bundlePath, 'utf-8'))
   if (!baked) return null
@@ -253,7 +252,7 @@ function bundledCliVersion(bundlePath) {
 
 function ensureCliBundleCarriesAppVersion() {
   const bundlePath = join(__dirname, CLI_BUNDLE_REL)
-  const appVersion = packagedAppVersion()
+  const appVersion = desktopRelease.version
   if (bundledCliVersion(bundlePath) === appVersion) return
   execFileSync(process.execPath, [join(__dirname, CLI_BUILD_REL)], {
     stdio: 'inherit',
@@ -529,6 +528,7 @@ const ELECTRON_LANGUAGES = [
 const config = {
   appId: 'com.neuprose.app',
   productName: 'Neuprose',
+  releaseInfo: { releaseName: releaseTitle },
   electronLanguages: ELECTRON_LANGUAGES,
 
   electronVersion: require('electron/package.json').version,
@@ -668,6 +668,7 @@ const config = {
         arch: [winArch],
       },
     ],
+    ...(winArm64 ? { publish: [{ provider: 'github', owner: 'jiassia', repo: 'NeuProse', vPrefixedTagName: true, releaseType: 'release', channel: 'latest-arm64' }] } : {}),
     fileAssociations: FILE_ASSOCIATIONS.filter((a) => !WIN_OPEN_WITH_ONLY_EXTS.has(a.ext)).map(
       (a) => ({ ...a, name: `Neuprose.${a.ext}`, description: a.description || a.name }),
     ),
@@ -748,15 +749,24 @@ const config = {
     fpm: ['--rpm-rpmbuild-define=_build_id_links none'],
   },
   // Point the updater at the release that contains the locally verified installer and blockmap.
-  publish: [{ provider: 'github', owner: 'jiassia', repo: 'NeuProse', releaseType: 'release' }],
+  publish: [{ provider: 'github', owner: 'jiassia', repo: 'NeuProse', vPrefixedTagName: true, releaseType: 'release' }],
   nsis: {
     oneClick: false,
     perMachine: false,
     allowToChangeInstallationDirectory: true,
+    // Add/Remove Programs title is a display label; DisplayVersion and payload names stay SemVer.
+    uninstallDisplayName: `Neuprose ${desktopRelease.publicVersion}`,
     // URL-safe and identical to the name latest.yml references, so the GitHub asset matches.
-    artifactName: 'Neuprose-Setup-${version}.${ext}',
+    artifactName: winArm64 ? 'Neuprose-Setup-${version}-arm64.${ext}' : 'Neuprose-Setup-${version}.${ext}',
   },
   beforePack: async (context) => {
+    desktopReleaseConfig(desktopRelease.version, process.env, {
+      version: context.packager.appInfo.version,
+      releaseName: context.packager.config.releaseInfo?.releaseName,
+      expectedReleaseName: releaseTitle,
+      publish: context.packager.config.publish,
+      platformPublish: context.packager.platformSpecificBuildOptions?.publish,
+    })
     ensurePlatformHelpers()
     if (context.electronPlatformName === 'win32') ensureWindowsLatexSandbox()
     assertExtraResourceSources()
@@ -836,13 +846,15 @@ if (winSignMode) {
   if (winSignMode !== 'test' && winSignMode !== 'production') {
     throw new Error(`NEUPROSE_WIN_SIGN_MODE must be "test" or "production", got "${winSignMode}"`)
   }
+  const signHook = join(__dirname, '../../scripts/win-sign.cjs')
+  if (!existsSync(signHook)) throw new Error('Windows signing requested but scripts/win-sign.cjs is missing; refusing to create an unsigned substitute.')
   config.win.signtoolOptions = {
 
     signingHashAlgorithms: ['sha256'],
     sign: (configuration) => {
       execFileSync(
         process.execPath,
-        [join(__dirname, '../../scripts/win-sign.cjs'), winSignMode, configuration.path],
+        [signHook, winSignMode, configuration.path],
         { stdio: 'inherit' },
       )
       return Promise.resolve()

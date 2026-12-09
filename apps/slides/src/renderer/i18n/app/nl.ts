@@ -16,6 +16,7 @@ export const nl = {
   appPhPromptBody: 'Klik om tekst toe te voegen',
   appStatusOpened: "{name} geopend ({count} dia's)",
   appStatusNewBlank: 'Lege presentatie gemaakt',
+  appCommittedReopen: "Opgeslagen in {path}. Open het bestand opnieuw voordat u verdergaat. Sla niet nogmaals op.",
   appStatusSaved: 'Opgeslagen',
   appStatusSaveFailed: 'Opslaan mislukt: {error}',
   appErrorCanceled: 'Geannuleerd',

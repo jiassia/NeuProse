@@ -2328,19 +2328,21 @@ export function carryLateJournalCells(
   journal: EditJournal,
   snapshot: JournalCellSnapshot,
   into: EditJournal,
+  resolveSheet?: (id: string) => string | undefined,
 ): number {
   let carried = 0
   for (const [sheetId, entries] of journal.cells) {
-    if (journal.sheets.added.has(sheetId)) continue
+    const nextSheetId = resolveSheet ? resolveSheet(sheetId) : sheetId
+    if (!nextSheetId || (!resolveSheet && journal.sheets.added.has(sheetId))) continue
     const opsBefore = snapshot.structuralOps.get(sheetId) ?? 0
     if ((journal.structuralOps.get(sheetId)?.length ?? 0) !== opsBefore) continue
     const before = snapshot.cells.get(sheetId)
     for (const [key, entry] of entries) {
       if (before?.get(key) === entry) continue
-      let target = into.cells.get(sheetId)
+      let target = into.cells.get(nextSheetId)
       if (!target) {
         target = new Map()
-        into.cells.set(sheetId, target)
+        into.cells.set(nextSheetId, target)
       }
       target.set(key, entry)
       carried += 1

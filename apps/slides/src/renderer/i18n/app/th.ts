@@ -16,6 +16,7 @@ export const th = {
   appPhPromptBody: 'คลิกเพื่อเพิ่มข้อความ',
   appStatusOpened: 'เปิด {name} แล้ว ({count} สไลด์)',
   appStatusNewBlank: 'สร้างงานนำเสนอเปล่าแล้ว',
+  appCommittedReopen: "บันทึกไฟล์ที่ {path} แล้ว โปรดเปิดไฟล์นี้อีกครั้งก่อนทำงานต่อ อย่าบันทึกซ้ำ",
   appStatusSaved: 'บันทึกแล้ว',
   appStatusSaveFailed: 'บันทึกไม่สำเร็จ: {error}',
   appErrorCanceled: 'ยกเลิกแล้ว',

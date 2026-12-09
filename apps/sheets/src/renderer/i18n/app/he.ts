@@ -536,6 +536,7 @@ export const he = {
   appSheetOrderReadFailed: 'לא ניתן לקרוא את סדר הגיליונות — נסה שוב.',
   appSavingEdits: 'שומר {count} עריכות…',
   appSaveCanceled: 'השמירה בוטלה.',
+  appCommittedReopen: "הקובץ נשמר ב־{path}. יש לפתוח אותו מחדש לפני שממשיכים, ולא לחזור על השמירה.",
   appSaved: 'נשמר.',
   appSaveFailed: 'לא ניתן לשמור את חוברת העבודה.',
   appCfRuleUnsaveable: 'לא ניתן לשמור כלל עיצוב מותנה זה בקובץ xlsx — השתמשו בסוג כלל אחר.',

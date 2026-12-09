@@ -43,3 +43,20 @@ export async function saveUntilPersisted(deps: SaveUntilPersistedDeps): Promise<
   }
   return false
 }
+
+/** A published file is not safe to publish again until the renderer is reconciled. */
+export function createCommittedWordSaveFence(): {
+  record(result: { ok: boolean; committed?: true; path?: string }, knownPath?: string | null): void
+  blockedPath(): string | null
+  reset(): void
+} {
+  let path: string | null = null
+  return {
+    record(result, knownPath) {
+      if (!result.ok && result.committed && (result.path || knownPath))
+        path = result.path || knownPath || null
+    },
+    blockedPath: () => path,
+    reset: () => { path = null },
+  }
+}

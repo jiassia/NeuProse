@@ -16,6 +16,7 @@ export const ar = {
   appPhPromptBody: 'انقر لإضافة نص',
   appStatusOpened: 'تم فتح {name} ({count} شريحة)',
   appStatusNewBlank: 'تم إنشاء عرض تقديمي فارغ',
+  appCommittedReopen: "حُفظ الملف في {path}. أعد فتحه قبل المتابعة ولا تكرر عملية الحفظ هذه.",
   appStatusSaved: 'تم الحفظ',
   appStatusSaveFailed: 'فشل الحفظ: {error}',
   appErrorCanceled: 'تم الإلغاء',

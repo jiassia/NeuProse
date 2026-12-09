@@ -19,6 +19,7 @@ export interface NoteMarginThread {
 export interface NoteMarginDraft {
 
   placementKey: string
+  text: string
   origIdx: number
   pinX: number
   pinY: number
@@ -241,6 +242,8 @@ function NoteDraftCard({
   timeFmt,
   t,
   setEl,
+  text,
+  onChange,
   onConfirm,
   onCancel,
 }: {
@@ -250,10 +253,11 @@ function NoteDraftCard({
   timeFmt: Intl.DateTimeFormat
   t: TFunc
   setEl: (el: HTMLDivElement | null) => void
+  text: string
+  onChange: (text: string) => void
   onConfirm: (text: string) => void
   onCancel: () => void
 }): ReactElement {
-  const [text, setText] = useState('')
   const [createdMs] = useState(() => Date.now())
 
   const submit = () => {
@@ -278,7 +282,7 @@ function NoteDraftCard({
           value={text}
           placeholder={t('notePlaceholder')}
           autoFocus
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit()
             else if (e.key === 'Escape') {
@@ -324,6 +328,7 @@ export function NoteMarginColumn({
   onEditSubmit,
   onDeleteItem,
   onClose,
+  onDraftChange,
   onDraftConfirm,
   onDraftCancel,
 }: {
@@ -348,6 +353,7 @@ export function NoteMarginColumn({
   onEditSubmit: (thread: NoteMarginThread, item: NoteThreadItem) => void
   onDeleteItem: (thread: NoteMarginThread, item: NoteThreadItem) => void
   onClose: () => void
+  onDraftChange: (text: string) => void
   onDraftConfirm: (text: string) => void
   onDraftCancel: () => void
 }): ReactElement {
@@ -445,6 +451,8 @@ export function NoteMarginColumn({
           timeFmt={timeFmt}
           t={t}
           setEl={setEl(DRAFT_KEY)}
+          text={draft.text}
+          onChange={onDraftChange}
           onConfirm={onDraftConfirm}
           onCancel={onDraftCancel}
         />

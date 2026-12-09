@@ -1,6 +1,7 @@
 import type { AgentMessage } from '@neuprose/agent-core'
 import { resolveProfileCredential } from './credential-env'
 import { completionCapability, normalizeCompletionSettings, resolveCompletionTarget, type CompletionTarget } from './completion-settings'
+import { readCappedResponseText } from './protocols/shared'
 import { getProviderAdapter } from './registry'
 import { streamForProvider, streamGemini, streamOpenAiCompatible, streamOpenAiResponses } from './stream'
 import type { AiSettings } from './types'
@@ -42,7 +43,7 @@ async function completeWithService(service: NonNullable<CompletionTarget['servic
     }),
   })
   if (!response.ok) throw new Error(`Completion HTTP ${response.status}`)
-  const result = await response.json() as { output?: unknown; choices?: { text?: unknown; message?: { content?: unknown } }[] }
+  const result = JSON.parse(await readCappedResponseText(response, { maxBytes: 512 * 1024 })) as { output?: unknown; choices?: { text?: unknown; message?: { content?: unknown } }[] }
   signal.throwIfAborted()
   if (service.id === 'sapling') return insertion(result.output)
   const choice = result.choices?.[0]

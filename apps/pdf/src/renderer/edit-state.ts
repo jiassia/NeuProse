@@ -73,6 +73,8 @@ export interface EditSnapshot {
 }
 
 export interface SavedSnapshot {
+  attachments: import('./attachment-save').AttachmentChanges
+  attachmentBaseline: ReadonlyMap<string, string>
 
   restoreEpoch?: number
   markupIds: Set<string>

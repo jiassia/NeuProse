@@ -3811,10 +3811,11 @@ export function App({
 
   async function openLazyWorkbook(
     opened: WorkbookFile,
-    opts?: { onInitialRangeLoaded?: () => void },
+    opts?: { onInitialRangeLoaded?: () => void; canReplace?: () => boolean },
   ): Promise<boolean> {
     if (!(await commitActiveEditor())) return false
     await untilCellFontsLoaded(registerCellFontAliases(workbookFontFamilies(opened)))
+    if (opts?.canReplace && !opts.canReplace()) return false
     const selected: WorkbookFile = {
       ...opened,
       name: friendlyWorkbookName(opened),
@@ -4289,11 +4290,11 @@ export function App({
       window.desktopApi?.reportCloseSaveResult?.(true)
       return
     }
-    await handleSave('save')
+    const outcome = await handleSave('save')
 
     const after = lazyWorkbookRef.current
     window.desktopApi?.reportCloseSaveResult?.(
-      after === null || journalSize(after.editJournal) === 0,
+      outcome.ok && (after === null || journalSize(after.editJournal) === 0),
     )
   }
   function sortColumnOptions(): { label: string; colIndex: number }[] {

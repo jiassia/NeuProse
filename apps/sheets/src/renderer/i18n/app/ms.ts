@@ -584,6 +584,7 @@ export const ms = {
   appSheetOrderReadFailed: 'Tidak dapat membaca susunan helaian — cuba lagi.',
   appSavingEdits: 'Menyimpan {count} suntingan…',
   appSaveCanceled: 'Penyimpanan dibatalkan.',
+  appCommittedReopen: "Fail disimpan ke {path}. Buka semula fail itu sebelum meneruskan; jangan ulangi proses simpan ini.",
   appSaved: 'Disimpan.',
   appSaveFailed: 'Tidak dapat menyimpan buku kerja.',
   appCfRuleUnsaveable:

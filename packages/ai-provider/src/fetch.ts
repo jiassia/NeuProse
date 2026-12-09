@@ -52,11 +52,13 @@ export async function aiFetch(
 ): Promise<Response> {
   const init = withUserAgent(rawInit)
   const signal = init.signal as AbortSignal | null | undefined
+  // A transport failure does not prove the server did not accept a generation.
+  const replaySafe = ['GET', 'HEAD', 'OPTIONS'].includes((init.method ?? 'GET').toUpperCase()) && init.body == null
   let response: Response
   try {
     response = await fetch(url, init)
   } catch (primaryError) {
-    if (!rescueFetch || options.allowRescue === false || signal?.aborted) throw primaryError
+    if (!replaySafe || !rescueFetch || options.allowRescue === false || signal?.aborted) throw primaryError
     console.warn('[ai-provider] fetch failed, retrying via rescue fetch:', String(primaryError))
     try {
       return await rescueFetch(url, init)
@@ -64,11 +66,10 @@ export async function aiFetch(
       throw primaryError
     }
   }
-  const resendable = init.body == null || typeof init.body === 'string'
   if (
     rescueFetch &&
     options.allowRescue !== false &&
-    resendable &&
+    replaySafe &&
     !signal?.aborted &&
     isBlockPage(response)
   ) {

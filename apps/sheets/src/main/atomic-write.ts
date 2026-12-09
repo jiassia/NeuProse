@@ -1,1 +1,1 @@
-export { atomicWriteFile } from '@neuprose/electron-utils/atomic-write'
+export { atomicWriteFile, atomicWriteVia } from '@neuprose/electron-utils/atomic-write'

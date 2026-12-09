@@ -1759,9 +1759,23 @@ export function App() {
 
   useEffect(() => {
     void window.desktop.getRecentFiles().then(setRecent)
-    const loadSettings = () => void window.desktop.getAiSettings().then(setSettings)
+    let revision = 0
+    const loadSettings = () => {
+      const request = ++revision
+      void window.desktop.getAiSettings().then(
+        next => { if (request === revision) setSettings(next) },
+        () => {
+          if (request !== revision) return
+          // Keep the editor usable and do not continue using a stale credential
+          // snapshot after the disk store has become unreadable.
+          setSettings(DEFAULT_SETTINGS)
+          console.warn('[word] AI settings are unavailable; no AI settings were changed')
+        },
+      )
+    }
     loadSettings()
-    return window.desktop.onAiSettingsChanged?.(loadSettings)
+    const off = window.desktop.onAiSettingsChanged?.(loadSettings)
+    return () => { revision++; off?.() }
   }, [])
 
   useEffect(() => {
@@ -2228,6 +2242,7 @@ export function App() {
     defaultFonts,
     setDefaultFonts,
     fontSettingsVersionRef,
+    currentSaveContext: () => fileCtxRef.current,
     settleFontSettings: async () => {
       await fontSettingsPendingRef.current?.catch(() => {})
       return fileCtxRef.current
@@ -2519,9 +2534,11 @@ export function App() {
   )
 
   const nameWithAi = useCallback(async () => {
-    const proposed = await suggestedSaveAsName(fileCtxRef.current)
-    if (!proposed) return
-    await saveImpl(fileCtxRef.current, true, false, proposed)
+    if (!fileCtxRef.current.doc) return
+    const generation = currentDocGeneration()
+    const proposed = await suggestedSaveAsName(fileCtxRef.current).catch(() => '')
+    if (generation !== currentDocGeneration()) return
+    await saveImpl(fileCtxRef.current, true, false, proposed || undefined)
   }, [])
 
   const pendingSectionSaveRef = useRef(false)

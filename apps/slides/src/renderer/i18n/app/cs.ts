@@ -16,6 +16,7 @@ export const cs = {
   appPhPromptBody: 'Klikněte a přidejte text',
   appStatusOpened: 'Otevřeno {name} ({count} snímků)',
   appStatusNewBlank: 'Vytvořena prázdná prezentace',
+  appCommittedReopen: "Uloženo do {path}. Než budete pokračovat, otevřete soubor znovu. Uložení neopakujte.",
   appStatusSaved: 'Uloženo',
   appStatusSaveFailed: 'Uložení se nezdařilo: {error}',
   appErrorCanceled: 'Zrušeno',

@@ -57,7 +57,7 @@ export interface SaveContext {
 
   openLazyWorkbook: (
     opened: WorkbookFile,
-    opts?: { onInitialRangeLoaded?: () => void },
+    opts?: { onInitialRangeLoaded?: () => void; canReplace?: () => boolean },
   ) => void | Promise<boolean>
 
   setPendingEdits?: (count: number) => void
@@ -83,6 +83,7 @@ export interface SaveContext {
 }
 
 const confirmedCsvSaves = new Set<string>()
+const committedNeedsReopen = new WeakMap<LazyWorkbookState, string>()
 
 export type RecalculatedFormulaValue = {
   sheetId: string
@@ -468,6 +469,11 @@ export async function handleSave(
     if (mode !== 'recovery') ctx.setMessage(t('appDemoNoSave'))
     return { ok: false }
   }
+  const previouslyCommitted = committedNeedsReopen.get(state)
+  if (previouslyCommitted && mode === 'save') {
+    ctx.setMessage(previouslyCommitted)
+    return {ok: false, error: previouslyCommitted}
+  }
   let nativeCapture: ReturnType<typeof captureWorkbookSaveRequest>
   try {
     nativeCapture = captureWorkbookSaveRequest(ctx)
@@ -518,7 +524,6 @@ export async function handleSave(
 
   const heldTableEdits =
     structuralOps.length > 0 ? tableEdits.filter((edit) => edit.area !== undefined) : []
-  const phaseOneTableEdits = tableEdits.filter((edit) => !heldTableEdits.includes(edit))
   const heldNames = hasShifts ? definedNamesState : null
 
   const heldSlicerState = hasShifts ? slicerState : null
@@ -528,21 +533,6 @@ export async function handleSave(
     heldTableEdits.length > 0 ||
     heldNames !== null ||
     heldSlicerState !== null
-  if (splitSave) {
-    const addedSheetIds = state.editJournal.sheets.added
-    const strandedHeld = [
-      ...heldPivots.flatMap((pivot) => [pivot.sheetId, pivot.sourceSheetId]),
-      ...heldTables.map((table) => table.sheetId),
-      ...heldTableEdits.map((edit) => edit.sheetId),
-    ].some((sheetId) => addedSheetIds.has(sheetId))
-    if (strandedHeld) {
-      if (mode !== 'recovery') {
-        ctx.setMessage(t('appSaveHeldStranded'))
-        if (!quiet) showToast(t('appSaveHeldStranded'), 'error')
-      }
-      return { ok: false }
-    }
-  }
   const total =
     edits.length +
     bulkConstantFills.length +
@@ -589,6 +579,14 @@ export async function handleSave(
   let csvContent: string | undefined
   if (mode === 'save' && state.file.csvPath !== undefined) {
     const csvPath = state.file.csvPath
+    const openedSheetId = state.file.sheets?.[0]?.id
+    const liveSheets = ctx.univerRef.current?.univerAPI.getActiveWorkbook()?.getSheets()
+    // CSV has no sheet identity on disk. Once the original sole sheet is no
+    // longer the only one, ordinary Save must never silently discard other sheets.
+    if (liveSheets && (liveSheets.length !== 1 || liveSheets[0]?.getSheetId() !== openedSheetId)) {
+      if (quiet) return { ok: false }
+      return await handleSave(ctx, 'save-as', quiet, explicitTarget, defaultName)
+    }
 
     if (!confirmedCsvSaves.has(csvPath)) {
       const choice = await window.desktopApi.confirmCsvSave()
@@ -608,7 +606,8 @@ export async function handleSave(
     const active = activeCsvSheet(ctx.univerRef.current)
     const runtime = ctx.univerRef.current
     const serialized =
-      active === null || runtime === null
+      active === null || runtime === null || active.sheetCount !== 1 ||
+      openedSheetId === undefined || active.sheet.getSheetId() !== openedSheetId
         ? null
         : serializeActiveSheetCsv(
             active.sheet,
@@ -695,7 +694,7 @@ export async function handleSave(
       mode,
       ...(restoreWriteBack ? { restoreWriteBack: true } : {}),
       ...(quiet ? { quiet: true } : {}),
-      ...(csvContent === undefined ? {} : { csvContent }),
+      ...(csvContent === undefined ? {} : { csvContent, csvSheetId: state.file.sheets[0]!.id }),
 
       ...(defaultName === undefined ? {} : { defaultName }),
 
@@ -710,9 +709,9 @@ export async function handleSave(
       visualEdits,
       visualAdditions,
       cellImageAdditions,
-      tableAdditions: splitSave && heldTables.length > 0 ? [] : tableAdditions,
-      tableEdits: phaseOneTableEdits,
-      pivotAdditions: splitSave && heldPivots.length > 0 ? [] : pivotAdditions,
+      tableAdditions,
+      tableEdits,
+      pivotAdditions,
       sheetOps,
       sheetOrder,
       filterStates,
@@ -726,16 +725,19 @@ export async function handleSave(
       sheetProtections,
       sparklineAdditions,
       formulaValues,
-      definedNamesState: splitSave ? null : definedNamesState,
+      definedNamesState,
       themeState,
       workbookProtectionState,
       protectedRangeStates,
       redactionStates,
 
-      slicerState: hasShifts ? null : slicerState,
+      slicerState,
       externalLinkOps,
     })
-    if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
+    if (ctx.lazyWorkbookRef.current !== state) {
+      if (!result.canceled) discardUnadoptedSave(result.file)
+      return { ok: false }
+    }
     if (result.canceled) {
       if (result.csvSaveAsPath !== undefined) {
 
@@ -753,103 +755,56 @@ export async function handleSave(
       ctx.setMessage(t('appSaveCanceled'))
       return { ok: false }
     }
-    if (!splitSave) {
-
-      stashUndoCarry(
-        sheetStructureOps.length === 0 && !hasPendingUndoCarry()
-          ? captureUndoCarry(ctx.univerRef.current, result.file.sha256)
-          : null,
-      )
-      ctx.stashViewRestore(viewAtSave)
-      if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, result.file))) {
-        return { ok: false }
-      }
-      const saved = t('appSaved')
-      ctx.setMessage(saved)
-      if (!quiet) showToast(saved)
-      return { ok: true, ...(result.file.path !== undefined ? { path: result.file.path } : {}) }
-    }
-
-    stashUndoCarry(null)
+    // Both phases are complete on disk before the main process acknowledges this snapshot.
+    stashUndoCarry(
+      !splitSave && sheetStructureOps.length === 0 && !hasPendingUndoCarry()
+        ? captureUndoCarry(ctx.univerRef.current, result.file.sha256)
+        : null,
+    )
     try {
-      const second = await window.desktopApi.saveWorkbookEdits({
-        sessionId: result.file.sessionId,
-        mode: 'save',
-
-        ...(quiet ? { quiet: true } : {}),
-        edits: [],
-        bulkConstantFills: [],
-        structuralOps: [],
-        chartEdits: [],
-        visualEdits: [],
-        visualAdditions: [],
-        cellImageAdditions: [],
-        tableAdditions: heldTables,
-        tableEdits: heldTableEdits,
-        pivotAdditions: heldPivots,
-        sheetOps: [],
-        sheetOrder: [],
-        filterStates: [],
-        hyperlinkEdits: [],
-        cfStates: [],
-        dvStates: [],
-        pageSetupStates: [],
-        noteStates: [],
-        pivotCacheRefreshPaths: [],
-        pivotRefreshUpdates: [],
-        sheetProtections: [],
-        sparklineAdditions: [],
-        slicerState: heldSlicerState,
-
-        formulaValues: [],
-        definedNamesState: heldNames,
-        themeState: null,
-        workbookProtectionState: null,
-        protectedRangeStates: [],
-
-        redactionStates: null,
-
-        externalLinkOps: null,
-      })
-      if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
-      if (second.canceled) {
-        ctx.stashViewRestore(viewAtSave)
-        if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, result.file))) {
-          return { ok: false }
-        }
-        ctx.setMessage(t('appSaveSecondCanceled'))
-        return { ok: false }
+      const captureStillCompatible = () => {
+        if (ctx.lazyWorkbookRef.current !== state) return false
+        try {
+          return nonCellOperations(captureWorkbookSaveRequest(ctx).request) === nonCellOperations(nativeCapture.request)
+        } catch { return false }
       }
-      ctx.stashViewRestore(viewAtSave)
-      if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, second.file))) {
-        return { ok: false }
-      }
-      const saved = t('appSavedTwoPhase')
-      ctx.setMessage(saved)
-      if (!quiet) showToast(saved)
-      return { ok: true, ...(second.file.path !== undefined ? { path: second.file.path } : {}) }
-    } catch (error: unknown) {
-      if (ctx.lazyWorkbookRef.current !== state) return { ok: false }
-      ctx.stashViewRestore(viewAtSave)
-      if (!(await reopenCarryingLateEdits(ctx, state, cellsAtSave, result.file))) {
-        return { ok: false }
-      }
-      const failed = t('appSaveSecondFailed', {
-        reason: error instanceof Error ? error.message : String(error),
-      })
-      ctx.setMessage(failed)
-      if (!quiet) showToast(failed, 'error')
-      return { ok: false }
+      if (!captureStillCompatible() ||
+          !(await reopenCarryingLateEdits(ctx, state, cellsAtSave, result.file, sheetOps, viewAtSave, captureStillCompatible)))
+        throw new Error('reopen failed')
+    } catch {
+      stashUndoCarry(null)
+      ctx.stashViewRestore(null)
+      if (ctx.lazyWorkbookRef.current === state) discardUnadoptedSave(result.file)
+      const message = t('appCommittedReopen', {path: result.file.csvPath ?? result.file.path ?? state.file.path ?? ''})
+      committedNeedsReopen.set(state, message)
+      ctx.setMessage(message)
+      if (!quiet) showToast(message, 'error')
+      return {ok: false, error: message}
     }
+    const saved = t('appSaved')
+    ctx.setMessage(saved)
+    if (!quiet) showToast(saved)
+    return { ok: true, ...(result.file.path !== undefined ? { path: result.file.path } : {}) }
   } catch (error: unknown) {
 
     await abortStagedEditsTransfer(window.desktopApi, state.file.sessionId, staged.editsTransferId)
     const message = stripIpcErrorWrapper(error instanceof Error ? error.message : '')
     const failed = localizeSaveError(message) ?? (message || t('appSaveFailed'))
+    if (message.includes('SAVE_COMMITTED_REOPEN:')) committedNeedsReopen.set(state, failed)
     ctx.setMessage(failed)
     if (!quiet) showToast(failed, 'error')
     return { ok: false, error: message || failed }
   }
+}
+
+function nonCellOperations(request: WorkbookSaveRequest): string {
+  // Formula caches may update on recalculation; the journal contains cell edits.
+  const { edits: _edits, formulaValues: _formulaValues, ...other } = request
+  return JSON.stringify(other)
+}
+
+function discardUnadoptedSave(file: WorkbookFile) {
+  void window.desktopApi.closeWorkbook?.(file.sessionId).catch(() => undefined)
 }
 
 async function reopenCarryingLateEdits(
@@ -857,14 +812,37 @@ async function reopenCarryingLateEdits(
   state: LazyWorkbookState,
   cellsAtSave: JournalCellSnapshot,
   file: WorkbookFile,
+  ops: WorkbookSaveRequest['sheetOps'],
+  view: Parameters<SaveContext['stashViewRestore']>[0],
+  canReplace: () => boolean,
 ): Promise<boolean> {
-  if ((await ctx.openLazyWorkbook(file)) === false) return false
+  const sheetRemap = reopenedSheetRemap(state.file.sheets, file.sheets, ops)
+  if (!sheetRemap) return false
+  const active = view && sheetRemap(view.sheetId)
+  ctx.stashViewRestore(view && active ? { ...view, sheetId: active } : null)
+  if ((await ctx.openLazyWorkbook(file, { canReplace })) === false) return false
   const next = ctx.lazyWorkbookRef.current
   if (!next || next === state) return true
-  if (carryLateJournalCells(state.editJournal, cellsAtSave, next.editJournal) > 0) {
+  if (carryLateJournalCells(state.editJournal, cellsAtSave, next.editJournal, sheetRemap) > 0) {
     ctx.setPendingEdits?.(journalSize(next.editJournal))
   }
   return true
+}
+
+export function reopenedSheetRemap(
+  before: readonly { id: string; name: string }[] | undefined,
+  after: readonly { id: string; name: string }[] | undefined,
+  ops: WorkbookSaveRequest['sheetOps'],
+): ((oldId: string) => string | undefined) | null {
+  const names = new Map((before ?? []).map(s => [s.id, s.name]))
+  for (const op of ops) {
+    if (op.kind === 'rename-sheet') names.set(op.sheetId, op.newName)
+    else if (op.kind === 'add-sheet' || op.kind === 'duplicate-sheet') names.set(op.sheetId, op.name)
+    else if (op.kind === 'remove-sheet') names.delete(op.sheetId)
+  }
+  const ids = new Map((after ?? []).map(s => [s.name, s.id]))
+  if ([...names.values()].some(name => !ids.has(name))) return null
+  return (oldId: string) => names.size === 0 ? oldId : ids.get(names.get(oldId) ?? '')
 }
 
 export function stripIpcErrorWrapper(message: string): string {
@@ -894,6 +872,8 @@ const SAVE_ERROR_PATTERNS = [
 ] as const
 
 export function localizeSaveError(message: string): string | null {
+  const saved = /SAVE_COMMITTED_REOPEN: ([^\r\n]+)/.exec(message)?.[1]
+  if (saved) return t('appCommittedReopen', {path: saved})
   const hit = SAVE_ERROR_PATTERNS.find(([pattern]) => message.includes(pattern))
   return hit ? t(hit[1]) : null
 }

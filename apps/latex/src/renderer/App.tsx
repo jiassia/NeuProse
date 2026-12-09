@@ -29,7 +29,7 @@ import { PanelResizer } from './components/PanelResizer'
 import { SplitResizer } from './SplitResizer'
 import { BibEntryModal, FigureWizardModal, FileActionModal, SymbolPickerPopover, TableWizardModal, TemplateGalleryModal } from './components/dialogs'
 import { useLatexWorkspace, isDirty, type Doc } from './state/useLatexWorkspace'
-import { AutoCompileQueue, sameCompileSnapshot, unfinishedLatex, type CompileSnapshot, type RunningCompile } from './state/auto-compile'
+import { AutoCompileQueue, unfinishedLatex, type RunningCompile } from './state/auto-compile'
 import { useLatexBuild, type DiagnosticSource } from './state/useLatexBuild'
 import { useLatexIndex, indexDocRevision } from './state/useLatexIndex'
 import { buildLatexAiSnapshot } from './language/ai-completion-context'
@@ -139,7 +139,6 @@ export default function App({ initialLanguage }: { initialLanguage: Lang }) {
   const autoSyncTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const runningBuild = useRef<RunningCompile | null>(null)
   const autoQueue = useRef(new AutoCompileQueue())
-  const goodBuild = useRef<{ snapshot: CompileSnapshot; result: LatexCompileResult } | null>(null)
   const autoEnabled = useRef(autoCompile); autoEnabled.current = autoCompile
   const scaffolding = useRef(false)
   const agentDraftNonce = useRef(0)
@@ -629,7 +628,7 @@ export default function App({ initialLanguage }: { initialLanguage: Lang }) {
     clearTimeout(scaffoldTimer.current)
     scaffoldInput.current = null
     setFormatNotice(null)
-    autoQueue.current.reset(); goodBuild.current = null
+    autoQueue.current.reset()
     clearBuild()
     setChosenRoot('')
     projectSerial.current++
@@ -654,7 +653,6 @@ export default function App({ initialLanguage }: { initialLanguage: Lang }) {
     if (next.activeFileId) void openFile(next.activeFileId)
   }
   const replaceFromDisk = (doc: Doc, content: LatexFileContent) => {
-    goodBuild.current = null
     contentSerial.current++
     if (previewDocument) setPreviewOutdated(true)
     doc.state =
@@ -860,7 +858,6 @@ export default function App({ initialLanguage }: { initialLanguage: Lang }) {
       )
         return
       setWorkspaceNow(next)
-      goodBuild.current = null
       contentSerial.current++
       if (previewDocument) setPreviewOutdated(true)
       scanProject(next)
@@ -964,18 +961,8 @@ export default function App({ initialLanguage }: { initialLanguage: Lang }) {
       toolchainGeneration,
     ])
     autoQueue.current.consume(lastCompileKey.current)
-    const snapshot: CompileSnapshot = { scope: JSON.stringify([project, rootFileId, toolchainGeneration]), files: new Map() }
-    for (const entry of workspaceRef.current.files) {
-      const cached = indexRef.current.get(entry.id)
-      snapshot.files.set(entry.id, { revision: cached?.revision ?? JSON.stringify([entry.relativePath, entry.sizeBytes]), dirty: false })
-    }
-    for (const file of buffers) snapshot.files.set(file.fileId, { text: file.text, revision: file.revision, dirty: !!docsRef.current.get(file.fileId)?.dirty })
-    const previous = goodBuild.current
-    if (mode === 'auto' && previous && previous.result.buildId === previewDocumentRef.current?.buildId && sameCompileSnapshot(previous.snapshot, snapshot)) {
-      compileSnapshotRef.current.diagnosticSources = { version: contentVersion, rootId: rootFileId, files: fileVersions }
-      setCompileResult(previous.result); setPreviewOutdated(false)
-      return
-    }
+    // Always capture compiler inputs in the main process. The renderer cannot see
+    // same-size replacements and newly added, unopened project dependencies.
     const serial = ++compileSnapshotRef.current.compileSerial
     const job = { serial, mode, key: lastCompileKey.current, cancelled: false }
     runningBuild.current = job
@@ -1005,7 +992,6 @@ export default function App({ initialLanguage }: { initialLanguage: Lang }) {
         setPreviewOutdated(true)
       } else if (result.status === 'success' && result.pdf?.length) {
         setCompileResult(result)
-        goodBuild.current = { snapshot, result }
         const nextPreview = { buildId: result.buildId, bytes: result.pdf, hasSynctex: !!result.hasSynctex }
         previewDocumentRef.current = nextPreview
         setPreviewDocument(nextPreview)
@@ -1237,7 +1223,7 @@ export default function App({ initialLanguage }: { initialLanguage: Lang }) {
   }
 
   const invalidatePending = () => {
-    autoQueue.current.reset(); goodBuild.current = null
+    autoQueue.current.reset()
     projectSerial.current++
     invalidateIndex()
     compileSnapshotRef.current.compileSerial++
@@ -1389,7 +1375,7 @@ export default function App({ initialLanguage }: { initialLanguage: Lang }) {
     setOpening(false)
     setWorkspaceNow(next)
     contentSerial.current++
-    autoQueue.current.reset(); goodBuild.current = null
+    autoQueue.current.reset()
     clearBuild()
     resetIndex()
     scanProject(next)

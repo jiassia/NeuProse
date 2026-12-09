@@ -3,12 +3,8 @@ import { basename, dirname, extname, sep } from 'node:path'
 import {
   activeMediaConfig,
   analyzeMediaWithProvider,
-  defaultAiSettings,
   generateImageWithProvider,
   mediaReuseError,
-  resolveAiSettings,
-  type AiSettings,
-  type LegacyAiSettings,
   type MediaBlob,
 } from '@neuprose/ai-provider'
 
@@ -22,6 +18,10 @@ import {
   readBodyCapped,
 } from '@neuprose/electron-utils/remote-image'
 import { fetchWithSsrfGuard } from '@neuprose/electron-utils/safe-remote-url'
+import { loadAiSettingsSource, type AiSettingsSource } from './settings-source'
+
+// Preserve the original package-level entry point.
+export { readAiSettingsFile } from './settings-source'
 
 export const NO_IMAGE_PROVIDER_ERROR =
   'No BYOK image provider is configured; configure one under Settings (AI Media) to use this tool'
@@ -73,16 +73,6 @@ function dataUrlDecodedSize(ref: string): number {
   if (!match) return 0
   const b64 = match[2] ?? ''
   return Math.floor((b64.length * 3) / 4)
-}
-
-export function readAiSettingsFile(path: string): AiSettings {
-  let stored: Partial<AiSettings> & LegacyAiSettings = {}
-  try {
-    if (existsSync(path)) stored = JSON.parse(readFileSync(path, 'utf-8'))
-  } catch {
-
-  }
-  return resolveAiSettings(stored, defaultAiSettings())
 }
 
 const NO_MEDIA_ROOTS: readonly string[] = []
@@ -257,14 +247,14 @@ export interface GenerateImageToolOp {
 }
 
 export async function generateImageTool(
-  settingsPath: string,
+  settingsSource: AiSettingsSource,
   op: GenerateImageToolOp,
   options: MediaToolOptions = {},
 ): Promise<{ url?: string; error?: string }> {
   const prompt = String(op.prompt ?? '').trim()
   if (!prompt) return { error: 'prompt must not be empty' }
   const mediaRoots = options.mediaRoots ?? NO_MEDIA_ROOTS
-  const settings = readAiSettingsFile(settingsPath)
+  const settings = await loadAiSettingsSource(settingsSource)
   const byok = activeMediaConfig(settings, 'image')
   if (!byok) {
     return {
@@ -291,7 +281,7 @@ export async function generateImageTool(
 }
 
 export async function analyzeMediaTool(
-  settingsPath: string,
+  settingsSource: AiSettingsSource,
   op: { mediaUrls: string[]; requirements: string },
   options: MediaToolOptions = {},
 ): Promise<{ text?: string; error?: string }> {
@@ -300,7 +290,7 @@ export async function analyzeMediaTool(
   if (!mediaUrls.length) return { error: 'mediaUrls must not be empty' }
   if (!requirements) return { error: 'requirements must not be empty' }
   const mediaRoots = options.mediaRoots ?? NO_MEDIA_ROOTS
-  const settings = readAiSettingsFile(settingsPath)
+  const settings = await loadAiSettingsSource(settingsSource)
   const byok = activeMediaConfig(settings, 'analysis')
   if (!byok) {
     return {

@@ -1,10 +1,10 @@
+import { loadElectronAiSettings } from './ai-settings-main'
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { createHmac, randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  completeText, completionCapability, defaultAiSettings, normalizeCompletionSettings, normalizeInlineCompletionSettings,
-  resolveAiSettings, resolveCompletionTarget, resolveProfileCredential,
+  completeText, completionCapability, normalizeCompletionSettings, normalizeInlineCompletionSettings,
+  resolveCompletionTarget, resolveProfileCredential,
 } from '@neuprose/ai-provider'
 import type { AiSettings } from '@neuprose/ai-provider'
 import {
@@ -22,12 +22,7 @@ const keySecret = randomBytes(32)
 let registered = false
 
 function readSettings(): AiSettings {
-  let stored: unknown = {}
-  try {
-    const bytes = readFileSync(join(app.getPath('userData'), 'ai-settings.json'))
-    if (bytes.length <= 2 * 1024 * 1024) stored = JSON.parse(bytes.toString('utf8'))
-  } catch { /* Missing or invalid settings mean the model is not configured. */ }
-  return resolveAiSettings(stored, defaultAiSettings())
+  return loadElectronAiSettings(join(app.getPath('userData'), 'ai-settings.json'))
 }
 
 function status(settings: AiSettings): { enabled: boolean; configKey: string; acceptKey: 'Tab' | 'Alt+Enter' } {
@@ -82,7 +77,9 @@ function abortRequest(id: number): void {
 /** Called when settings are persisted, so old streams stop before the renderer is notified. */
 export function invalidateInlineCompletions(): void {
   if (!activeRequests.size) return
-  const currentKey = status(readSettings()).configKey
+  let currentKey: string | undefined
+  try { currentKey = status(readSettings()).configKey }
+  catch { /* Locked or invalid credentials invalidate every in-flight request. */ }
   for (const [id, active] of activeRequests) {
     if (active.configKey !== currentKey) abortRequest(id)
   }

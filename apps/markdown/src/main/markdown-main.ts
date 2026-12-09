@@ -1,3 +1,6 @@
+import { loadElectronAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
+import { writeGeneratedOutput } from './export-output'
+import { assertSavedMarkdownHash, MarkdownSaveConflict } from './save-conflict'
 import { RendererSaveQueue } from '../../../../packages/electron-utils/src/renderer-save-queue'
 import { grantInlineCompletion } from '../../../../packages/electron-utils/src/inline-completion-main'
 import { existsSync } from 'node:fs'
@@ -107,6 +110,7 @@ import type {
 
 const tDlg = createI18n({
   zh: {
+    exportTargetOpen: '导出目标已在 NeuProse 中打开。请先关闭它，或另存为其他文件名。',
     dlgSaveTitle: '保存 Markdown 文档',
     filterMarkdown: '文本文件 (Markdown, TXT, JSON)',
     dlgPickImage: '选择图片',
@@ -120,6 +124,7 @@ const tDlg = createI18n({
     btnCancel: '取消',
   },
   en: {
+    exportTargetOpen: 'The export target is open in NeuProse. Close it or choose a different file name.',
     dlgSaveTitle: 'Save Markdown Document',
     filterMarkdown: 'Text Files (Markdown, TXT, JSON)',
     dlgPickImage: 'Choose an Image',
@@ -133,6 +138,7 @@ const tDlg = createI18n({
     btnCancel: 'Cancel',
   },
   vi: {
+    exportTargetOpen: 'Tệp xuất đang mở trong NeuProse. Hãy đóng tệp hoặc chọn tên khác.',
     dlgSaveTitle: 'Lưu tài liệu Markdown',
     filterMarkdown: 'Tệp văn bản (Markdown, TXT, JSON)',
     dlgPickImage: 'Chọn một hình ảnh',
@@ -146,6 +152,7 @@ const tDlg = createI18n({
     btnCancel: 'Hủy',
   },
   tr: {
+    exportTargetOpen: 'Hedef dosya NeuProse içinde açık. Dosyayı kapatın veya başka bir ad seçin.',
     dlgSaveTitle: 'Markdown belgesini kaydet',
     filterMarkdown: 'Metin dosyaları (Markdown, TXT, JSON)',
     dlgPickImage: 'Bir görsel seçin',
@@ -159,6 +166,7 @@ const tDlg = createI18n({
     btnCancel: 'İptal',
   },
   ja: {
+    exportTargetOpen: '出力先のファイルは NeuProse で開いています。閉じるか、別の名前を選んでください。',
     dlgSaveTitle: 'Markdown ドキュメントを保存',
     filterMarkdown: 'テキストファイル (Markdown, TXT, JSON)',
     dlgPickImage: '画像を選択',
@@ -172,6 +180,7 @@ const tDlg = createI18n({
     btnCancel: 'キャンセル',
   },
   ko: {
+    exportTargetOpen: '내보낼 파일이 NeuProse에 열려 있습니다. 파일을 닫거나 다른 이름을 선택하세요.',
     dlgSaveTitle: 'Markdown 문서 저장',
     filterMarkdown: '텍스트 파일 (Markdown, TXT, JSON)',
     dlgPickImage: '이미지 선택',
@@ -185,6 +194,7 @@ const tDlg = createI18n({
     btnCancel: '취소',
   },
   fr: {
+    exportTargetOpen: 'Le fichier de destination est ouvert dans NeuProse. Fermez-le ou choisissez un autre nom.',
     dlgSaveTitle: 'Enregistrer le document Markdown',
     filterMarkdown: 'Fichiers texte (Markdown, TXT, JSON)',
     dlgPickImage: 'Choisir une image',
@@ -198,6 +208,7 @@ const tDlg = createI18n({
     btnCancel: 'Annuler',
   },
   de: {
+    exportTargetOpen: 'Die Zieldatei ist in NeuProse geöffnet. Schließen Sie sie oder wählen Sie einen anderen Dateinamen.',
     dlgSaveTitle: 'Markdown-Dokument speichern',
     filterMarkdown: 'Textdateien (Markdown, TXT, JSON)',
     dlgPickImage: 'Bild auswählen',
@@ -211,6 +222,7 @@ const tDlg = createI18n({
     btnCancel: 'Abbrechen',
   },
   es: {
+    exportTargetOpen: 'El archivo de destino está abierto en NeuProse. Ciérrelo o elija otro nombre.',
     dlgSaveTitle: 'Guardar documento Markdown',
     filterMarkdown: 'Archivos de texto (Markdown, TXT, JSON)',
     dlgPickImage: 'Elegir imagen',
@@ -224,6 +236,7 @@ const tDlg = createI18n({
     btnCancel: 'Cancelar',
   },
   th: {
+    exportTargetOpen: 'ไฟล์ปลายทางเปิดอยู่ใน NeuProse โปรดปิดไฟล์หรือเลือกชื่ออื่น',
     dlgSaveTitle: 'บันทึกเอกสาร Markdown',
     filterMarkdown: 'ไฟล์ข้อความ (Markdown, TXT, JSON)',
     dlgPickImage: 'เลือกรูปภาพ',
@@ -237,6 +250,7 @@ const tDlg = createI18n({
     btnCancel: 'ยกเลิก',
   },
   id: {
+    exportTargetOpen: 'Berkas tujuan terbuka di NeuProse. Tutup berkas atau pilih nama lain.',
     dlgSaveTitle: 'Simpan dokumen Markdown',
     filterMarkdown: 'File teks (Markdown, TXT, JSON)',
     dlgPickImage: 'Pilih gambar',
@@ -250,6 +264,7 @@ const tDlg = createI18n({
     btnCancel: 'Batal',
   },
   ru: {
+    exportTargetOpen: 'Целевой файл открыт в NeuProse. Закройте его или выберите другое имя.',
     dlgSaveTitle: 'Сохранить документ Markdown',
     filterMarkdown: 'Текстовые файлы (Markdown, TXT, JSON)',
     dlgPickImage: 'Выберите изображение',
@@ -263,6 +278,7 @@ const tDlg = createI18n({
     btnCancel: 'Отмена',
   },
   ar: {
+    exportTargetOpen: 'ملف التصدير مفتوح في NeuProse. أغلقه أو اختر اسمًا آخر.',
     dlgSaveTitle: 'حفظ مستند Markdown',
     filterMarkdown: 'ملفات نصية (Markdown, TXT, JSON)',
     dlgPickImage: 'اختر صورة',
@@ -276,6 +292,7 @@ const tDlg = createI18n({
     btnCancel: 'إلغاء',
   },
   pt: {
+    exportTargetOpen: 'O arquivo de destino está aberto no NeuProse. Feche-o ou escolha outro nome.',
     dlgSaveTitle: 'Salvar documento Markdown',
     filterMarkdown: 'Arquivos de texto (Markdown, TXT, JSON)',
     dlgPickImage: 'Escolher imagem',
@@ -289,6 +306,7 @@ const tDlg = createI18n({
     btnCancel: 'Cancelar',
   },
   it: {
+    exportTargetOpen: 'Il file di destinazione è aperto in NeuProse. Chiudilo o scegli un altro nome.',
     dlgSaveTitle: 'Salva documento Markdown',
     filterMarkdown: 'File di testo (Markdown, TXT, JSON)',
     dlgPickImage: 'Scegli immagine',
@@ -302,6 +320,7 @@ const tDlg = createI18n({
     btnCancel: 'Annulla',
   },
   pl: {
+    exportTargetOpen: 'Plik docelowy jest otwarty w NeuProse. Zamknij go lub wybierz inną nazwę.',
     dlgSaveTitle: 'Zapisz dokument Markdown',
     filterMarkdown: 'Pliki tekstowe (Markdown, TXT, JSON)',
     dlgPickImage: 'Wybierz obraz',
@@ -315,6 +334,7 @@ const tDlg = createI18n({
     btnCancel: 'Anuluj',
   },
   cs: {
+    exportTargetOpen: 'Cílový soubor je otevřen v NeuProse. Zavřete jej nebo zvolte jiný název.',
     dlgSaveTitle: 'Uložit dokument Markdown',
     filterMarkdown: 'Textové soubory (Markdown, TXT, JSON)',
     dlgPickImage: 'Vyberte obrázek',
@@ -328,6 +348,7 @@ const tDlg = createI18n({
     btnCancel: 'Zrušit',
   },
   nl: {
+    exportTargetOpen: 'Het doelbestand is geopend in NeuProse. Sluit het bestand of kies een andere naam.',
     dlgSaveTitle: 'Markdown-document opslaan',
     filterMarkdown: 'Tekstbestanden (Markdown, TXT, JSON)',
     dlgPickImage: 'Kies een afbeelding',
@@ -341,6 +362,7 @@ const tDlg = createI18n({
     btnCancel: 'Annuleren',
   },
   ms: {
+    exportTargetOpen: 'Fail sasaran dibuka dalam NeuProse. Tutup fail atau pilih nama lain.',
     dlgSaveTitle: 'Simpan dokumen Markdown',
     filterMarkdown: 'Fail teks (Markdown, TXT, JSON)',
     dlgPickImage: 'Pilih imej',
@@ -354,6 +376,7 @@ const tDlg = createI18n({
     btnCancel: 'Batal',
   },
   he: {
+    exportTargetOpen: 'קובץ היעד פתוח ב־NeuProse. יש לסגור אותו או לבחור שם אחר.',
     dlgSaveTitle: 'שמירת מסמך Markdown',
     filterMarkdown: 'קובצי טקסט (Markdown, TXT, JSON)',
     dlgPickImage: 'בחרו תמונה',
@@ -367,6 +390,7 @@ const tDlg = createI18n({
     btnCancel: 'ביטול',
   },
   hi: {
+    exportTargetOpen: 'लक्ष्य फ़ाइल NeuProse में खुली है। इसे बंद करें या दूसरा नाम चुनें।',
     dlgSaveTitle: 'Markdown दस्तावेज़ सहेजें',
     filterMarkdown: 'पाठ फ़ाइलें (Markdown, TXT, JSON)',
     dlgPickImage: 'छवि चुनें',
@@ -380,6 +404,7 @@ const tDlg = createI18n({
     btnCancel: 'रद्द करें',
   },
   'zh-TW': {
+    exportTargetOpen: '匯出目標已在 NeuProse 中開啟。請先關閉它，或另存為其他檔名。',
     dlgSaveTitle: '儲存 Markdown 文件',
     filterMarkdown: '文字檔 (Markdown, TXT, JSON)',
     dlgPickImage: '選擇圖片',
@@ -394,6 +419,7 @@ const tDlg = createI18n({
   },
 })
 type DlgKey =
+  | 'exportTargetOpen'
   | 'dlgSaveTitle'
   | 'filterMarkdown'
   | 'dlgPickImage'
@@ -413,12 +439,19 @@ interface RuntimePaths {
   rendererFile?: string
 
   openGeneratedPath?: (path: string) => boolean
+  isGeneratedPathOpen?: (path: string) => boolean
 }
 
 let runtime: RuntimePaths = { preloadPath: '' }
 
 export function configureMarkdownRuntime(paths: RuntimePaths): void {
   runtime = paths
+}
+
+function assertExportTargetClosed(path: string): void {
+  if (runtime.isGeneratedPathOpen?.(path)) {
+    throw new Error(tm('exportTargetOpen'))
+  }
 }
 
 function openExportedPdf(path: string): void {
@@ -628,9 +661,10 @@ export function markdownSaveToPath(contents: WebContents, filePath: string): Pro
   }).then(ok => { if (!ok) throw new Error('could not save the document') })
 }
 
-async function writeTextAtomic(path: string, text: string): Promise<void> {
-  await atomicWriteFile(path, Buffer.from(text, 'utf8'))
+async function writeTextAtomic(path: string, text: string, beforeCommit?: () => void | Promise<void>): Promise<void> {
+  await atomicWriteFile(path, Buffer.from(text, 'utf8'), beforeCommit)
 }
+
 
 function fileNameStem(raw: string | undefined): string {
   return (raw ?? '')
@@ -904,6 +938,7 @@ function registerMarkdownIpc(): void {
           return { ok: false, error: 'markdown: file changed on disk', conflict: true }
         }
         let commitIdentity: (() => void) | undefined
+        let guardCommit: (() => void | Promise<void>) | undefined
         if (!isNewPath) {
           const frameAtPrepare = e.sender.mainFrame
           const frameProcessAtPrepare = frameAtPrepare?.processId
@@ -924,37 +959,40 @@ function registerMarkdownIpc(): void {
               diskWatcherByWc.get(e.sender.id) !== watcher ||
               diskHashByWc.get(e.sender.id) !== baselineAtPrepare
             )
-              throw new Error(
+              throw new MarkdownSaveConflict(
                 'SAVE_CONFLICT: Markdown save target changed during identity preparation',
               )
           }
           assertSameNativeTarget()
           commitIdentity = await prepareNativeSaveIdentity(e.sender, target)
           assertSameNativeTarget()
-          if (watcher && request.overwrite !== true && !(await watcher.isCurrent())) {
-            return { ok: false, error: 'markdown: file changed on disk', conflict: true }
-          }
-          if (request.overwrite !== true && baselineAtPrepare && relative(target, baselineAtPrepare.path) === '') {
-            const bytes = await readFile(target).catch((error: NodeJS.ErrnoException) => {
-              if (error.code === 'ENOENT') return undefined
-              throw error
-            })
-            if (!bytes || createHash('sha256').update(bytes).digest('hex') !== baselineAtPrepare.sha256) {
-              return { ok: false, error: 'markdown: file changed on disk', conflict: true }
+          const assertWatcherCurrent = async () => {
+            if (watcher && request.overwrite !== true && !(await watcher.isCurrent())) {
+              throw new MarkdownSaveConflict('markdown: file changed on disk')
             }
           }
+          await assertWatcherCurrent()
           assertSameNativeTarget()
+          // Recheck after disk staging and before *each* rename retry; a read
+          // before staging cannot authorize overwriting a later external edit.
+          guardCommit = async () => {
+            await assertWatcherCurrent()
+            if (request.overwrite !== true && baselineAtPrepare && relative(target, baselineAtPrepare.path) === '') {
+              await assertSavedMarkdownHash(target, baselineAtPrepare.sha256)
+            }
+            assertSameNativeTarget()
+          }
         }
         watcher?.beginOwnWrite()
         try {
-          await writeTextAtomic(target, textToWrite)
+          await writeTextAtomic(target, textToWrite, guardCommit)
           commitIdentity?.()
           diskHashByWc.set(e.sender.id, { path: target, sha256: createHash('sha256').update(Buffer.from(textToWrite, 'utf8')).digest('hex') })
         } catch (error) {
           if (prepared) await rollbackPreparedSaveAsAssets(prepared).catch(() => {})
           throw error
         } finally {
-          await watcher?.endOwnWrite(target)
+          await watcher?.endOwnWrite(!isNewPath ? (savePathByWc.get(e.sender.id) ?? target) : target)
         }
         savePathByWc.set(e.sender.id, target)
 
@@ -962,7 +1000,7 @@ function registerMarkdownIpc(): void {
         const allowed = allowedByWc.get(e.sender.id) ?? new Set<string>()
         allowed.add(target)
         allowedByWc.set(e.sender.id, allowed)
-        dirtyByWc.delete(e.sender.id)
+        // The renderer acknowledges clean only if no edits arrived while the save was in flight.
         const pendingNames = prepared
           ? prepared.created.map((record) => record.name)
           : currentPath && resolve(currentPath) === resolve(target)
@@ -993,7 +1031,8 @@ function registerMarkdownIpc(): void {
             : {}),
         }
       } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+        return { ok: false, error: err instanceof Error ? err.message : String(err),
+          ...(err instanceof MarkdownSaveConflict ? { conflict: true } : {}) }
       } finally {
         releaseReservation?.()
       }
@@ -1031,7 +1070,7 @@ function registerMarkdownIpc(): void {
     MARKDOWN_CHANNELS.aiGenerateImage,
     (e, op: { prompt?: unknown; aspectRatio?: unknown }) =>
       generateImageTool(
-        join(app.getPath('userData'), 'ai-settings.json'),
+        () => loadElectronAiSettings(join(app.getPath('userData'), 'ai-settings.json')),
         {
           prompt: String(op?.prompt ?? ''),
           aspectRatio: op?.aspectRatio ? String(op.aspectRatio) : undefined,
@@ -1190,7 +1229,8 @@ function registerMarkdownIpc(): void {
           configuredDefaultSaveDir(app),
         )
         if (picked.canceled || !picked.filePath) return { ok: true, canceled: true }
-        await writeFile(picked.filePath, bytes)
+        const target = picked.filePath
+        await writeGeneratedOutput(target, () => bytes, assertExportTargetClosed)
         return { ok: true, path: picked.filePath }
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -1242,8 +1282,8 @@ function registerMarkdownIpc(): void {
             )
       if (picked.canceled || !picked.filePath) return { ok: true, canceled: true }
       try {
-        const pdf = await printMarkdownPdf(request.html)
-        await writeFile(picked.filePath, pdf)
+        const target = picked.filePath
+        await writeGeneratedOutput(target, () => printMarkdownPdf(request.html), assertExportTargetClosed)
         openExportedPdf(picked.filePath)
         return { ok: true, path: picked.filePath }
       } catch (err) {

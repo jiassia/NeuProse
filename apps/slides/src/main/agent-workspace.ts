@@ -1400,6 +1400,7 @@ export function prepareSlidesAgentSave(
 }
 
 export function assertSlidesNativeIdentityCurrent(session: Session): void {
+  if (session.nativeSaveNeedsReopen) throw new AgentWorkspaceAuthorityError('SAVE_CONFLICT', session.nativeSaveNeedsReopen)
   if (sessionIdentityTransitions.has(session))
     throw new AgentWorkspaceAuthorityError('FENCE_PENDING', 'Presentation copy identity is changing')
 }

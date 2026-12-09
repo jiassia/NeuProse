@@ -39,7 +39,8 @@ import { homeFormatCopy } from './home-format-copy'
 import { installZhihuWriting } from './zhihu-writing-ipc'
 import { installHomeContinuity } from './home-continuity'
 import { createHomeMarkdownOrganizer } from './home-markdown-organizer'
-import { atomicCopyFile, atomicWriteFile, createNewFile } from './atomic-write'
+import { atomicWriteFile, createNewFile, publishExportCopy, type ShellPublication } from './atomic-write'
+import { planExportTarget, publishNewBlank } from './export-target'
 import { registerAiNamingIpc } from './ai-naming-service'
 import { tabStripOverlay } from './title-bar-overlay'
 import {
@@ -115,6 +116,7 @@ import { OPEN_DOCUMENTS_FILE, clearOpenDocuments, publishOpenDocuments } from '.
 import {
   LAST_SESSION_DOCUMENTS_KEY,
   RESTORE_LAST_SESSION_KEY,
+  createSessionCheckpoint,
   launchPathsWithLastSession,
   restoreLastSessionEnabled,
 } from './last-session'
@@ -375,7 +377,7 @@ import { createFileViaCli } from './mcp/headless-cli'
 import { homeCliContext, runHomeCli, type HomeCliDeps } from './home-cli'
 import { sanitizeFileBase } from './mcp/tools/document-tools'
 import { runHeadlessExport, type HeadlessExporters } from './headless-export'
-import { TabManager } from './tab-manager'
+import { TabManager, canonicalPath } from './tab-manager'
 import { changesOpenLatex as changesProtectedLatexPath, type ProtectedLatexPath } from './latex-path-protection'
 import { tabMenuTemplate, type TabMenuActions, isProgramFile } from './tab-menu'
 import { runTabDocumentAction, type TabDocumentAction } from './tab-document-actions'
@@ -389,7 +391,7 @@ import {
   SHELL_WINDOW_MIN_HEIGHT,
   SHELL_WINDOW_MIN_WIDTH,
 } from './window-bounds'
-import { installShellCloseGuard } from './window-close-guard'
+import { installShellCloseGuard, setShellConfirmedQuitListener } from './window-close-guard'
 import {
   activateDetached,
   closeDetachedWithoutPrompt,
@@ -524,6 +526,7 @@ configurePdfRuntime({
   createDocument: createAiDocument,
 })
 configureMarkdownRuntime({
+  isGeneratedPathOpen: (path) => isDocumentPathOpen(path),
   preloadPath: join(MARKDOWN_OUT, 'preload', 'index.js'),
   rendererUrl: process.env.MARKDOWN_RENDERER_URL,
   rendererFile: join(MARKDOWN_OUT, 'renderer', 'index.html'),
@@ -546,9 +549,32 @@ configureLatexRuntime({
 const APP_SETTINGS_PATH = () => join(app.getPath('userData'), 'app-settings.json')
 const OPEN_DOCUMENTS_PATH = () => join(app.getPath('userData'), OPEN_DOCUMENTS_FILE)
 
+const sessionCheckpoint = createSessionCheckpoint((paths) => {
+  try {
+    if (restoreLastSessionEnabled(readAppSettings(APP_SETTINGS_PATH()))) {
+      writeAppSettings(APP_SETTINGS_PATH(), { [LAST_SESSION_DOCUMENTS_KEY]: paths })
+    }
+  } catch (error) { console.warn('[shell] could not save the session documents:', error); return false }
+  return true
+})
+let quittingSessionPaths: readonly string[] | undefined
+setShellConfirmedQuitListener(() => {
+  // Windows may close detached windows before the shell. Persist the whole
+  // confirmed session once and do not replace it with the teardown order.
+  quittingSessionPaths = [...(tabManager?.openFilePaths() ?? []), ...detachedFilePaths()]
+  sessionCheckpoint.flush(quittingSessionPaths)
+})
 let ownsOpenDocumentsRegistry = false
 const publishOpenDocumentsIfOwner = (paths: readonly string[]) => {
-  if (ownsOpenDocumentsRegistry) publishOpenDocuments(OPEN_DOCUMENTS_PATH(), paths)
+  if (ownsOpenDocumentsRegistry) {
+    publishOpenDocuments(OPEN_DOCUMENTS_PATH(), paths)
+    if (tabManager && !quittingSessionPaths) sessionCheckpoint.observe(paths)
+  }
+}
+
+function isDocumentPathOpen(path: string): boolean {
+  const wanted = canonicalPath(path)
+  return [...(tabManager?.openFilePaths() ?? []), ...detachedFilePaths()].some(p => canonicalPath(p) === wanted)
 }
 
 function publishAllOpenDocuments(): void {
@@ -4090,15 +4116,7 @@ function createShellWindow(): void {
     if (shellWindow === win) shellWindow = null
     if (tabManager === manager) {
 
-      if (restoreLastSessionEnabled(readAppSettings(APP_SETTINGS_PATH()))) {
-        try {
-          writeAppSettings(APP_SETTINGS_PATH(), {
-            [LAST_SESSION_DOCUMENTS_KEY]: [...new Set(manager.openFilePaths())],
-          })
-        } catch (err) {
-          console.warn('[shell] could not save the session documents:', err)
-        }
-      }
+      sessionCheckpoint.flush(quittingSessionPaths ?? [...manager.openFilePaths(), ...detachedFilePaths()])
       tabManager = null
       setDockHost(null)
       publishAllOpenDocuments()
@@ -4277,7 +4295,7 @@ async function newSheetTab(recoverAs?: string): Promise<void> {
 
     markSheetsUnsavedNew(backingPath, suggestedPath, tempDir)
     try {
-      await atomicWriteFile(backingPath, await blankXlsxBuffer())
+      await createNewFile(backingPath, await blankXlsxBuffer(), () => {})
     } catch (err) {
       unmarkSheetsUnsavedNew(backingPath)
       throw err
@@ -4289,9 +4307,10 @@ async function newSheetTab(recoverAs?: string): Promise<void> {
   } catch (err) {
     console.warn('[shell] temp workbook create failed, writing to the default folder:', err)
     try {
-      await atomicWriteFile(suggestedPath, await blankXlsxBuffer())
-      markSheetsUntitledPath(suggestedPath)
-      routeDocumentPath(suggestedPath)
+      const filePath = await publishNewBlank(suggestedPath, await blankXlsxBuffer(), p =>
+        existsSync(p) || isDocumentPathOpen(p) || sheetsSuggestedPathTaken(p))
+      markSheetsUntitledPath(filePath)
+      routeDocumentPath(filePath)
     } catch (fallbackErr) {
       console.warn(
         '[shell] blank workbook create failed, opening in-memory blank tab:',
@@ -4336,19 +4355,11 @@ function openBlankDocsTabForMcp(): number {
 
 async function openBlankSheetsTabForMcp(): Promise<number> {
   if (!tabManager) throw new Error('Neuprose is not ready')
-  const filePath = uniquePathIn(defaultSaveDir(), `${tm('untitledSheet')}.xlsx`)
-  await atomicWriteFile(filePath, await blankXlsxBuffer())
+  const filePath = await publishNewBlank(join(defaultSaveDir(), `${tm('untitledSheet')}.xlsx`),
+    await blankXlsxBuffer(), p => existsSync(p) || isDocumentPathOpen(p) || sheetsSuggestedPathTaken(p))
   const tabId = tabManager.openSheetsTab(filePath)
   const view = tabManager.sheetsTabs().find((t) => t.id === tabId)
-  if (!view) {
-
-    try {
-      rmSync(filePath)
-    } catch (error) {
-      console.warn('[mcp] could not remove the unused blank workbook:', error)
-    }
-    throw new Error('the new spreadsheet tab could not be opened')
-  }
+  if (!view) throw new Error('The blank workbook was created but its tab could not be opened: ' + filePath)
   const wcId = view.webContents.id
   mcpBlankSheetPaths.set(wcId, filePath)
   view.webContents.once('destroyed', () => mcpBlankSheetPaths.delete(wcId))
@@ -4424,8 +4435,8 @@ function newLatexTab(opts?: NewFileOpts): void {
 
 async function newPdfTab(): Promise<void> {
   try {
-    const filePath = uniquePathIn(newFileDir('pdf'), `${tm('untitledPdf')}.pdf`)
-    await atomicWriteFile(filePath, await blankPdfBuffer())
+    const filePath = await publishNewBlank(join(newFileDir('pdf'), `${tm('untitledPdf')}.pdf`),
+      await blankPdfBuffer(), p => existsSync(p) || isDocumentPathOpen(p))
 
     markPdfUntitledPath(filePath)
     routeDocumentPath(filePath)
@@ -4740,16 +4751,19 @@ function registerHomeIpc(): void {
     const list = stringPaths(paths).filter(
       (p) => !changesOpenLatex(p) && isUserVisibleFile(p, targets) && statMaybeFile(p)?.isFile() !== false,
     )
+    const trashed: string[] = []
+    const failed: string[] = []
     for (const p of list) {
       try {
         await shell.trashItem(p)
+        trashed.push(p)
       } catch {
-
+        failed.push(p)
       }
     }
-    removeRecentFiles(list)
-
-    removeStarredFiles(list)
+    removeRecentFiles(trashed)
+    removeStarredFiles(trashed)
+    if (failed.length) showAppWarning((currentLang() === 'zh' ? '未能移入回收站：' : 'Could not move to the recycle bin: ') + failed.join('\n'))
   })
 
   ipcMain.handle(HOME_CHANNELS.openTrash, () => {
@@ -4901,6 +4915,8 @@ function registerHomeIpc(): void {
       [RESTORE_LAST_SESSION_KEY]: on,
       ...(on ? {} : { [LAST_SESSION_DOCUMENTS_KEY]: undefined }),
     })
+    sessionCheckpoint.reset()
+    if (on) publishAllOpenDocuments()
   })
 
   ipcMain.handle(HOME_CHANNELS.getAiPanelPrefs, (): AiPanelPrefs => currentAiPanelPrefs())
@@ -5081,7 +5097,10 @@ function registerHomeIpc(): void {
       const result = movePathsInto(sources, targetDir, conflictPolicy, folderErrors(), {
         replaceExisting: (path) => {
           if (changesOpenLatex(path)) throw new Error(latexPathBusyMessage())
-          const parked = join(dirname(path), `.neuprose-replaced-${Date.now()}-${basename(path)}`)
+          if (changesProtectedLatexPath(path, [...(tabManager?.openFilePaths() ?? []), ...detachedFilePaths()].map(path => ({ path, directory: false })))) {
+            throw new Error(currentLang() === 'zh' ? '请先关闭目标文档，再替换。' : 'Close the destination document before replacing it.')
+          }
+          const parked = join(dirname(path), `.neuprose-replaced-${randomUUID()}-${basename(path)}`)
           const files = isDir(path) ? trackedFilesUnder(path) : [path]
           renameSync(path, parked)
           return {
@@ -5091,7 +5110,12 @@ function registerHomeIpc(): void {
               removeStarredFiles(files)
               for (const file of files) projectFileRenamed(file, rebasePath(file, path, parked))
             },
-            rollback: () => renameSync(parked, path),
+            rollback: () => {
+              if (existsSync(path)) throw new Error('Destination is occupied; original retained at ' + parked)
+              try { renameSync(parked, path) } catch (error) {
+                throw new Error('Could not restore original from ' + parked, { cause: error })
+              }
+            },
           }
         },
       })
@@ -5100,7 +5124,9 @@ function registerHomeIpc(): void {
         try {
           await shell.trashItem(parked)
         } catch {
-          rmSync(parked, { recursive: true, force: true })
+          const message = currentLang() === 'zh' ? '旧文件未能移入回收站，已保留备份：' : 'Could not move the old file to the recycle bin. Backup retained: '
+          result.failed.push({ path: parked, error: message + parked })
+          showAppWarning(message + parked)
         }
       }
       for (const { from, to } of result.moved) {
@@ -5348,7 +5374,17 @@ function registerTabsIpc(): void {
   })
   ipcMain.handle(TABS_CHANNELS.reloadFailed, (_event, id: unknown) => {
     if (typeof id !== 'string' || !id) return
-    tabManager?.reloadFailedTab(id)
+    const owner = shellWindow
+    if (!owner || owner.isDestroyed()) return false
+    return tabManager?.requestFailedReload(id, async title => {
+      const zh = currentLang() === 'zh'
+      const result = await dialog.showMessageBox(owner, {
+        type: 'warning', buttons: zh ? ['取消', '重新载入'] : ['Cancel', 'Reload'],
+        defaultId: 0, cancelId: 0, message: zh ? '重新载入此标签页？' : 'Reload this tab?',
+        detail: zh ? title + '：编辑器未正常响应，尚未保存的修改可能丢失。' : title + ': the editor is unavailable. Unsaved changes may be lost.',
+      })
+      return result.response === 1
+    })
   })
   ipcMain.handle(TABS_CHANNELS.reorder, (_event, id: string, toIndex: number) => {
     if (typeof id === 'string' && Number.isInteger(toIndex)) tabManager?.reorderTab(id, toIndex)
@@ -5729,6 +5765,14 @@ function buildMarkdownMenu(): void {
 
 let savingPdfAs = false
 
+function prepareExportTarget(path: string): ShellPublication {
+  const zh = currentLang() === 'zh'
+  return planExportTarget(path, isDocumentPathOpen, {
+    open: zh ? '目标文档已打开，请先关闭它或另选文件名。' : 'The output is open. Close it or choose another name.',
+    changed: zh ? '目标文件在导出期间已更改，请另选文件名或重新确认覆盖。' : 'The output changed during export. Pick another name or confirm replacement again.',
+  })
+}
+
 async function savePdfAs(tab = activePdfTarget()): Promise<void> {
   const host = pdfHostWindow(tab)
   if (!tab?.filePath || !host || savingPdfAs) return
@@ -5742,12 +5786,13 @@ async function savePdfAs(tab = activePdfTarget()): Promise<void> {
     })
     const target = pdfSaveAsTarget(picked, tab.filePath)
     if (!target) return
+    const destination = prepareExportTarget(target)
     if (pdfIsDirty(tab.webContents.id)) {
 
-      if (!(await requestPdfSaveAs(tab.webContents, target))) return
+      if (!(await requestPdfSaveAs(tab.webContents, target, destination.beforeCommit, { exclusive: destination.exclusive }))) return
     } else {
 
-      await atomicCopyFile(tab.filePath, target)
+      await publishExportCopy(tab.filePath, target, destination)
     }
     openDocumentPath(target)
   } catch (err) {
@@ -5787,18 +5832,7 @@ async function exportPdfAsDocxLocal(format: 'docx' | 'md' | 'html' = 'docx'): Pr
     })
     if (picked.canceled || !picked.filePath) return
 
-    const findStaleTab = () =>
-      format === 'docx'
-        ? tabManager?.findDocsTabByPath(picked.filePath)
-        : format === 'md'
-          ? tabManager?.findMarkdownTabByPath(picked.filePath)
-          : undefined
-    const staleTabId = findStaleTab()
-    if (staleTabId) {
-      await tabManager?.closeTab(staleTabId)
-      tabManager?.activateTab(tab.id)
-      if (findStaleTab()) return
-    }
+    const destination = prepareExportTarget(picked.filePath)
     host.setProgressBar(2)
 
     const pdfPath = tab.filePath
@@ -5830,8 +5864,8 @@ async function exportPdfAsDocxLocal(format: 'docx' | 'md' | 'html' = 'docx'): Pr
       },
     )
     if (result === null) return
-    if (format === 'docx') await atomicWriteFile(picked.filePath, result.docx)
-    else await exportDocxBytesHeadless(result.docx, picked.filePath, format, basename(pdfPath))
+    if (format === 'docx') await atomicWriteFile(picked.filePath, result.docx, destination)
+    else await exportDocxBytesHeadless(result.docx, picked.filePath, format, basename(pdfPath), destination)
 
     const ocrPages = result.pageResults.filter((r) => r.status === 'ocr').map((r) => r.page)
     const imagePages = result.pageResults
@@ -5913,12 +5947,15 @@ async function exportDocxBytesHeadless(
   outPath: string,
   format: 'md' | 'html',
   sourceName: string,
+  publication: ShellPublication,
 ): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), 'neuprose-pdf-convert-'))
   try {
     const docxPath = join(dir, sourceName.replace(/\.pdf$/i, '') + '.docx')
     await atomicWriteFile(docxPath, docx)
-    await exportDocsHeadless(docxPath, outPath, format)
+    const stagedOutput = join(dir, 'result.' + format)
+    await exportDocsHeadless(docxPath, stagedOutput, format)
+    await publishExportCopy(stagedOutput, outPath, publication)
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {})
   }
@@ -5944,12 +5981,7 @@ async function exportPdfAsPptxLocal(): Promise<void> {
     })
     if (picked.canceled || !picked.filePath) return
 
-    const staleTabId = tabManager?.findSlidesTabByPath(picked.filePath)
-    if (staleTabId) {
-      await tabManager?.closeTab(staleTabId)
-      tabManager?.activateTab(tab.id)
-      if (tabManager?.findSlidesTabByPath(picked.filePath)) return
-    }
+    const destination = prepareExportTarget(picked.filePath)
     host.setProgressBar(2)
 
     const pdfPath = tab.filePath
@@ -5981,7 +6013,7 @@ async function exportPdfAsPptxLocal(): Promise<void> {
       },
     )
     if (result === null) return
-    await atomicWriteFile(picked.filePath, result.pptx)
+    await atomicWriteFile(picked.filePath, result.pptx, destination)
 
     const imagePages = result.pageResults.filter((r) => r.status !== 'ok').map((r) => r.page)
     if (result.scannedDocument) {
@@ -6044,12 +6076,7 @@ async function exportPdfAsXlsxLocal(): Promise<void> {
     })
     if (picked.canceled || !picked.filePath) return
 
-    const staleTabId = tabManager?.findSheetsTabByPath(picked.filePath)
-    if (staleTabId) {
-      await tabManager?.closeTab(staleTabId)
-      tabManager?.activateTab(tab.id)
-      if (tabManager?.findSheetsTabByPath(picked.filePath)) return
-    }
+    const destination = prepareExportTarget(picked.filePath)
     host.setProgressBar(2)
 
     const pdfPath = tab.filePath
@@ -6081,7 +6108,7 @@ async function exportPdfAsXlsxLocal(): Promise<void> {
       },
     )
     if (result === null) return
-    await atomicWriteFile(picked.filePath, result.xlsx)
+    await atomicWriteFile(picked.filePath, result.xlsx, destination)
 
     const noticePages = result.pageResults.filter((r) => r.status !== 'ok').map((r) => r.page)
     if (result.scannedDocument) {
@@ -6674,6 +6701,7 @@ app.whenReady().then(async () => {
         synced: true,
       }
     },
+    openDocumentPathsSnapshot: () => [...(tabManager?.openFilePaths() ?? []), ...detachedFilePaths()],
     listOpenDocuments: async () => {
       const tabs = tabManager ? await tabManager.openDocuments() : []
       return [...tabs, ...(await detachedOpenDocuments())]
@@ -7299,15 +7327,11 @@ app.whenReady().then(async () => {
 
   const launchSettings = readAppSettings(APP_SETTINGS_PATH())
   const launchPaths = launchPathsWithLastSession(launchSettings, pendingLaunchPaths)
-  if (launchSettings[LAST_SESSION_DOCUMENTS_KEY] !== undefined) {
-
-    try {
-      writeAppSettings(APP_SETTINGS_PATH(), { [LAST_SESSION_DOCUMENTS_KEY]: undefined })
-    } catch (err) {
-      console.warn('[shell] could not clear the session documents:', err)
-    }
-  }
+  // Never publish an intermediate (possibly empty) list while rebuilding the saved window.
   openLaunchPaths(launchPaths)
+  sessionCheckpoint.start()
+  const opened = [...(tabManager?.openFilePaths() ?? []), ...detachedFilePaths()]
+  if (opened.length && launchPaths.every(isDocumentPathOpen)) sessionCheckpoint.observe(opened)
   pendingLaunchPaths = []
   for (const recoverAs of pendingUnsavedNewRecoveries()) void newSheetTab(recoverAs)
 

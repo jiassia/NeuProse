@@ -16,6 +16,7 @@ export const fr = {
   appPhPromptBody: 'Cliquez pour ajouter du texte',
   appStatusOpened: '{name} ouvert ({count} diapositives)',
   appStatusNewBlank: 'Nouvelle présentation vierge créée',
+  appCommittedReopen: "Fichier enregistré dans {path}. Rouvrez-le avant de continuer. Ne relancez pas cet enregistrement.",
   appStatusSaved: 'Enregistré',
   appStatusSaveFailed: 'Échec de l’enregistrement : {error}',
   appErrorCanceled: 'Annulé',

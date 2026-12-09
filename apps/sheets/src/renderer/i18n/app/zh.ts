@@ -524,6 +524,7 @@ export const zh = {
   appSheetOrderReadFailed: '无法读取工作表顺序——请重试。',
   appSavingEdits: '正在保存 {count} 处编辑…',
   appSaveCanceled: '保存已取消。',
+  appCommittedReopen: "已写入 {path}。当前编辑未清除。可先「另存为」到不同路径保留当前修改，再打开已保存的文件；不要覆盖原路径。",
   appSaved: '已保存。',
   appSaveFailed: '无法保存工作簿。',
   appCfRuleUnsaveable: '这种条件格式规则无法保存到 xlsx——请换用其他规则类型。',

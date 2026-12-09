@@ -59,6 +59,8 @@ import { DRAW_COLORS, DrawLayer, cssRgb } from './DrawLayer'
 import { ColorPickerPopover } from './ColorPicker'
 import type { DrawTool, LocalDrawing, SavedNotePin } from './DrawLayer'
 import { NoteMarginColumn } from './NoteMargin'
+import { createPdfSaveEditFence } from './save-edit-fence'
+import { canStartHighlight, dismissEmptyNoteDraft, noteDraftBlocksSave, placeNoteDraft, type PdfNoteDraft } from './annotation-interaction'
 import type { NoteMarginDraft, NoteMarginThread } from './NoteMargin'
 import { flattenThread, pendingNoteKey, threadSubtree, visibleNoteThreads } from './note-threads'
 import type { NoteInput, NoteThreadItem, SavedNoteAnnot } from './note-threads'
@@ -108,6 +110,7 @@ import type { PdfOcrReview, PdfReviewedRegion } from '../shared/ipc'
 import { ComparePanel } from './ComparePanel'
 import { compareDocuments, type CompareResult, type PageDiff, type PageText } from './compare-text'
 import { AttachmentsPanel, type AttachmentRow } from './AttachmentsPanel'
+import { noAttachmentChanges, rebaseAttachments, type AttachmentChanges } from './attachment-save'
 import type { OutlineNode } from './OutlinePanel'
 import {
   buildHeadingOutline,
@@ -191,7 +194,6 @@ import type {
   AnnotDeleteInput,
   DrawingInput,
   FormValueInput,
-  ImageEditFailure,
   ImageEditInput,
   ImageLayer,
   MarkupType,
@@ -202,9 +204,7 @@ import type {
   PdfConvertFormat,
   StaticFormFillRecord,
   StampInput,
-  TextEditFailure,
   TextEditInput,
-  TextInsertFailure,
   TextInsertInput,
 } from '../shared/ipc'
 import {
@@ -554,7 +554,10 @@ export default function App() {
   const [drawings, setDrawings] = useState<LocalDrawing[]>([])
   const drawingsRef = useRef(drawings)
   drawingsRef.current = drawings
+  const [closeSaveFence] = useState(createPdfSaveEditFence)
   const [drawTool, setDrawTool] = useState<DrawTool | null>(null)
+  const [highlightArmed, setHighlightArmed] = useState(false)
+  const highlightDrag = useRef(false)
 
   const measureScaleRef = useRef<MeasureScale | null>(null)
   const [measureScaleDlg, setMeasureScaleDlg] = useState(false)
@@ -831,7 +834,13 @@ export default function App() {
   const [drawColor, setDrawColor] = useState<[number, number, number]>(DRAW_COLORS[0]!.rgb)
   const [colorOpen, setColorOpen] = useState(false)
 
-  const [noteDraft, setNoteDraft] = useState<{ origIdx: number; at: [number, number] } | null>(null)
+  const [noteDraft, updateNoteDraft] = useState<PdfNoteDraft | null>(null)
+  const noteDraftRef = useRef<PdfNoteDraft | null>(null)
+  const setNoteDraft = (update: PdfNoteDraft | null | ((previous: PdfNoteDraft | null) => PdfNoteDraft | null)) => {
+    const next = typeof update === 'function' ? update(noteDraftRef.current) : update
+    noteDraftRef.current = next
+    updateNoteDraft(next)
+  }
 
   const [noteEditDraft, setNoteEditDraft] = useState<{
     origIdx: number
@@ -893,10 +902,15 @@ export default function App() {
   )
 
   const [savedAttachments, setSavedAttachments] = useState<Map<string, number> | null>(null)
-  const [pendingAttachmentAdds, setPendingAttachmentAdds] = useState<
-    { name: string; bytesBase64: string }[]
-  >([])
-  const [pendingAttachmentRemoves, setPendingAttachmentRemoves] = useState<string[]>([])
+  const [attachmentChanges, setAttachmentChanges] = useState<AttachmentChanges>(noAttachmentChanges)
+  const attachmentEditsRef = useRef(attachmentChanges)
+  const { add: pendingAttachmentAdds, remove: pendingAttachmentRemoves } = attachmentChanges
+  const commitAttachmentChanges = (next: AttachmentChanges) => {
+    attachmentEditsRef.current = next
+    setAttachmentChanges(next)
+  }
+  const attachmentReadGeneration = useRef(0)
+  const attachmentDocumentEpoch = useRef(0)
   const savedAttachmentBytesRef = useRef<Map<string, string>>(new Map())
   const [activeFormWidgetId, setActiveFormWidgetId] = useState<string | null>(null)
   const formControlRefs = useRef<Map<string, HTMLElement>>(new Map())
@@ -1195,10 +1209,12 @@ export default function App() {
       const nativeSourceSha256 = await pdfBytesSha256(bytes)
       setFormHasXfa(hasXfaMarker(bytes))
       if (!saved) {
+        attachmentDocumentEpoch.current++
+        attachmentReadGeneration.current++
         setFormCatalog(null)
         setSavedAttachments(null)
-        setPendingAttachmentAdds([])
-        setPendingAttachmentRemoves([])
+        savedAttachmentBytesRef.current = new Map()
+        commitAttachmentChanges(noAttachmentChanges())
         setSavedStaticFormFills([])
         setActiveFormWidgetId(null)
         formControlRefs.current.clear()
@@ -1289,7 +1305,8 @@ export default function App() {
         void loaded.loadingTask.destroy()
         throw err
       }
-      void loaded
+      const attachmentRead = ++attachmentReadGeneration.current
+      const refreshedAttachments = loaded
         .getAttachments()
         .then(async (all) => {
           const map = new Map<string, number>()
@@ -1307,12 +1324,15 @@ export default function App() {
               bytes.set(name, window.btoa(text))
             }
           }
+          if (attachmentRead !== attachmentReadGeneration.current) return
           savedAttachmentBytesRef.current = bytes
           setSavedAttachments(map)
         })
-        .catch(() => setSavedAttachments(new Map()))
-      setPendingAttachmentAdds([])
-      setPendingAttachmentRemoves([])
+        .catch(() => {
+          if (attachmentRead !== attachmentReadGeneration.current) return
+          savedAttachmentBytesRef.current = new Map()
+          setSavedAttachments(new Map())
+        })
       try {
         setFormCatalog(await buildFormCatalog(loaded))
       } catch {
@@ -1357,7 +1377,10 @@ export default function App() {
         setCheckpointRestoreDirty(false)
       setDoc(loaded)
       if (renderedPages) await renderedPages
+      if (saved) await refreshedAttachments
       if (!saved) {
+        setHighlightArmed(false)
+        setNoteDraft(null)
         clearAiSelection()
         setBodyMenu(null)
         setMarkups([])
@@ -1381,6 +1404,7 @@ export default function App() {
         setMetadata(null)
       } else {
 
+        commitAttachmentChanges(rebaseAttachments(saved.attachmentBaseline, saved.attachments, attachmentEditsRef.current))
         const remap = new Map(saved.pageMap)
 
         const inFlightBlanks = blankPagesRef.current
@@ -1571,6 +1595,7 @@ export default function App() {
 
         savedOnceRef.current = false
         await loadDoc(path, null)
+        committedReloadErrorRef.current = null
 
         const savedView = loadViewState(path)
         if (savedView) {
@@ -1951,7 +1976,7 @@ export default function App() {
   const staticFormFills = useMemo(staticFormFillsNow, [imageEdits, savedStaticFormFills])
 
   const ordinaryDirty =
-    checkpointRestoreDirty ||
+    checkpointRestoreDirty || noteDraftBlocksSave(noteDraft) ||
     markups.length > 0 ||
     annotDeletes.length > 0 ||
     noteEdits.length > 0 ||
@@ -1970,7 +1995,7 @@ export default function App() {
     (pendingOutline?.edited ?? false) ||
     pendingAttachmentAdds.length > 0 ||
     pendingAttachmentRemoves.length > 0
-  const dirty = redactions.length > 0 || ordinaryDirty
+  const dirty = redactions.length > 0 || ordinaryDirty || textDraft !== null || noteEditDraft !== null
   useEffect(() => {
     compareGeneration.current++
     compareSidesRef.current = null
@@ -2020,6 +2045,7 @@ export default function App() {
   })
 
   const pushUndo = (coalesceKey?: string) => {
+    closeSaveFence.changed()
     if (coalesceKey && coalesceKeyRef.current === coalesceKey) return
     coalesceKeyRef.current = coalesceKey ?? null
     const snap = snapshot()
@@ -2143,6 +2169,7 @@ export default function App() {
     ])
 
   const applySnapshot = (s: EditSnapshot) => {
+    closeSaveFence.changed()
     markupsRef.current = s.markups
     formEditsRef.current = s.formEdits
     annotDeletesRef.current = s.annotDeletes
@@ -2376,7 +2403,6 @@ export default function App() {
     setSavedMarkups(new Map())
     setSavedNotes(new Map())
     setActiveNote(null)
-    setNoteDraft(null)
   }, [doc])
 
   useEffect(() => {
@@ -2507,12 +2533,27 @@ export default function App() {
       searchMatchPages: searchOpen ? activeMatches : [],
     })
 
+  useEffect(() => {
+    setHighlightArmed(false)
+    highlightDrag.current = false
+  }, [currentPage, ribbonTab])
+
+  useEffect(() => {
+    if (readOnly || drawTool || editTextMode || editImageMode || pendingTextInsert || imagePick || pendingSign) {
+      setHighlightArmed(false)
+      highlightDrag.current = false
+    }
+  }, [readOnly, drawTool, editTextMode, editImageMode, pendingTextInsert, imagePick, pendingSign])
+
   const handleMouseUp = (event?: ReactMouseEvent) => {
+    const useArmed = event !== undefined && highlightArmed && highlightDrag.current
+    if (event) highlightDrag.current = false
+    const startedSource = nativeSourceShaRef.current
     if ((event && event.button !== 0) || (editTextMode && !readOnly)) return
     setTimeout(() => {
       const el = scrollRef.current
       const sel = window.getSelection()
-      if (!el || !sel || sel.isCollapsed || sel.rangeCount !== 1) {
+      if (nativeSourceShaRef.current !== startedSource || !el || !sel || sel.isCollapsed || sel.rangeCount !== 1) {
         setSelPopup(null)
         return
       }
@@ -2521,6 +2562,13 @@ export default function App() {
       const box = range.getBoundingClientRect()
       const quads = box.width >= 1 || box.height >= 1 ? selectionQuads(range) : null
       if (!quads) { setSelPopup(null); return }
+      if (useArmed && !readOnly) {
+        applyMarkup('highlight', quads, false)
+        setHighlightArmed(false)
+        setSelPopup(null)
+        sel.removeAllRanges()
+        return
+      }
       setSelPopup({
         x: Math.min(Math.max(box.left + box.width / 2, 70), window.innerWidth - 70),
         y: box.top >= 52 ? box.top - 44 : Math.min(box.bottom + 8, window.innerHeight - 44),
@@ -2565,9 +2613,8 @@ export default function App() {
     return saved ? { saved } : null
   }
 
-  const applyMarkup = (type: MarkupType) => {
+  const applyMarkup = (type: MarkupType, selQuads = selectionQuads(), toggle = true) => {
     if (readOnly) return
-    const selQuads = selectionQuads()
     if (!selQuads) {
       setSelPopup(null)
       return
@@ -2575,7 +2622,7 @@ export default function App() {
     const matches = [...selQuads].map(
       ([origIdx, quads]) => [origIdx, quads, markupMatching(origIdx, type, quads)] as const,
     )
-    if (matches.every(([, , m]) => m !== null)) {
+    if (toggle && matches.every(([, , m]) => m !== null)) {
 
       applyEditOps(
         matches.flatMap(([, , m]): Op[] =>
@@ -3683,33 +3730,38 @@ export default function App() {
   }
 
   const addAttachment = async () => {
+    const epoch = attachmentDocumentEpoch.current
     const picked = await window.pdfApi.pickAttachmentFile()
+    if (epoch !== attachmentDocumentEpoch.current || redactionRequestInFlightRef.current) return
     if (!picked.ok) {
       if (!('cancelled' in picked)) showNotice(picked.reason)
       return
     }
-    setPendingAttachmentAdds((prev) => [
-      ...prev,
-      { name: picked.name, bytesBase64: picked.bytesBase64 },
-    ])
+    closeSaveFence.changed()
+    const latest = attachmentEditsRef.current
+    commitAttachmentChanges({ ...latest, add: [...latest.add, { name: picked.name, bytesBase64: picked.bytesBase64 }] })
   }
 
   const exportAttachment = async (row: AttachmentRow) => {
     const base64 = savedAttachmentBytesRef.current.get(row.name)
-    if (!filePath || !base64) return
+    if (!filePath || base64 === undefined) return
     const outcome = await window.pdfApi.exportAttachment(filePath, row.name, base64)
     if ('targetPath' in outcome) showNotice(t('attachmentsExported', { name: row.name }))
     else if (!('cancelled' in outcome)) showNotice(outcome.reason)
   }
 
   const toggleAttachmentRemove = (row: AttachmentRow): void => {
+    const latest = attachmentEditsRef.current
     if (!row.saved) {
-      setPendingAttachmentAdds((prev) => prev.filter((a) => a.name !== row.name))
+      closeSaveFence.changed()
+      commitAttachmentChanges({ ...latest, add: latest.add.filter((a) => a.name !== row.name) })
       return
     }
-    setPendingAttachmentRemoves((prev) =>
-      prev.includes(row.name) ? prev.filter((n) => n !== row.name) : [...prev, row.name],
-    )
+    // Cannot preserve an undo of a removal without the original bytes.
+    if (!savedAttachmentBytesRef.current.has(row.name)) return
+    closeSaveFence.changed()
+    commitAttachmentChanges({ ...latest, remove: latest.remove.includes(row.name)
+      ? latest.remove.filter((n) => n !== row.name) : [...latest.remove, row.name] })
   }
 
   const showNotice = (msg: string) => {
@@ -3725,6 +3777,8 @@ export default function App() {
   }, [filePath, formHasXfa])
 
   const friendlySaveError = (error: string): string => {
+    const incomplete = /^save-incomplete pages=([\d,]+): ([\s\S]*)$/.exec(error)
+    if (incomplete) return t('saveVerifyFailed', { pages: incomplete[1]!.split(',').join(', ') }) + ' ' + incomplete[2]
     const verify = /save-verify-failed pages=([\d,]+)/.exec(error)
     if (verify) return t('saveVerifyFailed', { pages: verify[1]!.split(',').join(', ') })
     return error
@@ -3735,30 +3789,6 @@ export default function App() {
     setSaveError(friendly)
     setSaveState('error')
     showNotice(`${t('saveFailed')}: ${friendly}`)
-  }
-
-  const skipDetail = (skipped: { reason: string }[]): string => {
-    const reason = skipped.find((s) => s.reason)?.reason
-    return reason ? ` — ${reason}` : ''
-  }
-
-  const noticeSkippedEdits = (skipped: TextEditFailure[]) => {
-    const pages = [...new Set(skipped.map((s) => s.pageIndex + 1))].sort((a, b) => a - b).join(', ')
-    showNotice(`${t('textEditSkipped', { pages })}${skipDetail(skipped)}`)
-  }
-
-  const noticeSkippedImages = (skipped: ImageEditFailure[]) => {
-    const pages = [...new Set(skipped.map((s) => s.pageIndex + 1))].sort((a, b) => a - b).join(', ')
-    showNotice(`${t('imageEditSkipped', { pages })}${skipDetail(skipped)}`)
-  }
-
-  const noticeSkippedTextInserts = (skipped: TextInsertFailure[]) => {
-
-    const userCount = textInsertsRef.current.length
-    const mine = skipped.filter((s) => s.editIndex < userCount)
-    if (mine.length === 0) return
-    const pages = [...new Set(mine.map((s) => s.pageIndex + 1))].sort((a, b) => a - b).join(', ')
-    showNotice(`${t('textInsertSkipped', { pages })}${skipDetail(mine)}`)
   }
 
   const editsPayload = (
@@ -3805,11 +3835,18 @@ export default function App() {
       : {}),
     ...(encryption ? { encryption } : {}),
     ...(pendingOutline?.edited && pendingOutline.tree ? { outline: pendingOutline.tree } : {}),
-    ...(pendingAttachmentAdds.length > 0 || pendingAttachmentRemoves.length > 0
-      ? { attachments: { add: pendingAttachmentAdds, remove: pendingAttachmentRemoves } }
+    ...(attachmentEditsRef.current.add.length > 0 || attachmentEditsRef.current.remove.length > 0
+      ? { attachments: attachmentEditsRef.current }
       : {}),
   })
 
+  const committedReloadErrorRef = useRef<string | null>(null)
+  const failAfterCommit = (error: string): false => {
+    committedReloadErrorRef.current = 'PDF written; reload required before saving again: ' + error
+    opFailed(committedReloadErrorRef.current)
+    return false
+  }
+  const [, wakeSaveQueue] = useState(0)
   const saveInFlightRef = useRef<Promise<boolean> | null>(null)
 
   const inFlightNoteWritesRef = useRef<Map<number, string>>(new Map())
@@ -3821,6 +3858,14 @@ export default function App() {
   >([])
 
   const save = (autosave = false, flushAll = false): Promise<boolean> => {
+    if (noteDraftBlocksSave(noteDraftRef.current)) {
+      if (!autosave) showNotice(t('noteDraftFinish'))
+      return Promise.resolve(false)
+    }
+    if (committedReloadErrorRef.current) {
+      opFailed(committedReloadErrorRef.current)
+      return Promise.resolve(false)
+    }
     if (redactionRequestInFlightRef.current) return Promise.resolve(false)
 
     if (autosave && (agentRunActiveRef.current || agentNativeSaveHeldRef.current)) {
@@ -3833,16 +3878,22 @@ export default function App() {
       )
     }
 
+    if (textDraft && mergeTextDraft(textEdits, textDraft) === 'overflow') {
+      if (!autosave) showNotice(t('textBlockOverflow'))
+      return Promise.resolve(false)
+    }
     const edits = commitTextDraft()
 
     const noteFlush = commitNoteEdit()
     const anythingToSave =
-      ordinaryDirty ||
+      ordinaryDirty || attachmentEditsRef.current.add.length > 0 || attachmentEditsRef.current.remove.length > 0 ||
       edits !== textEdits ||
       noteFlush.drawings !== drawings ||
       noteFlush.noteEdits !== noteEdits ||
       ocrBakeInserts.length > 0
     if (!anythingToSave || !filePath) return Promise.resolve(!anythingToSave)
+    // A blank placement is not an edit. Close it before changing page indices on save.
+    setNoteDraft(dismissEmptyNoteDraft)
 
     if (
       protectionDirty &&
@@ -3856,7 +3907,10 @@ export default function App() {
 
     if (!autosave) savedOnceRef.current = true
 
+    const submittedGeneration = closeSaveFence.capture()
     const snapshot: SavedSnapshot = {
+      attachments: attachmentEditsRef.current,
+      attachmentBaseline: savedAttachmentBytesRef.current,
       restoreEpoch: checkpointRestoreEpochRef.current,
       markupIds: new Set(markups.map((mk) => mk.id)),
       annotDeleteIds: new Set(annotDeletes.map((d) => d.id)),
@@ -3884,20 +3938,11 @@ export default function App() {
         ...editsPayload(edits, noteFlush),
       })
       if (!result.ok) {
+        if (result.committed) return failAfterCommit(result.error)
         opFailed(result.error)
         return false
       }
       nativeSaveToken = result.nativeSaveToken
-      if (result.skippedTextEdits && result.skippedTextEdits.length > 0) {
-        noticeSkippedEdits(result.skippedTextEdits)
-      }
-      if (result.skippedTextInserts && result.skippedTextInserts.length > 0) {
-        noticeSkippedTextInserts(result.skippedTextInserts)
-      }
-      if (result.skippedImageEdits && result.skippedImageEdits.length > 0) {
-        noticeSkippedImages(result.skippedImageEdits)
-      }
-
       if (pendingDiskPasswordRef.current !== undefined) {
         diskPasswordRef.current =
           pendingDiskPasswordRef.current === '' ? null : pendingDiskPasswordRef.current
@@ -3916,8 +3961,9 @@ export default function App() {
         requestAnimationFrame(() => {
           if (scrollRef.current) scrollRef.current.scrollTop = scrollTop
         })
-      } catch {
-
+      } catch (err) {
+        // Disk is committed. Do not acknowledge close or replay old anchors.
+        return failAfterCommit(err instanceof Error ? err.message : String(err))
       }
 
       const nameCandidate = [...textInserts]
@@ -3934,11 +3980,17 @@ export default function App() {
 
         }
       }
-      setSaveState('saved')
+      const lateAttachments = attachmentEditsRef.current.add.length > 0 || attachmentEditsRef.current.remove.length > 0
+      const lateNoteDraft = noteDraftBlocksSave(noteDraftRef.current)
+      if (flushAll && lateNoteDraft) showNotice(t('noteDraftFinish'))
+      setSaveState(lateAttachments || lateNoteDraft ? 'idle' : 'saved')
       setTimeout(() => setSaveState((s) => (s === 'saved' ? 'idle' : s)), 2000)
-      return true
+      return !flushAll || (!lateAttachments && !lateNoteDraft)
     })()
-    const tracked = run.finally(async () => {
+    const tracked = run.catch((err: unknown) => {
+      opFailed(err instanceof Error ? err.message : String(err))
+      return false
+    }).finally(async () => {
       try {
         if (nativeSaveToken) await window.pdfApi.releaseNativeSave(nativeSaveToken)
       } finally {
@@ -3946,8 +3998,15 @@ export default function App() {
           saveInFlightRef.current = null
           inFlightNoteWritesRef.current = new Map()
           inFlightPageMapRef.current = null
+          // Releasing the IPC reservation may finish after the last state render.
+          if (queuedSavesRef.current.length) wakeSaveQueue((n) => n + 1)
         }
       }
+    }).then((ok) => {
+      if (!ok || !flushAll) return ok
+      const blockedDraft = noteDraftBlocksSave(noteDraftRef.current) || textDraftRef.current !== null
+      const pendingAttachments = attachmentEditsRef.current.add.length > 0 || attachmentEditsRef.current.remove.length > 0
+      return closeSaveFence.canClose(submittedGeneration, blockedDraft || pendingAttachments)
     })
     saveInFlightRef.current = tracked
     return tracked
@@ -3960,18 +4019,31 @@ export default function App() {
 
     const autosaveOnly = queued.every((q) => q.autosave)
     const flushAll = queued.some((q) => q.flushAll)
-    void save(autosaveOnly, flushAll).then((ok) => {
+    void save(autosaveOnly, flushAll).catch(() => false).then((ok) => {
       for (const q of queued) q.resolve(ok)
     })
   })
 
   const saveAsTo = async (targetPath: string): Promise<boolean> => {
+    if (noteDraftBlocksSave(noteDraftRef.current)) {
+      showNotice(t('noteDraftFinish'))
+      return false
+    }
+    if (committedReloadErrorRef.current) {
+      opFailed(committedReloadErrorRef.current)
+      return false
+    }
     if (!filePath) return false
     if (nativeSaveAsBusyRef.current) return false
+    setNoteDraft(dismissEmptyNoteDraft)
     nativeSaveAsBusyRef.current = true
     let nativeSaveToken: string | undefined
     try {
 
+    if (textDraft && mergeTextDraft(textEdits, textDraft) === 'overflow') {
+      showNotice(t('textBlockOverflow'))
+      return false
+    }
     const draftEdits = commitTextDraft()
     const noteFlush = commitNoteEdit()
 
@@ -3980,6 +4052,7 @@ export default function App() {
     const inFlightWrites = new Map(inFlightNoteWritesRef.current)
     const inFlightPageMap = inFlightPageMapRef.current ? new Map(inFlightPageMapRef.current) : null
     const flushed = inFlight ? await inFlight.catch(() => false) : false
+    if (inFlight && !flushed) return false
 
     const preFlushIds = new Set(noteEdits.map((e) => e.id))
     const lateNoteEdits = flushed
@@ -4001,6 +4074,10 @@ export default function App() {
           })
       : []
     const applyingRedactions = redactionApplyConfirmedRef.current && redactions.length > 0
+    if (applyingRedactions && (attachmentEditsRef.current.add.length || attachmentEditsRef.current.remove.length)) {
+      showNotice(t('redactSaveFirst'))
+      return false
+    }
     const edits = applyingRedactions
       ? {
           markups: [],
@@ -4023,6 +4100,8 @@ export default function App() {
             textInserts: [],
             imageEdits: [],
             ...(lateNoteEdits.length > 0 ? { noteEdits: lateNoteEdits } : {}),
+            ...(attachmentEditsRef.current.add.length || attachmentEditsRef.current.remove.length
+              ? { attachments: attachmentEditsRef.current } : {}),
           }
         : editsPayload(draftEdits, noteFlush)
     setSaveState('saving')
@@ -4042,19 +4121,11 @@ export default function App() {
       ...protection,
     })
     if (!result.ok) {
+      if (result.committed) return failAfterCommit(result.error)
       opFailed(result.error)
       return false
     }
     nativeSaveToken = result.nativeSaveToken
-    if (result.skippedTextEdits && result.skippedTextEdits.length > 0) {
-      noticeSkippedEdits(result.skippedTextEdits)
-    }
-    if (result.skippedTextInserts && result.skippedTextInserts.length > 0) {
-      noticeSkippedTextInserts(result.skippedTextInserts)
-    }
-    if (result.skippedImageEdits && result.skippedImageEdits.length > 0) {
-      noticeSkippedImages(result.skippedImageEdits)
-    }
     if (applyingRedactions) {
 
       const scrollTop = scrollRef.current?.scrollTop ?? 0
@@ -4079,7 +4150,8 @@ export default function App() {
       } catch (err) {
 
         setStatus('error')
-        opFailed(err instanceof Error ? err.message : String(err))
+        redactionApplyConfirmedRef.current = false
+        return failAfterCommit(err instanceof Error ? err.message : String(err))
       }
       redactionApplyConfirmedRef.current = false
       setSaveState('idle')
@@ -4100,6 +4172,8 @@ export default function App() {
   const requestRedactionSaveAs = () => {
     if (redactions.length === 0 || redactionRequestInFlightRef.current) return
     const otherPending =
+      attachmentEditsRef.current.add.length > 0 ||
+      attachmentEditsRef.current.remove.length > 0 ||
       saveInFlightRef.current !== null ||
       textDraft !== null ||
       noteDraft !== null ||
@@ -4174,6 +4248,13 @@ export default function App() {
   }
 
   const deletePage = (origIdx: number) => {
+    if (noteDraftRef.current?.origIdx === origIdx) {
+      if (noteDraftBlocksSave(noteDraftRef.current)) {
+        showNotice(t('noteDraftFinish'))
+        return
+      }
+      setNoteDraft(null)
+    }
     if (redactions.length > 0) {
       showNotice(t('redactStructureBlocked'))
       return
@@ -5273,7 +5354,7 @@ export default function App() {
     })
 
   const confirmNoteDraft = (text: string) => {
-    const target = noteDraft
+    const target = noteDraftRef.current
     setNoteDraft(null)
     if (!target || !text) return
     const id = newId()
@@ -6212,8 +6293,7 @@ export default function App() {
     replacePdfPendingSnapshot(value.edit)
     const side = value.side
     setPendingOutline(side.pendingOutline)
-    setPendingAttachmentAdds(side.pendingAttachmentAdds)
-    setPendingAttachmentRemoves(side.pendingAttachmentRemoves)
+    commitAttachmentChanges({ add: side.pendingAttachmentAdds, remove: side.pendingAttachmentRemoves })
     setSavedStaticFormFills(side.savedStaticFormFills)
     setOcrPages(side.ocrPages)
     setRedactions(side.redactions)
@@ -6283,8 +6363,7 @@ export default function App() {
     })
     setRedactions([])
     setPendingOutline(null)
-    setPendingAttachmentAdds([])
-    setPendingAttachmentRemoves([])
+    commitAttachmentChanges(noAttachmentChanges())
     setSavedStaticFormFills(view.staticFormFills)
     setOcrPages(new Map())
     textDraftRef.current = null
@@ -6309,6 +6388,7 @@ export default function App() {
     setBaseRots(view.pageGeometry.map((page) => page.rotate))
     setFailedPages(new Set())
     setFileSize(view.byteLength)
+    attachmentReadGeneration.current++
     setSavedAttachments(view.attachments)
     savedAttachmentBytesRef.current = view.attachmentBytes
     setOutline(view.outline)
@@ -6578,6 +6658,7 @@ export default function App() {
       top: null,
       children: [],
     }
+    closeSaveFence.changed()
     setPendingOutline({ ...base, edited: true, tree: [...base.tree, { ...entry, children: [] }] })
   }
 
@@ -6617,6 +6698,7 @@ export default function App() {
   const deleteBookmarkAt = (path: string): void => {
     const base = pendingOutline
     if (!base?.tree) return
+    closeSaveFence.changed()
     setPendingOutline({
       ...base,
       edited: true,
@@ -6629,6 +6711,7 @@ export default function App() {
     if (!base?.tree) return
     const trimmed = title.trim()
     if (trimmed === '') return
+    closeSaveFence.changed()
     setPendingOutline({
       ...base,
       edited: true,
@@ -6692,7 +6775,7 @@ export default function App() {
         window.pdfApi.sendCloseSaveResult(false)
         return
       }
-      void save(false, flushAll).then((ok) => window.pdfApi.sendCloseSaveResult(ok))
+      void save(false, flushAll).catch(() => false).then((ok) => window.pdfApi.sendCloseSaveResult(ok))
     })
   })
 
@@ -6782,6 +6865,7 @@ export default function App() {
         else if (noteDraft) setNoteDraft(null)
         else if (activeNote) setActiveNote(null)
         else if (drawTool) setDrawTool(null)
+        else if (highlightArmed) setHighlightArmed(false)
         else if (selected) setSelected(null)
         else if (searchOpen) closeSearch()
         return
@@ -6926,16 +7010,34 @@ export default function App() {
     }
   }
 
+  const clickHighlight = () => {
+    const quads = selectionQuads()
+    if (quads && !highlightArmed) {
+      applyMarkup('highlight', quads)
+      return
+    }
+    highlightDrag.current = false
+    setDrawTool(null)
+    setEditTextMode(false)
+    setEditImageMode(false)
+    setPendingTextInsert(null)
+    setImagePick(null)
+    setPendingSign(null)
+    setSelPopup(null)
+    setHighlightArmed((armed) => !armed)
+  }
+
   const markupGroup = (
     <div className="ribbon-group" data-ribbon-group="" role="group" aria-label={t('rgMarkup')} onMouseDown={(e) => e.preventDefault()}>
       <div className="ribbon-group-label">{t('rgMarkup')}</div>
       <div className="ribbon-group-items">
         <div ref={highlightWrapRef} className="rb-drop-wrap rb-highlight-drop-wrap">
           <button
-            className="rb-big rb-split"
+            className={`rb-big rb-split${highlightArmed ? ' active' : ''}`}
             disabled={readOnly}
+            aria-pressed={highlightArmed}
             data-tip={t('highlight')}
-            onClick={() => applyMarkup('highlight')}
+            onClick={clickHighlight}
           >
             <span className="rb-big-icon">
               <span className="rb-split-main">
@@ -7152,6 +7254,7 @@ export default function App() {
       setProtectionDlg(false)
       return
     }
+    closeSaveFence.changed()
     setEncryption(result)
     setProtectionDirty(true)
 
@@ -7166,6 +7269,7 @@ export default function App() {
       setProtectionDlg(false)
       return
     }
+    closeSaveFence.changed()
     setEncryption(null)
     setProtectionDirty(true)
 
@@ -7499,6 +7603,7 @@ export default function App() {
                     <button
                       key={tool}
                       className={`rb-big${drawTool === tool ? ' active' : ''}`}
+                      aria-pressed={drawTool === tool}
                       disabled={readOnly}
                       data-tip={t(key)}
                       onClick={() => {
@@ -8125,7 +8230,7 @@ export default function App() {
                   loading={commentsLoading || commentEntries === null}
                   onOpen={(e) => {
                     scrollToPage(visList.indexOf(e.origIdx) + 1)
-                    setNoteDraft(null)
+                    setNoteDraft(dismissEmptyNoteDraft)
                     setActiveNote({ origIdx: e.origIdx, rootKey: e.root.key })
                   }}
                 />
@@ -8375,6 +8480,7 @@ export default function App() {
                 clearBlockHover()
               }}
               onMouseDownCapture={(e) => {
+                highlightDrag.current = highlightArmed && canStartHighlight(e.target, e.button)
                 if (e.button === 2 && bodyRangeForMenu(e)) e.preventDefault()
               }}
               onContextMenu={(e) => {
@@ -8398,7 +8504,7 @@ export default function App() {
                   setActiveNote(null)
 
                   if (drawTool !== 'note' || !(e.target as Element).closest?.('.pdf-draw-layer'))
-                    setNoteDraft(null)
+                    setNoteDraft(dismissEmptyNoteDraft)
                 }
               }}
             >
@@ -8441,6 +8547,7 @@ export default function App() {
                         return {
 
                           placementKey: `${noteDraft.origIdx}:${noteDraft.at[0]}:${noteDraft.at[1]}`,
+                          text: noteDraft.text ?? '',
                           origIdx: noteDraft.origIdx,
                           pinX,
                           pinY,
@@ -9410,11 +9517,12 @@ export default function App() {
                                 noteOpenTitle={t('noteOpen')}
                                 onCommit={(input) => commitDrawing(origIdx, input)}
                                 onNoteAt={(at) => {
+                                  if (saveInFlightRef.current || nativeSaveAsBusyRef.current) return
                                   setActiveNote(null)
-                                  setNoteDraft({ origIdx, at })
+                                  setNoteDraft((previous) => placeNoteDraft(previous, origIdx, at))
                                 }}
                                 onNoteOpen={(key) => {
-                                  setNoteDraft(null)
+                                  setNoteDraft(dismissEmptyNoteDraft)
                                   setActiveNote((prev) =>
                                     prev?.origIdx === origIdx && prev.rootKey === key
                                       ? null
@@ -9437,12 +9545,13 @@ export default function App() {
                                 pageHeight={size.height}
                                 marks={redactions.filter((mark) => mark.pageIndex === origIdx)}
                                 markLabel={t('redact')}
-                                onCommit={(rect) =>
+                                onCommit={(rect) => {
+                                  closeSaveFence.changed()
                                   setRedactions((prev) => [
                                     ...prev,
                                     { id: newId(), pageIndex: origIdx, rect },
                                   ])
-                                }
+                                }}
                                 onTooSmall={() => showNotice(t('redactHint'))}
                               />
                               {/* Ghost pin for the note being typed into the margin draft card */}
@@ -9525,7 +9634,7 @@ export default function App() {
                         readOnly={readOnly}
                         t={t}
                         onActivate={(th) => {
-                          setNoteDraft(null)
+                          setNoteDraft(dismissEmptyNoteDraft)
                           setActiveNote({ origIdx: th.origIdx, rootKey: th.root.key })
                         }}
                         onReply={(th, text) => replyToNote(th.origIdx, th.root, text)}
@@ -9539,9 +9648,10 @@ export default function App() {
                             text: item.contents,
                           })
                         }
-                        onEditChange={(text) =>
+                        onEditChange={(text) => {
+                          closeSaveFence.changed()
                           setNoteEditDraft((prev) => (prev ? { ...prev, text } : prev))
-                        }
+                        }}
                         onEditCancel={() => setNoteEditDraft(null)}
                         onEditSubmit={(_th, item) => {
                           if (noteEditDraft) editNoteItem(item, noteEditDraft.text)
@@ -9549,6 +9659,10 @@ export default function App() {
                         }}
                         onDeleteItem={(_th, item) => deleteNoteItem(item)}
                         onClose={() => setActiveNote(null)}
+                        onDraftChange={(text) => {
+                          closeSaveFence.changed()
+                          setNoteDraft((previous) => previous ? { ...previous, text } : null)
+                        }}
                         onDraftConfirm={confirmNoteDraft}
                         onDraftCancel={() => setNoteDraft(null)}
                       />

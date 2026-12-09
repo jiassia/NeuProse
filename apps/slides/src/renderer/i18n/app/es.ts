@@ -16,6 +16,7 @@ export const es = {
   appPhPromptBody: 'Haga clic para agregar texto',
   appStatusOpened: 'Se abrió {name} ({count} diapositivas)',
   appStatusNewBlank: 'Se creó una presentación en blanco',
+  appCommittedReopen: "Guardado en {path}. Vuelve a abrir ese archivo antes de continuar; no repitas el guardado.",
   appStatusSaved: 'Guardado',
   appStatusSaveFailed: 'Error al guardar: {error}',
   appErrorCanceled: 'Cancelado',

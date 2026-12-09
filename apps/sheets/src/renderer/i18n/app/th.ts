@@ -555,6 +555,7 @@ export const th = {
   appSheetOrderReadFailed: 'อ่านลำดับแผ่นงานไม่ได้ — ลองอีกครั้ง',
   appSavingEdits: 'กำลังบันทึกการแก้ไข {count} รายการ…',
   appSaveCanceled: 'ยกเลิกการบันทึกแล้ว',
+  appCommittedReopen: "บันทึกไฟล์ที่ {path} แล้ว โปรดเปิดไฟล์นี้อีกครั้งก่อนทำงานต่อ อย่าบันทึกซ้ำ",
   appSaved: 'บันทึกแล้ว',
   appSaveFailed: 'บันทึกเวิร์กบุ๊กไม่ได้',
   appCfRuleUnsaveable:

@@ -21,7 +21,8 @@ export function resolveNamingProvider(stored: unknown): NamingProvider | null {
 
   const config = resolveProfileCredential(storedConfig)
 
-  if (provider !== 'codex' && !config.apiKey?.trim()) return null
+  if (provider === 'custom' && !config.baseUrl?.trim()) return null
+  if (provider !== 'codex' && provider !== 'custom' && !config.apiKey?.trim()) return null
   if (provider !== 'codex' && !config.model?.trim()) return null
   return { provider, config }
 }

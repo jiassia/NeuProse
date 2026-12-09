@@ -144,7 +144,9 @@ export function buildSourceMap(editor: Editor, doc: PmNode, source: string): Sou
   if (offset !== source.length) return null
 
   const tokens = splitAbsorbedBlankLines(rawTokens)
-  const nonSpace = tokens.map((t) => t.type !== 'space')
+  const firstNonSpace = tokens.findIndex((token) => token.type !== 'space')
+  let lastNonSpace = tokens.length - 1
+  while (lastNonSpace >= 0 && tokens[lastNonSpace]!.type === 'space') lastNonSpace--
   const definitions = new Map<string, string>()
   for (const token of tokens) {
     if (token.type !== 'def') continue
@@ -160,8 +162,8 @@ export function buildSourceMap(editor: Editor, doc: PmNode, source: string): Sou
     let produced: string[]
     let space = false
     if (token.type === 'space') {
-      const hasPrevious = nonSpace.slice(0, i).some(Boolean)
-      const hasNext = nonSpace.slice(i + 1).some(Boolean)
+      const hasPrevious = firstNonSpace >= 0 && firstNonSpace < i
+      const hasNext = lastNonSpace > i
       produced = new Array<string>(implicitParagraphs(token.raw, hasPrevious, hasNext)).fill(
         'paragraph',
       )
@@ -296,11 +298,13 @@ function serializeRun(
       manager.serialize({ type: 'doc', content: group.map((n) => n.toJSON()) }),
     )
   const replacedCount = replaced.reduce((sum, unit) => sum + unit.count, 0)
+  let checkedNodes = 0
   const aligned =
     replaced.length >= 2 &&
     replacedCount === nodes.length &&
-    replaced.every((unit, u) => {
-      const before = replaced.slice(0, u).reduce((sum, r) => sum + r.count, 0)
+    replaced.every((unit) => {
+      const before = checkedNodes
+      checkedNodes += unit.count
       for (let k = 0; k < unit.count; k++) {
         const oldType = (JSON.parse(oldKeys[unit.first + k]!) as { type: string }).type
         if (nodes[before + k]!.type.name !== oldType) return false
@@ -320,6 +324,33 @@ function serializeRun(
     offset += unit.count
   }
   return parts.join('\n\n')
+}
+
+/** Rebase one unit after an exact inline edit has been verified by a full
+ * ProseMirror parse. Keep unrelated tokens and style hints intact. */
+export function rebaseVerifiedSourceMapEdit(
+  map: SourceMap, body: string, before: PmNode, after: PmNode, topLevel: number,
+  offset: number, removed: number, inserted: string,
+): SourceMap | null {
+  if (before.childCount !== after.childCount || /[\r\n]/.test(inserted) ||
+      /[\r\n]/.test(body.slice(offset, offset + removed)) ||
+      map.units.map(unit => unit.core + unit.glue).join('') !== body) return null
+  let start = 0
+  for (let i = 0; i < map.units.length; i++) {
+    const unit = map.units[i]!
+    const local = offset - start
+    if (!unit.space && topLevel >= unit.first && topLevel < unit.first + unit.count &&
+        local >= 0 && local + removed <= unit.core.length) {
+      // The proven inline transaction cannot add/remove units or touch the glue.
+      const units = [...map.units]
+      units[i] = { ...unit, core: unit.core.slice(0, local) + inserted + unit.core.slice(local + removed) }
+      const keys = [...map.keys]
+      keys[topLevel] = nodeKey(after.child(topLevel))
+      return { ...map, units, keys }
+    }
+    start += unit.core.length + unit.glue.length
+  }
+  return null
 }
 
 export function spliceMarkdown(editor: Editor, doc: PmNode, map: SourceMap): string {

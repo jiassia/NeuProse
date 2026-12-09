@@ -62,6 +62,11 @@ async function runSerialized<T>(pass: () => Promise<T>): Promise<T> {
   return current
 }
 
+function saveFailureText(error?: string): string {
+  const path = /SAVE_COMMITTED_REOPEN: ([^\r\n]+)/.exec(error ?? '')?.[1]
+  return path ? t('appCommittedReopen', { path }) : t('appStatusSaveFailed', {error: error ?? t('appErrorCanceled')})
+}
+
 export async function save(getCtx: () => ActionCtx, quiet = false): Promise<boolean> {
   return runSerialized(async () => {
 
@@ -82,7 +87,7 @@ export async function save(getCtx: () => ActionCtx, quiet = false): Promise<bool
       ctx.setStatus(r.stillDirty ? '' : saved)
       if (!quiet && !r.stillDirty) showToast(saved)
     } else {
-      const failed = t('appStatusSaveFailed', { error: r.error ?? t('appErrorCanceled') })
+      const failed = saveFailureText(r.error)
       ctx.setStatus(failed)
 
       showToast(failed, 'error')
@@ -128,7 +133,7 @@ export async function saveAsWithName(getCtx: () => ActionCtx, name: string | nul
       if (!r.stillDirty) showToast(saved)
     } else if (r.error) {
 
-      const failed = t('appStatusSaveFailed', { error: r.error })
+      const failed = saveFailureText(r.error)
       ctx.setStatus(failed)
       showToast(failed, 'error')
     }

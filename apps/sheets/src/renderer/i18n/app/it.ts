@@ -618,6 +618,7 @@ export const it = {
   appSheetOrderReadFailed: "Impossibile leggere l'ordine dei fogli — riprova.",
   appSavingEdits: 'Salvataggio di {count} modifica/e…',
   appSaveCanceled: 'Salvataggio annullato.',
+  appCommittedReopen: "File salvato in {path}. Riaprilo prima di continuare; non ripetere il salvataggio.",
   appSaved: 'Salvato.',
   appSaveFailed: 'Impossibile salvare la cartella di lavoro.',
   appCfRuleUnsaveable:

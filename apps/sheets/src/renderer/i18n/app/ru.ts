@@ -598,6 +598,7 @@ export const ru = {
   appSheetOrderReadFailed: 'Не удаётся прочитать порядок листов — повторите попытку.',
   appSavingEdits: 'Сохранение изменений: {count}…',
   appSaveCanceled: 'Сохранение отменено.',
+  appCommittedReopen: "Файл сохранён в {path}. Откройте его снова, прежде чем продолжать. Не повторяйте сохранение.",
   appSaved: 'Сохранено.',
   appSaveFailed: 'Не удаётся сохранить книгу.',
   appCfRuleUnsaveable:

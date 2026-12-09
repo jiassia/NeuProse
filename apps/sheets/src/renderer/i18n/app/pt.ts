@@ -622,6 +622,7 @@ export const pt = {
   appSheetOrderReadFailed: 'Não foi possível ler a ordem das planilhas — tente novamente.',
   appSavingEdits: 'Salvando {count} edição(ões)…',
   appSaveCanceled: 'Salvamento cancelado.',
+  appCommittedReopen: "Arquivo salvo em {path}. Reabra-o antes de continuar; não repita este salvamento.",
   appSaved: 'Salvo.',
   appSaveFailed: 'Não foi possível salvar a pasta de trabalho.',
   appCfRuleUnsaveable:

@@ -1,6 +1,6 @@
+import { readStoredAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
 import { app, ipcMain } from 'electron'
 import { join } from 'node:path'
-import { readFileSync } from 'node:fs'
 import type { AgentMessage } from '@neuprose/agent-core'
 import { streamForProvider } from '@neuprose/ai-provider'
 import {
@@ -13,19 +13,9 @@ import { resolveNamingProvider } from './ai-naming-provider'
 
 export const AI_NAMING_SUGGEST_CHANNEL = 'ai:suggest-file-name'
 
-function readAiSettingsFile(): unknown {
-  try {
-    return JSON.parse(
-      readFileSync(join(app.getPath('userData'), 'ai-settings.json'), 'utf8'),
-    ) as unknown
-  } catch {
-
-    return {}
-  }
-}
 
 async function askModel(content: string, lang: string): Promise<string> {
-  const target = resolveNamingProvider(readAiSettingsFile())
+  const target = resolveNamingProvider(readStoredAiSettings(join(app.getPath('userData'), 'ai-settings.json')))
   if (!target) return ''
 
   let out = ''

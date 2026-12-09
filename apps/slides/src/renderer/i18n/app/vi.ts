@@ -16,6 +16,7 @@ export const vi = {
   appPhPromptBody: 'Bấm để thêm văn bản',
   appStatusOpened: 'Đã mở {name} ({count} trang chiếu)',
   appStatusNewBlank: 'Đã tạo bản trình bày trống',
+  appCommittedReopen: "Đã lưu vào {path}. Hãy mở lại tệp trước khi tiếp tục; không lặp lại thao tác lưu.",
   appStatusSaved: 'Đã lưu',
   appStatusSaveFailed: 'Lưu thất bại: {error}',
   appErrorCanceled: 'Đã hủy',

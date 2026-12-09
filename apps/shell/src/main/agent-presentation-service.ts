@@ -1,3 +1,4 @@
+import { loadElectronAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
 import { readSlideSourceExcerpts } from '@neuprose/pipelines/slides'
 import { speakingPlan } from '../../../slides/src/shared/speaking-plan'
 import { createHash, randomUUID } from 'node:crypto'
@@ -40,8 +41,6 @@ import type { FormulaRenderingReceipt } from '../../../slides/src/shared/ipc'
 import { withImageProviderRetry } from './agent-image2ppt-provider-retry'
 import {
   activeMediaConfig,
-  defaultAiSettings,
-  resolveAiSettings,
   generateImageWithProvider,
   getMediaProviderMeta,
   analyzeMediaWithProvider,
@@ -896,11 +895,7 @@ function identifier(value: unknown): string {
   return result
 }
 function settings(userData: string): AiSettings {
-  const path = join(userData, 'ai-settings.json')
-  if (!existsSync(path)) return defaultAiSettings()
-  const bytes = readFileSync(path)
-  if (bytes.length > 2 * 1024 * 1024) fail('DATA_INVALID', 'Model configuration exceeds size limit')
-  return resolveAiSettings(JSON.parse(bytes.toString('utf8')), defaultAiSettings())
+  return loadElectronAiSettings(join(userData, 'ai-settings.json'))
 }
 function routingHash(config: AiSettings): string {
   return sha(

@@ -16,6 +16,7 @@ export const pt = {
   appPhPromptBody: 'Clique para adicionar texto',
   appStatusOpened: '{name} aberto ({count} slides)',
   appStatusNewBlank: 'Apresentação em branco criada',
+  appCommittedReopen: "Arquivo salvo em {path}. Reabra-o antes de continuar; não repita este salvamento.",
   appStatusSaved: 'Salvo',
   appStatusSaveFailed: 'Falha ao salvar: {error}',
   appErrorCanceled: 'Cancelado',

@@ -8,7 +8,7 @@ interface CloseWindow {
   isDestroyed(): boolean
   close(): void
 }
-export function createQuitCoordinator(app: QuitApp) {
+export function createQuitCoordinator(app: QuitApp, onConfirmedQuit?: () => void) {
   const checks = new Set<() => Promise<boolean>>()
   let attempting = false
   let committed = false
@@ -21,6 +21,9 @@ export function createQuitCoordinator(app: QuitApp) {
       try {
         // 整轮确认期间不销毁窗口，也不停止任何编辑服务。
         for (const check of checks) if (!(await check())) return
+        // Capture app state after the last window agreed, but before any window
+        // starts closing. Persisting session metadata must not prevent quitting.
+        try { onConfirmedQuit?.() } catch (error) { console.warn('[quit] failed to checkpoint:', error) }
         committed = true
         app.quit()
       } finally {

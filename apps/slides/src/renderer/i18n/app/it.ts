@@ -16,6 +16,7 @@ export const it = {
   appPhPromptBody: 'Fai clic per aggiungere del testo',
   appStatusOpened: '{name} aperto ({count} diapositive)',
   appStatusNewBlank: 'Presentazione vuota creata',
+  appCommittedReopen: "File salvato in {path}. Riaprilo prima di continuare; non ripetere il salvataggio.",
   appStatusSaved: 'Salvato',
   appStatusSaveFailed: 'Salvataggio non riuscito: {error}',
   appErrorCanceled: 'Annullato',

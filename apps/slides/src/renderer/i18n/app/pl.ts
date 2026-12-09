@@ -16,6 +16,7 @@ export const pl = {
   appPhPromptBody: 'Kliknij, aby dodać tekst',
   appStatusOpened: 'Otwarto {name} ({count} slajdów)',
   appStatusNewBlank: 'Utworzono pustą prezentację',
+  appCommittedReopen: "Zapisano w {path}. Przed kontynuowaniem otwórz ten plik ponownie. Nie ponawiaj zapisu.",
   appStatusSaved: 'Zapisano',
   appStatusSaveFailed: 'Zapisywanie nie powiodło się: {error}',
   appErrorCanceled: 'Anulowano',

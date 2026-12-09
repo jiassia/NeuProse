@@ -1927,6 +1927,7 @@ export const workbookSaveRequestSchema = z
 
     defaultName: z.string().min(1).max(1024).optional(),
 
+    csvSheetId: z.string().min(1).max(512).optional(),
     csvContent: z.string().max(MAX_CSV_EXPORT_CHARS).optional(),
     edits: z.array(workbookCellEditSchema).max(MAX_SAVE_EDITS),
 

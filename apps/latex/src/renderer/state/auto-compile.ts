@@ -87,18 +87,3 @@ export class AutoCompileQueue {
     return true
   }
 }
-
-/** 在真正启动前比较源码，与保存序号和选区无关。新打开/关闭的干净文件仍以磁盘版本为准。 */
-export interface SnapshotFile { text?: string; revision: string; dirty: boolean }
-export interface CompileSnapshot { scope: string; files: Map<string, SnapshotFile> }
-export function sameCompileSnapshot(a: CompileSnapshot, b: CompileSnapshot): boolean {
-  if (a.scope !== b.scope || a.files.size !== b.files.size) return false
-  for (const [id, previous] of a.files) {
-    const next = b.files.get(id)
-    if (!next) return false
-    if (previous.text !== undefined && next.text !== undefined) {
-      if (previous.text !== next.text) return false
-    } else if (previous.dirty || next.dirty || previous.revision !== next.revision) return false
-  }
-  return true
-}

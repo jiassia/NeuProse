@@ -22,6 +22,8 @@
       "@neuprose/electron-utils/*": ["../electron-utils/src/*"],
       "@neuprose/ai-search": ["../ai-search/src/index.ts"],
       "@neuprose/ai-provider": ["../ai-provider/src/index.ts"],
+      "@neuprose/ai-provider/settings-vault": ["../ai-provider/src/settings-vault.ts"],
+      "@neuprose/ai-provider/settings-vault-dpapi": ["../ai-provider/src/settings-vault-dpapi.ts"],
       "@neuprose/ai-provider/browser": ["../ai-provider/src/browser.ts"],
       "@neuprose/i18n": ["../i18n/src/index.ts"],
       "@neuprose/ui": ["../ui/src/index.ts"]

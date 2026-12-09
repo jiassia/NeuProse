@@ -1,6 +1,17 @@
-import { existsSync } from 'node:fs'
+import { constants, existsSync } from 'node:fs'
+import { copyFile, link, open, unlink } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { basename, dirname, extname, join } from 'node:path'
-import { atomicCopyFile } from './atomic-write'
+// Publish a complete independent copy without replacing a concurrent winner.
+async function atomicCopyFile(from: string, to: string): Promise<void> {
+  const stage = join(dirname(to), '.neuprose-duplicate-' + randomUUID() + '.tmp')
+  await copyFile(from, stage, constants.COPYFILE_EXCL)
+  try {
+    const handle = await open(stage, 'r+')
+    try { await handle.sync() } finally { await handle.close() }
+    await link(stage, to)
+  } finally { await unlink(stage).catch(() => {}) }
+}
 
 export interface DuplicateFileDeps {
   copySuffix: string
@@ -20,6 +31,7 @@ export async function duplicateDocumentFile(
     try {
       await atomicCopyFile(path, target)
     } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue
       deps.onError(error)
       return
     }

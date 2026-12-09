@@ -1,6 +1,7 @@
 import type { zh } from './zh'
 
 export const he = {
+  appCommittedReopen: 'הקובץ נשמר ב־{path}. יש לפתוח אותו מחדש לפני המשך העריכה ולא לשמור שוב מחלון זה.',
   redactMenuLabel: 'הסתרת הבחירה מהמודל',
   redactDialogDesc:
     'הבחירה נשארת במסמך ובקובץ; המודל רואה רק את הסימון. תן לו שם כדי שיהיה ברור מה הוא מייצג.',

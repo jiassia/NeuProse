@@ -624,6 +624,7 @@ export const es = {
   appSheetOrderReadFailed: 'No se puede leer el orden de las hojas — inténtelo de nuevo.',
   appSavingEdits: 'Guardando {count} edición(es)…',
   appSaveCanceled: 'Guardado cancelado.',
+  appCommittedReopen: "Guardado en {path}. Vuelve a abrir ese archivo antes de continuar; no repitas el guardado.",
   appSaved: 'Guardado.',
   appSaveFailed: 'No se puede guardar el libro.',
   appCfRuleUnsaveable:

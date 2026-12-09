@@ -1111,8 +1111,7 @@ async function verifyContentEdits(
 ): Promise<void> {
   const failures: { pageIndex: number; reason: string }[] = []
   const appliedText = (request.textEdits ?? []).filter(
-    (e) =>
-      !skips.skippedTextEdits.some((s) => s.pageIndex === e.pageIndex && s.oldText === e.oldText),
+    (_e, editIndex) => !skips.skippedTextEdits.some((s) => s.editIndex === editIndex),
   )
   if (appliedText.length > 0) {
     const { verifyTextEdits } = await import('./text-edit')
@@ -1154,24 +1153,44 @@ async function verifyContentEdits(
   }
 }
 
+// A user save is one transaction. Applying only the writable subset would
+// invalidate the old anchors and incorrectly consume skipped edits on reload.
+function assertCompletePdfSave(skips: SavePdfSkips): void {
+  const problems = [
+    ...skips.skippedTextEdits.map((s) => ({ ...s, kind: 'text' })),
+    ...skips.skippedTextInserts.map((s) => ({ ...s, kind: 'insert' })),
+    ...skips.skippedImageEdits.map((s) => ({ ...s, kind: 'image' })),
+  ]
+  if (!problems.length) return
+  const pages = [...new Set(problems.map((p) => p.pageIndex + 1))].sort((a, b) => a - b)
+  const details = problems.map((p) =>
+    `${p.kind} #${p.editIndex + 1} (p.${p.pageIndex + 1}): ${p.reason}`).join('; ')
+  throw new Error(`save-incomplete pages=${pages.join(',')}: ${details}`)
+}
+
 export async function savePdfToPath(
   sourcePath: string,
   targetPath: string,
   request: SavePdfRequest,
+  beforeCommit?: () => void,
+  writeOptions?: { exclusive?: boolean },
 ): Promise<SavePdfSkips> {
   const { bytes, ...skips } = await serializePdfSave(
     new Uint8Array(await readFile(sourcePath)),
     request,
+    { requireAll: true },
   )
-  await writePdfAtomically(targetPath, bytes)
+  await writePdfAtomically(targetPath, bytes, beforeCommit, writeOptions)
   return skips
 }
 
 export async function serializePdfSave(
   sourceBytes: Uint8Array,
   request: SavePdfRequest,
+  options?: { requireAll: boolean },
 ): Promise<AppliedSaveRequest> {
   const result = await applySaveRequest(sourceBytes, request)
+  if (options?.requireAll) assertCompletePdfSave(result)
   await verifyContentEdits(result.bytes, request, result)
   return result
 }

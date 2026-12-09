@@ -16,6 +16,7 @@ export const zhTW = {
   appPhPromptBody: '按一下此處新增文字',
   appStatusOpened: '已開啟 {name}（{count} 頁）',
   appStatusNewBlank: '已建立空白簡報',
+  appCommittedReopen: "檔案已寫入 {path}。請重新開啟該檔案後繼續編輯，勿重複儲存目前視窗。",
   appStatusSaved: '已儲存',
   appStatusSaveFailed: '儲存失敗：{error}',
   appErrorCanceled: '取消',

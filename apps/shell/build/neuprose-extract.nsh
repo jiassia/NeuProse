@@ -1,112 +1,69 @@
-# Replaces electron-builder's extractUsing7za (templates/nsis/include/extractAppPackage.nsh).
-# Included from customCheckAppRunning in installer.nsh: that hook is expanded after the template
-# defines the macro and before installApplicationFiles uses it.
-#
-# The template extracts the app into $PLUGINSDIR (under %TEMP%) and then copies the ~21k files
-# into $INSTDIR with `CopyFiles`, a shell file operation that ran at 50-130 files/s here: about
-# 5 of the 7 minutes of a fresh install, after which the temp copy is deleted again. This version
-# extracts into a staging folder inside $INSTDIR and moves its top-level entries into place with
-# same-volume renames, so every file is written once and inherits the install folder's ACL.
-#
-# The template's copy is atomic: it fails instead of overwriting a file that is in use. That still
-# holds here. On an upgrade the old uninstaller has emptied $INSTDIR, and a rename never replaces
-# an existing entry. Whatever cannot be renamed (an entry that already exists, e.g. a reinstall
-# over files without an uninstaller) goes through the template's copy-with-retry path.
-!ifmacrodef extractUsing7za
-  !macroundef extractUsing7za
-!else
-  !error "electron-builder no longer defines extractUsing7za: review build/neuprose-extract.nsh"
+# electron-builder normally runs the old uninstaller before extracting the
+# new payload. Defer replacement until both the new and old trees are intact.
+!ifdef ZIP_COMPRESSION
+  !error "Transactional replacement requires the embedded 7z target."
 !endif
-
-!macro extractUsing7za FILE
-  Push $R2
-  Push $R3
-  Push $R4
-  Push $R5
-  StrCpy $R0 $OUTDIR
-  # Fresh install, or an upgrade whose old uninstaller has already emptied $INSTDIR: nothing can
-  # be in use, so extract straight into place. Staging + rename is only needed when an existing
-  # app is present. (Measured: staging lost ~6 minutes here because Defender still held the just
-  # extracted files open, every rename failed and the slow CopyFiles fallback ran.)
-  ${ifNot} ${FileExists} "$R0\${APP_EXECUTABLE_FILENAME}"
-  ${andIfNot} ${FileExists} "$R0\resources\app.asar"
-    SetOutPath "$R0"
-    Nsis7z::Extract "${FILE}"
-    Goto neuproseExtractDone
-  ${endIf}
-  # Short name: the deepest packaged file is ~200 characters below $INSTDIR, and the staging
-  # prefix must not push it past MAX_PATH (the template's %TEMP% prefix is no shorter).
-  StrCpy $R2 "$R0\~ns"
-  RMDir /r "$R2"
-  CreateDirectory "$R2"
-  StrCpy $neuproseRenameRetry 0
-  SetOutPath "$R2"
-  Nsis7z::Extract "${FILE}"
-  SetOutPath "$R0"
-
-  # Move each top-level entry into place. Entries are renamed while the folder is enumerated, so
-  # passes repeat until one finds staging empty or moves nothing.
-  neuproseMovePass:
-    StrCpy $R1 0
-    StrCpy $R3 0
-    FindFirst $R4 $R5 "$R2\*.*"
-    neuproseMoveLoop:
-      StrCmp $R5 "" neuproseMoveDone
-      StrCmp $R5 "." neuproseMoveNext
-      StrCmp $R5 ".." neuproseMoveNext
-      IntOp $R1 $R1 + 1
-      ClearErrors
-      Rename "$R2\$R5" "$R0\$R5"
-      IfErrors neuproseMoveNext
-      IntOp $R3 $R3 + 1
-    neuproseMoveNext:
-      ClearErrors
-      FindNext $R4 $R5
-      Goto neuproseMoveLoop
-    neuproseMoveDone:
-    FindClose $R4
-    ${if} $R1 != 0
-    ${andIf} $R3 != 0
-      Goto neuproseMovePass
-    ${endIf}
-    # Nothing moved but entries remain: usually an antivirus scan still holding new files open.
-    # Wait and retry for up to ~15 s before the slow copy fallback.
-    ${if} $R1 != 0
-      IntOp $neuproseRenameRetry $neuproseRenameRetry + 1
-      ${if} $neuproseRenameRetry < 15
-        Sleep 1000
-        Goto neuproseMovePass
-      ${endIf}
-    ${endIf}
-
-  # Entries still in staging could not be renamed: copy them over, as the template does.
-  ${if} $R1 != 0
-    StrCpy $R1 0
-    neuproseCopyLoop:
-      IntOp $R1 $R1 + 1
-      ClearErrors
-      CopyFiles /SILENT "$R2\*" "$R0"
-      IfErrors 0 neuproseCopyDone
-      DetailPrint `Can't modify "${PRODUCT_NAME}"'s files.`
-      ${if} $R1 < 5
-        Sleep 1000
-        Goto neuproseCopyLoop
-      ${endIf}
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDRETRY IDCANCEL neuproseCopyAbort
-      # Last resort, as in the template: overwrite in place, ignoring errors.
-      Nsis7z::Extract "${FILE}"
-      Goto neuproseCopyDone
-    neuproseCopyAbort:
+!ifdef APP_BUILD_DIR
+  !error "An unpacked directory target cannot use the transactional installer."
+!endif
+!ifdef APP_PACKAGE_URL
+  !error "The web installer is not covered by the local transaction."
+!endif
+!ifmacrondef uninstallOldVersion
+  !error "Review the changed electron-builder NSIS template before packaging."
+!endif
+!macroundef uninstallOldVersion
+Var /GLOBAL neuproseRegisteredRoot
+!macro uninstallOldVersion ROOT_KEY
+  ReadRegStr $R2 ${ROOT_KEY} "${UNINSTALL_REGISTRY_KEY}" UninstallString
+  ReadRegStr $R3 ${ROOT_KEY} "${INSTALL_REGISTRY_KEY}" InstallLocation
+  ${if} $R2 != ""
+  ${orIf} $R3 != ""
+    !if "${ROOT_KEY}" == "HKEY_CURRENT_USER"
+      # electron-builder calls this second HKCU check only for an all-users install.
+      # Never let a user-writable key authorize replacing a machine-wide path.
+      MessageBox MB_OK|MB_ICONEXCLAMATION "A per-user NeuProse installation is already registered. Keep its scope; it cannot authorize an all-users replacement." /SD IDOK
       SetErrorLevel 2
       Quit
-    neuproseCopyDone:
+    !endif
+    GetFullPathName $R4 "$INSTDIR"
+    GetFullPathName $R5 "$R3"
+    ${if} $R2 == ""
+    ${orIf} $R3 == ""
+    ${orIf} $R5 != $R4
+    ${orIfNot} ${FileExists} "$R3\resources\app.asar"
+    ${orIfNot} ${FileExists} "$R3\${UNINSTALL_FILENAME}"
+      MessageBox MB_OK|MB_ICONEXCLAMATION "An existing installation cannot be safely replaced here. Keep its original location and scope, or uninstall it separately. If an earlier update was interrupted, its previous folder and recovery.json are in a .npu- folder beside the installation." /SD IDOK
+      SetErrorLevel 2
+      Quit
+    ${endIf}
+    StrCpy $neuproseRegisteredRoot "$R5"
   ${endIf}
-
-  RMDir /r "$R2"
-  neuproseExtractDone:
+  # Link (but never invoke) the template function; avoids warning 6010 under /WX.
+  GetFunctionAddress $R0 uninstallOldVersion
+  StrCpy $R0 0
   ClearErrors
-  Pop $R5
-  Pop $R4
-  Pop $R3
-  Pop $R2
+!macroend
+
+!ifmacrondef extractUsing7za
+  !error "Review the changed electron-builder archive extractor."
+!endif
+!macroundef extractUsing7za
+!macro extractUsing7za FILE
+  SetOutPath "$PLUGINSDIR"
+  File "/oname=neuprose-stage.ps1" "${NEUPROSE_NSIS_DIR}\neuprose-stage.ps1"
+  File "/oname=neuprose-uninstall.bin" "${UNINSTALLER_OUT_FILE}"
+  System::Call 'kernel32::SetEnvironmentVariable(t "NP_TX_TARGET", t "$INSTDIR")'
+  System::Call 'kernel32::SetEnvironmentVariable(t "NP_TX_ARCHIVE", t "${FILE}")'
+  System::Call 'kernel32::SetEnvironmentVariable(t "NP_TX_REGISTERED", t "$neuproseRegisteredRoot")'
+  System::Call 'kernel32::SetEnvironmentVariable(t "NP_TX_EXE", t "${APP_EXECUTABLE_FILENAME}")'
+  System::Call 'kernel32::SetEnvironmentVariable(t "NP_TX_UNINSTALLER", t "${UNINSTALL_FILENAME}")'
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\neuprose-stage.ps1"'
+  Pop $R0
+  ${if} $R0 != 0
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Installation did not complete. Check installation details for the status and recovery location." /SD IDOK
+    SetErrorLevel 2
+    Quit
+  ${endIf}
+  SetOutPath "$INSTDIR"
 !macroend

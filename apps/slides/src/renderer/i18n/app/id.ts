@@ -16,6 +16,7 @@ export const id = {
   appPhPromptBody: 'Klik untuk menambahkan teks',
   appStatusOpened: 'Membuka {name} ({count} slide)',
   appStatusNewBlank: 'Presentasi kosong telah dibuat',
+  appCommittedReopen: "Disimpan ke {path}. Buka kembali berkas itu sebelum melanjutkan; jangan ulangi penyimpanan ini.",
   appStatusSaved: 'Disimpan',
   appStatusSaveFailed: 'Gagal menyimpan: {error}',
   appErrorCanceled: 'Dibatalkan',

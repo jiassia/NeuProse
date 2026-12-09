@@ -14,6 +14,7 @@ export const zh = {
   appPhPromptBody: '单击此处添加文本',
   appStatusOpened: '已打开 {name}（{count} 页）',
   appStatusNewBlank: '已新建空白演示文稿',
+  appCommittedReopen: "文件已写入 {path}。请重新打开这个文件后继续编辑，不要重复保存当前窗口。",
   appStatusSaved: '已保存',
   appStatusSaveFailed: '保存失败：{error}',
   appErrorCanceled: '取消',

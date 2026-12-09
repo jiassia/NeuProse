@@ -618,6 +618,7 @@ export const nl = {
   appSheetOrderReadFailed: 'Kan de werkbladvolgorde niet lezen — probeer het opnieuw.',
   appSavingEdits: '{count} bewerking(en) opslaan…',
   appSaveCanceled: 'Opslaan geannuleerd.',
+  appCommittedReopen: "Opgeslagen in {path}. Open het bestand opnieuw voordat u verdergaat. Sla niet nogmaals op.",
   appSaved: 'Opgeslagen.',
   appSaveFailed: 'Kan de werkmap niet opslaan.',
   appCfRuleUnsaveable:

@@ -583,6 +583,7 @@ export const id = {
   appSheetOrderReadFailed: 'Tidak dapat membaca urutan lembar — coba lagi.',
   appSavingEdits: 'Menyimpan {count} pengeditan…',
   appSaveCanceled: 'Penyimpanan dibatalkan.',
+  appCommittedReopen: "Disimpan ke {path}. Buka kembali berkas itu sebelum melanjutkan; jangan ulangi penyimpanan ini.",
   appSaved: 'Disimpan.',
   appSaveFailed: 'Tidak dapat menyimpan buku kerja.',
   appCfRuleUnsaveable:

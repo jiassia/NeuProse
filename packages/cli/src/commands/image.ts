@@ -8,7 +8,7 @@ import {
   readBodyCapped,
 } from '@neuprose/electron-utils/remote-image'
 import { flagBool, flagString } from '../args'
-import { aiSettingsPath, prepareCloud } from '../cloud'
+import { cliAiSettingsSource, prepareCloud } from '../cloud'
 import { resolveInput, resolveOutput, writeOutput } from '../fs'
 import type { CommandDef } from '../registry'
 import { CliError, EXIT } from '../result'
@@ -84,7 +84,7 @@ export const imageCommand: CommandDef = {
       ...refs.filter((r) => !/^https?:\/\//i.test(r)).map((r) => dirname(r)),
     )
     const r = await generateImageTool(
-      aiSettingsPath(ctx.env),
+      cliAiSettingsSource(ctx.env),
       {
         prompt,
         aspectRatio: aspect,

@@ -1,3 +1,4 @@
+import { loadElectronAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
 import { RendererSaveQueue } from '../../../../packages/electron-utils/src/renderer-save-queue'
 import {
   registerAgentWorkspaceIpc,
@@ -113,7 +114,6 @@ import {
   setPageSizeBytes,
   splitPagesBytes,
   splitPdfBytes,
-  type SavePdfSkips,
 } from './save-pdf'
 import { readPdfOcrReviews, writePdfOcrReview, writePdfRegionReview } from './ocr-review-store'
 import { readPdfText } from './read-text'
@@ -746,7 +746,8 @@ const dirtyByWc = new Set<number>()
 const closeSaveWaiters = new RendererSaveQueue()
 const saveAsWaiters = new RendererSaveQueue()
 
-const saveAsTargetByWc = new Map<number, string>()
+type PdfSaveAsTarget = { path: string; beforeCommit?: () => void; exclusive?: boolean }
+const saveAsTargetByWc = new Map<number, PdfSaveAsTarget>()
 
 const redactionPathByWc = new Map<number, string>()
 const redactionFlows = new Set<number>()
@@ -780,7 +781,8 @@ export function pdfFileRenamed(contents: WebContents, oldPath: string, newPath: 
   if (redactionPathByWc.get(wcId) === oldPath) redactionPathByWc.set(wcId, newPath)
   const allowed = allowedByWc.get(wcId)
   if (allowed?.has(oldPath)) allowed.add(newPath)
-  if (saveAsTargetByWc.get(wcId) === oldPath) saveAsTargetByWc.set(wcId, newPath)
+  const saveAs = saveAsTargetByWc.get(wcId)
+  if (saveAs?.path === oldPath && !saveAs.beforeCommit) saveAsTargetByWc.set(wcId, { path: newPath })
   if (untitledPdfPaths.delete(oldPath)) untitledPdfPaths.add(newPath)
   if (!contents.isDestroyed()) contents.send(PDF_CHANNELS.fileRenamed, newPath)
 }
@@ -941,11 +943,13 @@ export function setPdfSaveAsInFlight(contents: WebContents, inFlight: boolean): 
   if (!contents.isDestroyed()) contents.send(PDF_CHANNELS.saveAsFlow, inFlight)
 }
 
-export function requestPdfSaveAs(contents: WebContents, targetPath: string): Promise<boolean> {
+export function requestPdfSaveAs(
+  contents: WebContents, targetPath: string, beforeCommit?: () => void, options?: { exclusive?: boolean },
+): Promise<boolean> {
   if (contents.isDestroyed()) return Promise.resolve(false)
   const wcId = contents.id
   return saveAsWaiters.request(wcId, targetPath, () => {
-    saveAsTargetByWc.set(wcId, targetPath)
+    saveAsTargetByWc.set(wcId, { path: targetPath, beforeCommit, exclusive: options?.exclusive })
     contents.send(PDF_CHANNELS.saveAsRequest, targetPath)
   }, () => saveAsTargetByWc.delete(wcId))
 }
@@ -1136,7 +1140,8 @@ function registerPdfIpc(): void {
     }
 
     const target = typeof request.targetPath === 'string' ? request.targetPath : path
-    if (target !== path && saveAsTargetByWc.get(e.sender.id) !== target) {
+    const saveAs = request.targetPath !== undefined ? saveAsTargetByWc.get(e.sender.id) : undefined
+    if (target !== path && saveAs?.path !== target) {
       return { ok: false, error: 'pdf: target path not granted to this view' }
     }
     if (request.redactions !== undefined) {
@@ -1151,7 +1156,7 @@ function registerPdfIpc(): void {
         !(
           target === path &&
           redactionPathByWc.get(e.sender.id) === path &&
-          saveAsTargetByWc.get(e.sender.id) === path
+          saveAs?.path === path
         )
       ) {
         return { ok: false, error: 'pdf: permanent redaction requires Save As copy' }
@@ -1181,10 +1186,13 @@ function registerPdfIpc(): void {
       ownerGrants = allowedByWc.get(e.sender.id),
       ownerSource = nativeSourcesByWc.get(e.sender.id)
     let nativeSaveToken: string | undefined
+    let committed = false
     try {
       nativeSaveToken = reservePdfGuiSave(e.sender.id, path, target)
       const assertGuiSaveCurrent = () => {
-        if (!normalSamePath) return
+        if (!normalSamePath && !saveAs?.beforeCommit) return
+        if (saveAs?.beforeCommit && (saveAs.path !== target || saveAsTargetByWc.get(e.sender.id) !== saveAs))
+          throw new Error('WRITE_EPOCH_REVOKED: The PDF Save As authorization changed')
         if (
           e.sender.isDestroyed() ||
           e.sender.mainFrame !== ownerFrame ||
@@ -1196,7 +1204,6 @@ function registerPdfIpc(): void {
         )
           throw new Error('WRITE_EPOCH_REVOKED: The PDF save view or opened document changed')
       }
-      let skips: SavePdfSkips
       if (request.sourceSha256 !== undefined) {
         const sources = nativeSources(e.sender.id),
           baseline = sources.baseline()
@@ -1209,7 +1216,7 @@ function registerPdfIpc(): void {
             throw new Error('EXTERNAL_MODIFICATION: The opened PDF changed on disk')
         }
         assertBaseline()
-        const prepared = await serializePdfSave(sources.source(path, request.sourceSha256), request)
+        const prepared = await serializePdfSave(sources.source(path, request.sourceSha256), request, { requireAll: true })
         assertBaseline()
         assertGuiSaveCurrent()
         const commitIdentity = normalSamePath
@@ -1217,9 +1224,13 @@ function registerPdfIpc(): void {
           : undefined
         assertGuiSaveCurrent()
         assertBaseline()
-        await writePdfAtomically(target, prepared.bytes)
+        await writePdfAtomically(target, prepared.bytes, () => {
+          assertBaseline()
+          assertGuiSaveCurrent()
+          saveAs?.beforeCommit?.()
+        }, { exclusive: saveAs?.exclusive })
+        committed = true
         commitIdentity?.()
-        skips = prepared
       } else if (normalSamePath) {
         const sourceBytes = new Uint8Array(await readFile(path))
         const expectedSourceSha = pdfSourceSha256(sourceBytes)
@@ -1229,17 +1240,23 @@ function registerPdfIpc(): void {
             throw new Error('EXTERNAL_MODIFICATION: The opened PDF changed on disk')
         }
         assertSourceCurrent()
-        const prepared = await serializePdfSave(sourceBytes, request)
+        const prepared = await serializePdfSave(sourceBytes, request, { requireAll: true })
         assertSourceCurrent()
         const commitIdentity = await prepareNativeSaveIdentity(e.sender, target)
         assertSourceCurrent()
-        await writePdfAtomically(target, prepared.bytes)
+        await writePdfAtomically(target, prepared.bytes, () => {
+          assertSourceCurrent()
+          saveAs?.beforeCommit?.()
+        }, { exclusive: saveAs?.exclusive })
+        committed = true
         commitIdentity()
-        skips = prepared
       } else {
-        skips = await savePdfToPath(path, target, request)
+        await savePdfToPath(path, target, request, () => {
+          assertGuiSaveCurrent()
+          saveAs?.beforeCommit?.()
+        }, { exclusive: saveAs?.exclusive })
+        committed = true
       }
-      const { skippedTextEdits, skippedTextInserts, skippedImageEdits } = skips
       if (request.redactions !== undefined) {
 
         allowedByWc.set(e.sender.id, new Set([target]))
@@ -1256,13 +1273,10 @@ function registerPdfIpc(): void {
       return {
         ok: true,
         nativeSaveToken,
-        ...(skippedTextEdits.length > 0 ? { skippedTextEdits } : {}),
-        ...(skippedTextInserts.length > 0 ? { skippedTextInserts } : {}),
-        ...(skippedImageEdits.length > 0 ? { skippedImageEdits } : {}),
       }
     } catch (err) {
       if (nativeSaveToken) releasePdfGuiSave(e.sender.id, nativeSaveToken)
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return { ok: false, error: err instanceof Error ? err.message : String(err), ...(committed ? { committed: true } : {}) }
     }
   })
 
@@ -1972,7 +1986,7 @@ function registerPdfIpc(): void {
 
   ipcMain.handle(PDF_CHANNELS.generateImage, (e, op: { prompt?: unknown; aspectRatio?: unknown }) =>
     generateImageTool(
-      join(app.getPath('userData'), 'ai-settings.json'),
+      () => loadElectronAiSettings(join(app.getPath('userData'), 'ai-settings.json')),
       {
         prompt: String(op?.prompt ?? ''),
         aspectRatio: op?.aspectRatio ? String(op.aspectRatio) : undefined,

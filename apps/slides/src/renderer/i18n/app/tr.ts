@@ -16,6 +16,7 @@ export const tr = {
   appPhPromptBody: 'Metin eklemek için tıklayın',
   appStatusOpened: '{name} açıldı ({count} slayt)',
   appStatusNewBlank: 'Boş sunu oluşturuldu',
+  appCommittedReopen: "Dosya {path} konumuna kaydedildi. Devam etmeden önce dosyayı yeniden açın; kaydetme işlemini tekrarlamayın.",
   appStatusSaved: 'Kaydedildi',
   appStatusSaveFailed: 'Kaydetme başarısız: {error}',
   appErrorCanceled: 'İptal edildi',

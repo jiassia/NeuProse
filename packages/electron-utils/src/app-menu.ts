@@ -1,3 +1,4 @@
+import { formatPublicProductVersion } from './product-version.mjs'
 import type { MenuItemConstructorOptions, WebContents } from 'electron'
 import { baseLang, contextMenuLabels, type ContextMenuLabels } from './context-menu'
 
@@ -626,7 +627,7 @@ export function aboutMenuItem(labels: AppMenuLabels): MenuItemConstructorOptions
         type: 'info',
         title: 'Neuprose',
         message: 'Neuprose',
-        detail: `${labels.version} ${version}`,
+        detail: `${labels.version} ${formatPublicProductVersion(version)}`,
         buttons: ['OK', labels.copy],
         defaultId: 0,
         cancelId: 0,
@@ -666,7 +667,14 @@ export function appMenuTemplate(
 
     label: appLabel,
     submenu: [
-      { role: 'about', label: labels.about },
+      {
+        label: labels.about,
+        click: async () => {
+          const { app } = await import('electron')
+          app.setAboutPanelOptions({ applicationVersion: formatPublicProductVersion(app.getVersion()) })
+          app.showAboutPanel()
+        },
+      },
       ...extra,
       { type: 'separator' },
       { role: 'services' },

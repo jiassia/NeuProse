@@ -16,6 +16,7 @@ export const ms = {
   appPhPromptBody: 'Klik untuk menambah teks',
   appStatusOpened: '{name} dibuka ({count} slaid)',
   appStatusNewBlank: 'Persembahan kosong telah dibuat',
+  appCommittedReopen: "Fail disimpan ke {path}. Buka semula fail itu sebelum meneruskan; jangan ulangi proses simpan ini.",
   appStatusSaved: 'Disimpan',
   appStatusSaveFailed: 'Gagal menyimpan: {error}',
   appErrorCanceled: 'Dibatalkan',

@@ -564,6 +564,7 @@ export const en = {
   appSheetOrderReadFailed: 'Unable to read the sheet order — try again.',
   appSavingEdits: 'Saving {count} edit(s)…',
   appSaveCanceled: 'Save canceled.',
+  appCommittedReopen: "Saved to {path}. Current edits are still in this window. Use Save As at a different path to keep them, or reopen the saved file; do not overwrite the same path.",
   appSaved: 'Saved.',
   appSaveFailed: 'Unable to save the workbook.',
   appCfRuleUnsaveable:

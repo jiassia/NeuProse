@@ -151,7 +151,7 @@ export function createSlidesControl(deps: SlidesBridgeDeps): SlidesControl {
         throw new Error(`file already exists: ${targetPath} (pass overwrite:true to replace it)`)
       }
       const session = requireSession(wcId)
-      await saveSessionDeckTo(session, targetPath)
+      await saveSessionDeckTo(session, targetPath, !overwrite)
       return { path: targetPath }
     },
   }

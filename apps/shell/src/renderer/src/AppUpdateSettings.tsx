@@ -1,3 +1,4 @@
+import { formatPublicProductVersion } from '@neuprose/electron-utils/product-version'
 import { useCallback, useState, type CSSProperties, type ReactNode } from 'react'
 import { htmlLang, type Lang } from '@neuprose/i18n'
 import { InsetRow, InsetSection, SwitchToggle, V2Icon, type V2IconName } from '@neuprose/ui'
@@ -45,14 +46,14 @@ function statusView(lang: Lang, status: UpdaterStatus): StatusView {
       return {
         tone: 'action',
         icon: 'download',
-        title: t('statusAvailable', { version: state.version }),
+        title: t('statusAvailable', { version: formatPublicProductVersion(state.version) }),
         detail: status.skippedVersion === state.version ? t('statusSkipped') : t('statusAvailableDesc'),
       }
     case 'downloading':
       return {
         tone: 'action',
         icon: 'download',
-        title: t('statusDownloading', { version: state.version, percent: Math.round(state.percent) }),
+        title: t('statusDownloading', { version: formatPublicProductVersion(state.version), percent: Math.round(state.percent) }),
         progress: state.percent,
         detail:
           state.total > 0
@@ -67,7 +68,7 @@ function statusView(lang: Lang, status: UpdaterStatus): StatusView {
       return {
         tone: 'success',
         icon: 'sparkles',
-        title: t('statusDownloaded', { version: state.version }),
+        title: t('statusDownloaded', { version: formatPublicProductVersion(state.version) }),
         detail: t('statusDownloadedDesc'),
       }
     case 'error':

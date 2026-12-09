@@ -1,3 +1,4 @@
+import { formatPublicProductVersion } from '@neuprose/electron-utils/product-version'
 import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import type { Lang } from '@neuprose/i18n'
 import { V2Icon } from '@neuprose/ui'
@@ -89,7 +90,7 @@ export function UpdatePill({
       onClick={onOpen}
     >
       <V2Icon name="sparkles" size={13} />
-      <span className="studio-update-pill-text">{tUpdater(lang, 'pillReady', { version: state.version })}</span>
+      <span className="studio-update-pill-text">{tUpdater(lang, 'pillReady', { version: formatPublicProductVersion(state.version) })}</span>
     </button>
   )
 }

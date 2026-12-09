@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, mkdtemp, opendir, open, rm, rmdir, unlink, type FileHandle } from 'node:fs/promises'
 import {
   closeSync,
   constants,
@@ -12,8 +13,9 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
-  statSync,
+  rmdirSync,
   unlinkSync,
+  type BigIntStats,
   writeFileSync,
 } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -25,7 +27,7 @@ import {
   type RuntimeToolContext,
   type RuntimeToolDefinition,
 } from '../../../../packages/agent-runtime/src/types'
-import { canonicalPath, type AccessPolicy } from './agent-access-policy'
+import { canonicalPath, type AccessPolicy, type AccessRight } from './agent-access-policy'
 
 const MAX_FILE_BYTES = 512 * 1024 * 1024
 const MAX_IMPORT_FILES = 1000
@@ -39,6 +41,7 @@ export interface FileBrokerOptions {
   projectDirectory?(scope: ConversationScope): string | undefined
 
   openDocumentPaths?(): Promise<readonly string[]> | readonly string[]
+  openDocumentPathsSnapshot?(): readonly string[]
   isAborted(context: RuntimeToolContext): boolean
 }
 
@@ -51,6 +54,7 @@ interface SnapshotMeta {
 
   committedSha256: string
   createdAt: string
+  stagedIdentity?: { dev: string; ino: string }
 }
 
 const sha256File = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex')
@@ -74,41 +78,157 @@ function assertPlainFile(path: string, purpose: string): void {
   if (info.size > MAX_FILE_BYTES) throw new RuntimeError('PAYLOAD_LIMIT', `${purpose}: larger than 512 MB.`)
 }
 
-function fsyncPath(path: string): void {
-  const fd = openSync(path, 'r+')
+const maxSnapshotMetaBytes = 16 * 1024
+const hashPattern = /^[0-9a-f]{64}$/i
+const snapshotIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const identityOf = (s: BigIntStats) => ({ dev: String(s.dev), ino: String(s.ino) })
+function discardOwnedStage(path: string, identity: BigIntStats | undefined): void {
+  if (!identity) return
   try {
-    fsyncSync(fd)
-  } finally {
-    closeSync(fd)
+    const current = lstatSync(path, { bigint: true })
+    if (current.isFile() && current.dev === identity.dev && current.ino === identity.ino &&
+        same(canonicalPath(path), path)) unlinkSync(path)
+  } catch { /* Never delete a different file or a redirected path when cleanup races. */ }
+}
+function sameVersion(a: BigIntStats, b: BigIntStats): boolean {
+  return a.dev === b.dev && a.ino === b.ino && a.nlink === b.nlink && a.size === b.size &&
+    a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs
+}
+function plainVersion(path: string, purpose: string): BigIntStats {
+  const s = lstatSync(path, { bigint: true })
+  if (s.isSymbolicLink() || s.nlink !== 1n) throw new RuntimeError('CAPABILITY_DENIED', purpose + ': links are not followed.')
+  if (!s.isFile()) throw new RuntimeError('INVALID_ARGUMENT', purpose + ': not a regular file.')
+  if (s.size > BigInt(MAX_FILE_BYTES)) throw new RuntimeError('PAYLOAD_LIMIT', purpose + ': larger than 512 MB.')
+  return s
+}
+function verifyVersion(path: string, expected: BigIntStats, purpose: string): void {
+  let actual: BigIntStats
+  try { actual = plainVersion(path, purpose) } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === 'ENOENT')
+      throw new RuntimeError('CONFLICT', purpose + ' disappeared; prepare the file again.')
+    throw error
+  }
+  if (!sameVersion(actual, expected)) throw new RuntimeError('CONFLICT', purpose + ' changed; prepare the file again.')
+}
+async function ownedOutput(path: string): Promise<FileHandle> { return open(path, 'wx', 0o600) }
+type FileVersion = { version: BigIntStats; sha256: string; bytes: number }
+async function readVersion(path: string, purpose: string, guard: () => void, writer?: FileHandle): Promise<FileVersion> {
+  guard()
+  const version = plainVersion(path, purpose)
+  const reader = await open(path, 'r')
+  try {
+    if (!sameVersion(version, await reader.stat({ bigint: true }))) throw new RuntimeError('CONFLICT', purpose + ' changed before reading.')
+    const sha = createHash('sha256'), chunk = Buffer.allocUnsafe(256 * 1024)
+    let bytes = 0
+    for (;;) {
+      guard()
+      const result = await reader.read(chunk, 0, chunk.length, null)
+      if (!result.bytesRead) break
+      bytes += result.bytesRead
+      if (bytes > MAX_FILE_BYTES) throw new RuntimeError('PAYLOAD_LIMIT', purpose + ': larger than 512 MB.')
+      const data = chunk.subarray(0, result.bytesRead)
+      sha.update(data)
+      if (writer) await writer.writeFile(data)
+    }
+    if (version.size !== BigInt(bytes) || !sameVersion(version, await reader.stat({ bigint: true })))
+      throw new RuntimeError('CONFLICT', purpose + ' changed while reading.')
+    verifyVersion(path, version, purpose)
+    return { version, sha256: sha.digest('hex'), bytes }
+  } finally { await reader.close() }
+}
+async function stageFile(input: string, output: string, purpose: string, guard: () => void): Promise<FileVersion & { staged: BigIntStats }> {
+  const writer = await ownedOutput(output)
+  let owned: BigIntStats | undefined
+  try {
+    try {
+      owned = await writer.stat({ bigint: true })
+      const result = await readVersion(input, purpose, guard, writer)
+      await writer.sync()
+      const staged = await writer.stat({ bigint: true })
+      verifyVersion(output, staged, 'Staging file')
+      return { ...result, staged }
+    } finally { await writer.close() }
+  } catch (error) {
+    discardOwnedStage(output, owned)
+    throw error
+  }
+}
+function commitFailure(error: unknown, mode: 'create' | 'replace' | 'restore'): never {
+  if (error instanceof RuntimeError) throw error
+  const code = (error as NodeJS.ErrnoException)?.code
+  if (mode === 'create' && code === 'EEXIST') throw new RuntimeError('ALREADY_EXISTS', 'Destination already exists; nothing was replaced.')
+  const previous = mode === 'restore' ? 'The restore snapshot is still available.' : 'The result is still in the task workspace.'
+  const reason = code === 'ENOSPC' ? 'No space left on device' : code || 'I/O error'
+  throw new RuntimeError('SAVE_FAILED', `Could not publish the file (${reason}). ${previous}`)
+}
+function snapshotFolder(root: string, scope: ConversationScope): string {
+  return join(root, createHash('sha256').update(scopeKey(scope)).digest('hex'))
+}
+function readSnapshotMetadata(dir: string, id: string, scope: ConversationScope): { meta: SnapshotMeta; pending: boolean } {
+  const published = join(dir, 'meta.json')
+  const pending = !existsSync(published)
+  const path = pending ? join(dir, 'pending.json') : published
+  if (!existsSync(path)) throw new RuntimeError('RESOURCE_NOT_FOUND', 'No such snapshot for this conversation.')
+  try {
+    if (!same(canonicalPath(dir), resolve(dir)) || !same(canonicalPath(path), resolve(path)) ||
+        plainVersion(path, 'Restore snapshot metadata').size > BigInt(maxSnapshotMetaBytes))
+      throw new RuntimeError('CONFLICT', 'Snapshot metadata cannot be verified.')
+    const meta = JSON.parse(readFileSync(path, 'utf8')) as SnapshotMeta
+    if (meta.conversation !== scopeKey(scope) || meta.snapshotId !== id) throw new RuntimeError('CAPABILITY_DENIED', 'Snapshot belongs to another conversation.')
+    if (typeof meta.originalPath !== 'string' || !isAbsolute(meta.originalPath) ||
+        typeof meta.committedSha256 !== 'string' || !hashPattern.test(meta.committedSha256) ||
+        typeof meta.previousSha256 !== 'string' || !hashPattern.test(meta.previousSha256))
+      throw new RuntimeError('CONFLICT', 'Snapshot metadata cannot be verified.')
+    return { meta, pending }
+  } catch (error) {
+    if (error instanceof RuntimeError) throw error
+    throw new RuntimeError('CONFLICT', 'Snapshot metadata cannot be verified.')
   }
 }
 
 /** Install a staged candidate only if the on-disk base still matches, retaining the previous bytes. */
 export function replaceFileWithSnapshot(snapshotRoot: string, scope: ConversationScope, destination: string,
   temp: string, expected: string, sha256: string, beforeReplace?: (snapshotId: string) => void): string {
-  assertPlainFile(destination, 'Replace target')
+  const base = plainVersion(destination, 'Replace target'), staged = plainVersion(temp, 'Staged review output')
   const current = sha256File(destination)
   if (current !== expected)
-    throw new RuntimeError('CONFLICT', 'The destination changed after it was imported; import it again and reapply your changes.')
+    throw new RuntimeError('CONFLICT', 'The destination changed after it was read; reopen the review.')
+  if (sha256File(temp) !== sha256)
+    throw new RuntimeError('CONFLICT', 'The staged review output no longer matches the proposed result.')
   const snapshotId = randomUUID()
-  const snapshotDir = join(snapshotRoot, createHash('sha256').update(scopeKey(scope)).digest('hex'), snapshotId)
-  mkdirSync(snapshotDir, { recursive: true })
-  copyFileSync(destination, join(snapshotDir, 'previous'), constants.COPYFILE_EXCL)
-  const meta: SnapshotMeta = {
-    snapshotId,
-    conversation: scopeKey(scope),
-    originalPath: destination,
-    previousSha256: current,
-    committedSha256: sha256,
-    createdAt: new Date().toISOString(),
+  const folder = snapshotFolder(snapshotRoot, scope)
+  mkdirSync(folder, { recursive: true, mode: 0o700 })
+  const snapshotDir = join(folder, snapshotId)
+  mkdirSync(snapshotDir, { mode: 0o700 })
+  const previous = join(snapshotDir, 'previous'), pending = join(snapshotDir, 'pending.json')
+  let receiptMayExist = false
+  try {
+    copyFileSync(destination, previous, constants.COPYFILE_EXCL)
+    const fd = openSync(previous, 'r+')
+    try { fsyncSync(fd) } finally { closeSync(fd) }
+    if (sha256File(previous) !== current) throw new RuntimeError('CONFLICT', 'The destination changed during snapshot creation.')
+    const meta: SnapshotMeta = {
+      snapshotId, conversation: scopeKey(scope), originalPath: destination,
+      previousSha256: current, committedSha256: sha256, createdAt: new Date().toISOString(),
+      stagedIdentity: identityOf(staged),
+    }
+    writeFileSync(pending, JSON.stringify(meta), { flag: 'wx', mode: 0o600, flush: true })
+    // A callback can persist an applying receipt before throwing. Preserve the verified
+    // snapshot if a receipt might now refer to it; pending alone does not prove publication.
+    receiptMayExist = beforeReplace !== undefined
+    beforeReplace?.(snapshotId)
+    verifyVersion(destination, base, 'Review target')
+    verifyVersion(temp, staged, 'Staged review output')
+    renameSync(temp, destination)
+    try { renameSync(pending, join(snapshotDir, 'meta.json')) } catch { /* the verified pending journal survives the commit */ }
+    return snapshotId
+  } catch (error) {
+    if (!receiptMayExist) {
+      for (const owned of [pending, previous]) try { unlinkSync(owned) } catch {}
+      try { rmdirSync(snapshotDir) } catch {}
+    }
+    throw error
   }
-  writeFileSync(join(snapshotDir, 'meta.json'), JSON.stringify(meta), { flag: 'wx' })
-
-  beforeReplace?.(snapshotId)
-  assertPlainFile(destination, 'Replace target')
-  if (sha256File(destination) !== current) throw new RuntimeError('CONFLICT', 'The destination changed during the commit.')
-  renameSync(temp, destination)
-  return snapshotId
 }
 
 export function createFileBroker(options: FileBrokerOptions) {
@@ -141,15 +261,136 @@ export function createFileBroker(options: FileBrokerOptions) {
     return decision.path
   }
 
-  function importFile(scope: ConversationScope, source: string, destination: string): { source: string; path: string; bytes: number; sha256: string } {
-    assertPlainFile(source, 'Import source')
-    mkdirSync(dirname(destination), { recursive: true })
-    if (existsSync(destination)) assertPlainFile(destination, 'Import destination')
+  async function stageImport(source: string, destination: string, context: RuntimeToolContext, directory: boolean) {
+    const policy = options.policyFor(context.scope)
+    const targetKey = pathKey(destination)
+    const relativeTarget = relative(source, destination)
+    if (directory && (!relativeTarget || (!isAbsolute(relativeTarget) && relativeTarget !== '..' && !relativeTarget.startsWith('..' + sep)))) {
+      throw new RuntimeError('INVALID_ARGUMENT', 'Choose an import destination outside the source directory.')
+    }
+    if (existsSync(destination)) throw new RuntimeError('ALREADY_EXISTS', 'Import destination exists. Choose a new workspace name.')
+    await mkdir(dirname(destination), { recursive: true })
+    const stageDir = await mkdtemp(join(dirname(destination), '.neuprose-import-'))
+    const stage = join(stageDir, 'content')
+    const files: Array<{source: string; path: string; bytes: number; sha256: string}> = []
+    const skippedLinks: string[] = []
+    let total = 0
+    const copy = async (src: string, out: string, final: string) => {
+      assertActive(context, 'import files')
+      policy.check(src, 'read')
+      if (files.length >= MAX_IMPORT_FILES) throw new RuntimeError('PAYLOAD_LIMIT', 'Too many files to import.')
+      assertPlainFile(src, 'Import source')
+      const reader = await open(src, 'r')
+      try {
+        const info = await reader.stat()
+        if (!info.isFile() || info.nlink > 1 || info.size > MAX_FILE_BYTES || total + info.size > MAX_IMPORT_BYTES)
+          throw new RuntimeError('PAYLOAD_LIMIT', 'Unsupported file or import size limit reached.')
+        const writer = await open(out, 'wx', 0o600)
+        try {
+          const hash = createHash('sha256')
+          let bytes = 0
+          // Bounded chunks leave the main event loop free for cancel requests and desktop events.
+          const chunk = Buffer.allocUnsafe(256 * 1024)
+          for (;;) {
+            assertActive(context, 'import files')
+            const { bytesRead } = await reader.read(chunk, 0, chunk.length, null)
+            if (!bytesRead) break
+            bytes += bytesRead; total += bytesRead
+            if (bytes > MAX_FILE_BYTES || total > MAX_IMPORT_BYTES) throw new RuntimeError('PAYLOAD_LIMIT', 'Import size limit reached.')
+            const valid = chunk.subarray(0, bytesRead)
+            hash.update(valid)
+            await writer.writeFile(valid)
+          }
+          await writer.sync()
+          files.push({ source: src, path: final, bytes, sha256: hash.digest('hex') })
+        } finally { await writer.close() }
+      } finally { await reader.close() }
+    }
+    const walk = async (src: string, out: string, final: string) => {
+      await mkdir(out)
+      for await (const ent of await opendir(src)) {
+        assertActive(context, 'import files')
+        const child = join(src, ent.name)
+        if (ent.isSymbolicLink()) { skippedLinks.push(child); continue }
+        const checked = policy.check(child, 'read').path
+        if (!same(checked, child)) throw new RuntimeError('CONFLICT', 'An import source moved.')
+        if (ent.isDirectory()) await walk(checked, join(out, ent.name), join(final, ent.name))
+        else if (ent.isFile()) await copy(checked, join(out, ent.name), join(final, ent.name))
+      }
+    }
+    try {
+      if (directory) await walk(source, stage, destination)
+      else await copy(source, stage, destination)
+      assertActive(context, 'import files')
+      if (pathKey(workspaceTarget(context.scope, destination)) !== targetKey)
+        throw new RuntimeError('CONFLICT', 'Import destination moved.')
+      if (existsSync(destination)) throw new RuntimeError('ALREADY_EXISTS', 'Import destination already exists.')
+      // No awaits between final conflict check and publication; no partial individual files are exposed.
+      if (directory) renameSync(stage, destination)
+      else linkSync(stage, destination)
+      for (const f of files) importsOf(context.scope).set(pathKey(f.source), f.sha256)
+      return { operationId: `import:${randomUUID()}`, files, ...(skippedLinks.length ? { skippedLinks } : {}) }
+    } finally {
+      // Only this invocation's uniquely created directory: never remove a published destination.
+      await rm(stageDir, { recursive: true, force: true }).catch(() => {})
+    }
+  }
 
-    copyFileSync(source, destination)
-    const sha256 = sha256File(destination)
-    importsOf(scope).set(pathKey(source), sha256)
-    return { source, path: destination, bytes: statSync(destination).size, sha256 }
+  const publishingPaths = new Set<string>()
+  async function withPublication<T>(destination: string, run: () => Promise<T>): Promise<T> {
+    const key = pathKey(destination)
+    if (publishingPaths.has(key)) throw new RuntimeError('CONFLICT', 'Another publication for this target is in progress.')
+    publishingPaths.add(key)
+    try { return await run() } finally { publishingPaths.delete(key) }
+  }
+
+  function assertClosed(open: readonly string[] | undefined, destination: string, verb: 'commit' | 'restore'): void {
+    if (open?.some(path => {
+      try { return same(canonicalPath(path), destination) } catch { return false }
+    })) throw new RuntimeError('CAPABILITY_DENIED', 'This document is open in an editor; ' +
+      (verb === 'commit' ? 'save it with office_save.' : 'restore through the editor.'))
+  }
+
+  async function requireClosed(destination: string, verb: 'commit' | 'restore'): Promise<void> {
+    assertClosed(options.openDocumentPathsSnapshot?.() ?? await options.openDocumentPaths?.(), destination, verb)
+  }
+
+  function checkAllowed(context: RuntimeToolContext, file: string, expected: string, right: AccessRight): void {
+    const checked = options.policyFor(context.scope).check(file, right).path
+    if (!same(checked, expected)) throw new RuntimeError('CONFLICT', 'The file location changed before publication.')
+  }
+
+  async function prepareSnapshot(context: RuntimeToolContext, destination: string, expected: string,
+    committed: FileVersion & { staged: BigIntStats }, guard: () => void) {
+    guard()
+    await mkdir(options.snapshotRoot, { recursive: true })
+    const folder = snapshotFolder(canonicalPath(options.snapshotRoot), context.scope)
+    await mkdir(folder, { recursive: true })
+    if (!same(canonicalPath(folder), folder)) throw new RuntimeError('CAPABILITY_DENIED', 'Snapshot storage must not follow links.')
+    const snapshotId = randomUUID(), dir = join(folder, snapshotId)
+    await mkdir(dir, { mode: 0o700 })
+    const previous = join(dir, 'previous'), pending = join(dir, 'pending.json'), metaPath = join(dir, 'meta.json')
+    const cleanup = async () => {
+      await unlink(pending).catch(() => {})
+      await unlink(previous).catch(() => {})
+      await rmdir(dir).catch(() => {})
+    }
+    try {
+      checkAllowed(context, destination, destination, 'replace')
+      const base = await stageFile(destination, previous, 'Replace target', guard)
+      if (base.sha256 !== expected) throw new RuntimeError('CONFLICT', 'The destination changed after it was imported; import it again and reapply.')
+      const meta: SnapshotMeta = {
+        snapshotId, conversation: scopeKey(context.scope), originalPath: destination,
+        previousSha256: base.sha256, committedSha256: committed.sha256, createdAt: new Date().toISOString(),
+        stagedIdentity: identityOf(committed.staged),
+      }
+      const journal = await ownedOutput(pending)
+      try { await journal.writeFile(JSON.stringify(meta)); await journal.sync() } finally { await journal.close() }
+      return { snapshotId, base, cleanup, finalize: () => renameSync(pending, metaPath) }
+    } catch (error) {
+      await cleanup()
+      throw error
+    }
   }
 
   function tools(_target: ResolvedScope): RuntimeToolDefinition[] {
@@ -170,9 +411,9 @@ export function createFileBroker(options: FileBrokerOptions) {
       },
       {
         name: 'files_import',
-        effect: 'read',
+        effect: 'write',
         description:
-          'Copy a file or folder from an authorized location (home-screen folders, the open document or its folder) into the task workspace so scripts can process it. Always an independent copy, never a link. Records the file version so files_commit can detect later external changes.',
+          'Copy a file or folder from an authorized location (home-screen folders, the open document or its folder) into the task workspace so scripts can process it. Creates a new independent workspace copy; rejects existing destinations. Records the file version so files_commit can detect later external changes.',
         inputSchema: {
           type: 'object',
           additionalProperties: false,
@@ -195,32 +436,8 @@ export function createFileBroker(options: FileBrokerOptions) {
           )
           const info = lstatSync(source)
           if (info.isSymbolicLink()) throw new RuntimeError('CAPABILITY_DENIED', 'Links are not followed.')
-          if (info.isFile()) return { operationId: `import:${randomUUID()}`, files: [importFile(context.scope, source, destinationRoot)] }
-          if (!info.isDirectory()) throw new RuntimeError('INVALID_ARGUMENT', 'Only files and folders can be imported.')
-          const files: ReturnType<typeof importFile>[] = []
-          const skipped: string[] = []
-          let total = 0
-          const walk = (dir: string) => {
-            for (const entry of readdirSync(dir, { withFileTypes: true })) {
-              assertActive(context, 'import files')
-              const full = join(dir, entry.name)
-              if (entry.isSymbolicLink()) {
-                skipped.push(full)
-                continue
-              }
-              if (entry.isDirectory()) walk(full)
-              else if (entry.isFile()) {
-
-                const checked = policy.check(full, 'read').path
-                if (files.length >= MAX_IMPORT_FILES) throw new RuntimeError('PAYLOAD_LIMIT', `Folder has more than ${MAX_IMPORT_FILES} files.`)
-                total += lstatSync(checked).size
-                if (total > MAX_IMPORT_BYTES) throw new RuntimeError('PAYLOAD_LIMIT', 'Folder is larger than 2 GB.')
-                files.push(importFile(context.scope, checked, join(destinationRoot, relative(source, checked))))
-              }
-            }
-          }
-          walk(source)
-          return { operationId: `import:${randomUUID()}`, files, ...(skipped.length ? { skippedLinks: skipped } : {}) }
+          if (!info.isFile() && !info.isDirectory()) throw new RuntimeError('INVALID_ARGUMENT', 'Only files and folders can be imported.')
+          return stageImport(source, destinationRoot, context, info.isDirectory())
         },
       },
       {
@@ -266,45 +483,66 @@ export function createFileBroker(options: FileBrokerOptions) {
             return decision.path
           }
           const destination = checkDestination()
-          if ((options.openDocumentPaths ? await options.openDocumentPaths() : []).some((p) => { try { return same(canonicalPath(p), destination) } catch { return false } }))
-            throw new RuntimeError('CAPABILITY_DENIED', 'This document is open in an editor; save it with office_save.')
-          if (!existsSync(dirname(destination))) throw new RuntimeError('RESOURCE_UNAVAILABLE', `Destination folder does not exist: ${dirname(destination)}`)
-          assertActive(context, 'commit files')
-          if (checkDestination() !== destination) throw new RuntimeError('CONFLICT', 'Destination moved during commit.')
-          const temp = join(dirname(destination), `.neuprose-commit-${randomUUID()}.tmp`)
-          try {
-            copyFileSync(source, temp, constants.COPYFILE_EXCL)
-            fsyncPath(temp)
-            const sha256 = sha256File(temp)
-            if (mode === 'create') {
-              if (existsSync(destination)) throw new RuntimeError('ALREADY_EXISTS', `Destination already exists: ${destination}. Use mode "replace".`)
+          const expectedArg = input.expectedSha256
+          if (expectedArg !== undefined && (typeof expectedArg !== 'string' || !hashPattern.test(expectedArg)))
+            throw new RuntimeError('INVALID_ARGUMENT', 'expectedSha256 must be a 64-character hexadecimal SHA-256.')
+          const expected = mode === 'replace'
+            ? (typeof expectedArg === 'string' ? expectedArg.toLowerCase() : importsOf(context.scope).get(pathKey(destination))) : undefined
+          if (mode === 'replace' && !expected)
+            throw new RuntimeError('PRECONDITION_REQUIRED', 'Import the file with files_import first, or pass expectedSha256 of the version you intend to replace.')
 
-              try {
+          const guard = () => assertActive(context, 'commit files')
+          return withPublication(destination, async () => {
+            let ownedStage: BigIntStats | undefined, published = false
+            let snapshot: Awaited<ReturnType<typeof prepareSnapshot>> | undefined
+            const temp = join(dirname(destination), `.neuprose-commit-${randomUUID()}.tmp`)
+            try {
+              await requireClosed(destination, 'commit')
+              guard()
+              checkAllowed(context, location, destination, mode)
+              checkAllowed(context, source, source, 'read')
+              if (!existsSync(dirname(destination))) throw new RuntimeError('RESOURCE_UNAVAILABLE', 'Destination folder does not exist.')
+              if (mode === 'replace' && !existsSync(destination))
+                throw new RuntimeError('RESOURCE_UNAVAILABLE', 'Nothing to replace at this destination.')
+              const staged = await stageFile(source, temp, 'Commit source', guard)
+              ownedStage = staged.staged
+              if (mode === 'replace') snapshot = await prepareSnapshot(context, destination, expected!, staged, guard)
+              await requireClosed(destination, 'commit')
+
+              // Final authorization and identity checks, with no yield before publication.
+              guard()
+              if (!same(checkDestination(), destination)) throw new RuntimeError('CONFLICT', 'Destination moved during commit.')
+              const latestSource = options.policyFor(context.scope).check(source, 'read')
+              if (latestSource.grant.kind !== 'workspace' || !same(latestSource.path, source))
+                throw new RuntimeError('CAPABILITY_DENIED', 'Commit sources must remain in the task workspace.')
+              verifyVersion(source, staged.version, 'Commit source')
+              verifyVersion(temp, staged.staged, 'Staging file')
+              assertClosed(options.openDocumentPathsSnapshot?.(), destination, 'commit')
+              if (snapshot) {
+                verifyVersion(destination, snapshot.base.version, 'Replace target')
+                renameSync(temp, destination)
+                ownedStage = undefined  // The temporary name no longer belongs to this operation.
+              } else {
+                // Exclusive hard link publishes complete bytes, or fails without creating a partial file.
                 linkSync(temp, destination)
-              } catch (error) {
-                if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new RuntimeError('ALREADY_EXISTS', `Destination already exists: ${destination}`)
-                copyFileSync(temp, destination, constants.COPYFILE_EXCL)
               }
-              return { operationId: `commit:${randomUUID()}`, mode, destination, savedPath: destination, sha256, bytes: statSync(destination).size }
-            }
-            if (!existsSync(destination)) throw new RuntimeError('RESOURCE_UNAVAILABLE', `Nothing to replace at ${destination}. Use mode "create".`)
-            assertPlainFile(destination, 'Replace target')
-            const expected =
-              typeof input.expectedSha256 === 'string' ? input.expectedSha256.toLowerCase() : importsOf(context.scope).get(pathKey(destination))
-            if (!expected)
-              throw new RuntimeError('PRECONDITION_REQUIRED', 'Import the file with files_import first, or pass expectedSha256 of the version you intend to replace.')
-            const snapshotId = replaceFileWithSnapshot(options.snapshotRoot, context.scope, destination, temp, expected, sha256)
-            importsOf(context.scope).set(pathKey(destination), sha256)
-            return { operationId: `commit:${randomUUID()}`, mode, destination, savedPath: destination, sha256, bytes: statSync(destination).size, snapshotId }
-          } finally {
-            if (existsSync(temp)) {
-              try {
-                unlinkSync(temp)
-              } catch {
-
+              published = true
+              let snapshotPending = false
+              if (snapshot) {
+                importsOf(context.scope).set(pathKey(destination), staged.sha256)
+                try { snapshot.finalize() } catch { snapshotPending = true }
               }
+              return {
+                operationId: `commit:${randomUUID()}`, mode, destination, savedPath: destination,
+                sha256: staged.sha256, bytes: staged.bytes,
+                ...(snapshot ? { snapshotId: snapshot.snapshotId, ...(snapshotPending ? { snapshotPending } : {}) } : {}),
+              }
+            } catch (error) { return commitFailure(error, mode) }
+            finally {
+              discardOwnedStage(temp, ownedStage)
+              if (snapshot && !published) await snapshot.cleanup()
             }
-          }
+          })
         },
       },
       {
@@ -322,25 +560,45 @@ export function createFileBroker(options: FileBrokerOptions) {
           objectInput(input, ['snapshotId'])
           assertActive(context, 'restore files')
           const id = stringArg(input.snapshotId, 'snapshotId')
-          if (!/^[0-9a-f-]{36}$/.test(id)) throw new RuntimeError('INVALID_ARGUMENT', 'Invalid snapshotId.')
-          const dir = join(options.snapshotRoot, createHash('sha256').update(scopeKey(context.scope)).digest('hex'), id)
-          if (!existsSync(join(dir, 'meta.json'))) throw new RuntimeError('RESOURCE_NOT_FOUND', 'No such snapshot for this conversation.')
-          const meta = JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8')) as SnapshotMeta
-          if (meta.conversation !== scopeKey(context.scope)) throw new RuntimeError('CAPABILITY_DENIED', 'Snapshot belongs to another conversation.')
+          if (!snapshotIdPattern.test(id)) throw new RuntimeError('INVALID_ARGUMENT', 'Invalid snapshotId.')
+          const dir = join(snapshotFolder(canonicalPath(options.snapshotRoot), context.scope), id)
+          const { meta, pending } = readSnapshotMetadata(dir, id, context.scope)
           const destination = options.policyFor(context.scope).check(meta.originalPath, 'replace').path
-          if ((await options.openDocumentPaths?.())?.some(path => same(canonicalPath(path), destination)))
-            throw new RuntimeError('CAPABILITY_DENIED', 'This document is open in an editor; restore through the editor.')
-          assertActive(context, 'restore files')
-          if (options.policyFor(context.scope).check(meta.originalPath, 'replace').path !== destination)
-            throw new RuntimeError('CONFLICT', 'Restore destination moved.')
-          assertPlainFile(destination, 'Restore target')
-          if (sha256File(destination) !== meta.committedSha256)
-            throw new RuntimeError('CONFLICT', 'The file changed after the commit; restore refused to avoid losing those changes.')
-          const temp = join(dirname(destination), `.neuprose-restore-${randomUUID()}.tmp`)
-          copyFileSync(join(dir, 'previous'), temp, constants.COPYFILE_EXCL)
-          renameSync(temp, destination)
-          importsOf(context.scope).set(pathKey(destination), meta.previousSha256)
-          return { operationId: `restore:${randomUUID()}`, restored: destination, sha256: meta.previousSha256 }
+          const source = join(dir, 'previous')
+          const guard = () => assertActive(context, 'restore files')
+          return withPublication(destination, async () => {
+            let ownedStage: BigIntStats | undefined
+            const temp = join(dirname(destination), `.neuprose-restore-${randomUUID()}.tmp`)
+            try {
+              await requireClosed(destination, 'restore')
+              guard()
+              checkAllowed(context, meta.originalPath, destination, 'replace')
+              const current = await readVersion(destination, 'Restore target', guard)
+              const identity = identityOf(current.version)
+              if (current.sha256 !== meta.committedSha256 || (pending &&
+                  (!meta.stagedIdentity || identity.ino === '0' ||
+                    identity.dev !== meta.stagedIdentity.dev || identity.ino !== meta.stagedIdentity.ino)))
+                throw new RuntimeError('CONFLICT', 'The current file cannot be verified as this snapshot’s committed version.')
+              if (!same(canonicalPath(source), source)) throw new RuntimeError('CAPABILITY_DENIED', 'Restore snapshots cannot follow links.')
+              const staged = await stageFile(source, temp, 'Restore snapshot', guard)
+              ownedStage = staged.staged
+              if (staged.sha256 !== meta.previousSha256) throw new RuntimeError('CONFLICT', 'The saved snapshot bytes do not match its metadata.')
+              await requireClosed(destination, 'restore')
+
+              // Never restore over an edit, revoked target, or stale snapshot.
+              guard()
+              checkAllowed(context, meta.originalPath, destination, 'replace')
+              verifyVersion(destination, current.version, 'Restore target')
+              verifyVersion(source, staged.version, 'Restore snapshot')
+              verifyVersion(temp, staged.staged, 'Staging file')
+              assertClosed(options.openDocumentPathsSnapshot?.(), destination, 'restore')
+              renameSync(temp, destination)
+              ownedStage = undefined
+              importsOf(context.scope).set(pathKey(destination), meta.previousSha256)
+              return { operationId: `restore:${randomUUID()}`, restored: destination, sha256: meta.previousSha256 }
+            } catch (error) { return commitFailure(error, 'restore') }
+            finally { discardOwnedStage(temp, ownedStage) }
+          })
         },
       },
     ]

@@ -1,3 +1,4 @@
+import { loadElectronAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
 import type { DeepSeekAccountService } from './deepseek-account'
 import { cancelledStart, waitForRuntime, type StartControlledAdapter } from '../../../../packages/agent-runtime/src/runtime-start-control'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -18,9 +19,7 @@ import { open as openSourceFile } from 'node:fs/promises'
 import { readPdfOcrReviews } from '../../../pdf/src/main/ocr-review-store'
 import { readAgentSourceSnapshot, readAgentPdfPage } from './agent-source-snapshot'
 import {
-  defaultAiSettings,
   aiSettingsForAgentTask,
-  resolveAiSettings,
   resolveProfileCredential,
   getProviderAdapter,
   chatForProvider,
@@ -290,6 +289,7 @@ export interface DocumentAgentHost {
     synced: boolean
   }>
   listOpenDocuments?(): Promise<readonly QuickOpenDocumentInfo[]>
+  openDocumentPathsSnapshot?(): readonly string[]
   isDocumentDirty?(wc: WebContents): Promise<boolean> | boolean
   listRecentFiles?(): readonly string[]
   listStarredFiles?(): readonly string[]
@@ -306,12 +306,7 @@ export interface DocumentAgentHost {
 }
 
 function readSettings(userData: string): AiSettings {
-  const file = join(userData, 'ai-settings.json')
-  if (!existsSync(file)) return defaultAiSettings()
-  const bytes = readFileSync(file)
-  if (bytes.length > 2 * 1024 * 1024)
-    throw new RuntimeError('INVALID_ARGUMENT', 'Model settings exceed the application limit')
-  return resolveAiSettings(JSON.parse(bytes.toString('utf8')), defaultAiSettings())
+  return loadElectronAiSettings(join(userData, 'ai-settings.json'))
 }
 
 export function dshProviderFromSettings(
@@ -811,6 +806,7 @@ export function installDocumentAgentRuntime(options: DocumentAgentHost): {
     policyFor,
     projectDirectory,
     workspaceFor: (scope) => adapter.workspaceDirectory(scope),
+    openDocumentPathsSnapshot: options.openDocumentPathsSnapshot,
     openDocumentPaths: async () =>
       ((await options.listOpenDocuments?.()) ?? []).map((doc) => doc.filePath).filter((p): p is string => typeof p === 'string'),
     isAborted: (context) => Boolean(focusRuns.get(context.runId)?.context.signal.aborted),

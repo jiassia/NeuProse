@@ -4,8 +4,7 @@ import {
   imageGenerationAvailable,
   mediaAnalysisAvailable,
 } from '@neuprose/ai-provider'
-import { readAiSettingsFile } from '@neuprose/ai-search'
-import { aiSettingsPath, prepareCloud } from '../cloud'
+import { aiSettingsPath, cliAiSettingsSource, prepareCloud } from '../cloud'
 import type { CommandDef } from '../registry'
 import { appLaunch } from '../resources'
 
@@ -16,7 +15,7 @@ export const capabilitiesCommand: CommandDef = {
   usage: 'capabilities',
   async run(_args, ctx) {
     await prepareCloud(ctx.env)
-    const settings = readAiSettingsFile(aiSettingsPath(ctx.env))
+    const settings = await cliAiSettingsSource(ctx.env)()
     const searchProvider = activeSearchProvider(settings)
     const reuseSearch = settings.search?.reuseAiModel === true
     const ai = settings.providers[settings.provider]

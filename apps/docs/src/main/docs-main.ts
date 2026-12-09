@@ -1,3 +1,4 @@
+import { loadElectronAiSettings, updateElectronAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
 import { RendererSaveQueue } from '../../../../packages/electron-utils/src/renderer-save-queue'
 import { grantInlineCompletion, invalidateInlineCompletions, revokeInlineCompletion } from '../../../../packages/electron-utils/src/inline-completion-main'
 import { registerRetiredAgentIpc, rejectLegacyChatWrite } from '@neuprose/electron-utils'
@@ -18,6 +19,7 @@ import {
 } from '../../../../packages/electron-utils/src/agent-workspace-main'
 import {
   appendFileSync,
+  createReadStream,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -123,7 +125,6 @@ import {
   setAiUserAgent,
   setRescueFetch,
   type AiSettings,
-  type LegacyAiSettings,
 } from '@neuprose/ai-provider'
 import { listCodexModels, shutdownCodexAppServers } from '@neuprose/ai-provider/codex-app-server'
 import { listCustomModelsForIpc } from '@neuprose/ai-provider/custom-models'
@@ -163,7 +164,7 @@ import {
   findOpenableDocPath,
   isOpenableDocPath,
 } from '../shared/open-file'
-import { atomicWriteFile } from './atomic-write'
+import { atomicWriteFile, createDocxNoReplace } from './atomic-write'
 import {
   adoptLazyMediaHashes,
   forgetLazyMediaOwner,
@@ -193,7 +194,7 @@ import {
   setDocPassword,
   snapshotDocPassword,
 } from './docx-encryption'
-import { isExternallyModified, type DiskFileState } from './external-change'
+import type { DiskFileState } from './external-change'
 import { copyImageDisplaySize, validCopyImageDataUrl } from './copy-image-guard'
 import {
   printJobOptions,
@@ -3803,12 +3804,15 @@ const pdfWritablePaths = new Map<number, Set<string>>()
 const tornDownWcIds = new Set<number>()
 
 const openDocByWc = new Map<number, string>()
+const openDocEpochByWc = new Map<number, number>()
+let nextOpenDocEpoch = 0
 export function docsFilePath(webContentsId: number): string | undefined {
   return openDocByWc.get(webContentsId)
 }
 
 function rememberOpenDoc(wcId: number, filePath: string): void {
   openDocByWc.set(wcId, filePath)
+  openDocEpochByWc.set(wcId, ++nextOpenDocEpoch)
 }
 
 function docsMediaRoots(wcId: number): string[] {
@@ -3869,6 +3873,7 @@ function dropDocWriter(wcId: number): void {
   docWritablePaths.delete(wcId)
   pdfWritablePaths.delete(wcId)
   openDocByWc.delete(wcId)
+  openDocEpochByWc.delete(wcId)
   for (const p of imageExportTemps.get(wcId) ?? []) void rm(p, { force: true })
   imageExportTemps.delete(wcId)
   imageExportDirs.delete(wcId)
@@ -3881,6 +3886,18 @@ function dropDocWriter(wcId: number): void {
 const docDiskStates = new Map<number, Map<string, DiskFileState>>()
 
 const sha256Hex = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
+
+// Avoid allocating or synchronously reading another whole copy of a large DOCX.
+async function saveTargetDigest(path: string): Promise<string | null> {
+  const digest = createHash('sha256')
+  try {
+    for await (const chunk of createReadStream(path)) digest.update(chunk)
+    return digest.digest('hex')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+}
 
 export async function prepareDocsAgentSave(
   contents: WebContents,
@@ -4032,20 +4049,43 @@ async function rememberDiskState(wcId: number, filePath: string, hash: string): 
   }
 }
 
-async function diskChangedExternally(wcId: number, filePath: string): Promise<boolean> {
-  let current: { mtimeMs: number; size: number } | null
-  try {
-    current = await stat(filePath)
-  } catch {
-    current = null
+function wordPathKey(path: string): string {
+  const canonical = canonicalPathKey(path)
+  return process.platform === 'win32' ? canonical.toLowerCase() : canonical
+}
+
+function assertNoOtherWordOwner(wcId: number, targetPath: string): void {
+  const targetKey = wordPathKey(targetPath)
+  for (const [id, path] of openDocByWc) {
+    if (id !== wcId && !tornDownWcIds.has(id) && wordPathKey(path) === targetKey)
+      throw new Error('SAVE_CONFLICT: the selected Word document is already open in another editor')
   }
-  return isExternallyModified(docDiskStates.get(wcId)?.get(filePath), current, async () => {
-    try {
-      return sha256Hex(await readFile(filePath))
-    } catch {
-      return null
+}
+
+function bindWordDestinationSave(event: IpcMainInvokeEvent) {
+  const sender = event.sender
+  const wcId = sender.id
+  const frame = event.senderFrame
+  const sourcePath = openDocByWc.get(wcId) ?? null
+  const epoch = openDocEpochByWc.get(wcId)
+  const assertSourceCurrent = () => {
+    if (!frame || sender.isDestroyed() || sender.mainFrame !== frame ||
+        tornDownWcIds.has(wcId) || openDocEpochByWc.get(wcId) !== epoch ||
+        (openDocByWc.get(wcId) ?? null) !== sourcePath) {
+      throw new Error('WRITE_EPOCH_REVOKED: Word save no longer belongs to the opened document')
     }
-  })
+  }
+  assertSourceCurrent()
+  return { sender, wcId, sourcePath, assertSourceCurrent }
+}
+
+function enforceWordPasswordSnapshot(
+  wcId: number,
+  captured: ReturnType<typeof snapshotDocPassword>,
+): void {
+  const live = snapshotDocPassword(wcId, captured.sourcePath)
+  if (live.intentRevision !== captured.intentRevision || live.password !== captured.password)
+    throw new Error('SAVE_CONFLICT: Word encryption intent changed before saving')
 }
 
 export function teardownDocsRenderer(contents: WebContents): void {
@@ -4054,8 +4094,10 @@ export function teardownDocsRenderer(contents: WebContents): void {
   tornDownWcIds.add(contents.id)
   releaseSpellIgnores(contents.id)
   forgetLazyMediaOwner(contents.id)
+  openDocEpochByWc.delete(contents.id)
 
-  for (const p of docWritablePaths.get(contents.id) ?? []) clearRecoveryCopy(p)
+  // Destroying a renderer is not consent to discard: crash reloads use this path too.
+  // Successful saves and an explicit Discard are responsible for checkpoint cleanup.
 
   docWritablePaths.delete(contents.id)
   pdfWritablePaths.delete(contents.id)
@@ -4438,30 +4480,21 @@ function persistAiSettingsPatch(operations: unknown, sourceId: unknown): void {
   }
   if (Array.isArray(operations) && operations.length === 0) return
 
-  let stored: unknown
-  try {
-    stored = JSON.parse(readFileSync(SETTINGS_PATH(), 'utf-8')) as unknown
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    stored = {}
-  }
-  if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) {
-    throw new Error('Invalid stored AI settings')
-  }
-  const latest = resolveAiSettings(stored, defaultAiSettings())
-  const updated = applyAiSettingsPatch(latest, operations)
-  const sanitized = sanitizeAiSettings(updated)
-  if (!sanitized) throw new Error('Invalid AI settings patch result')
-  assertAiSettingsPatchResult(operations, updated, sanitized)
-  writeJsonAtomic(SETTINGS_PATH(), sanitized)
+  updateElectronAiSettings(SETTINGS_PATH(), stored => {
+    const latest = resolveAiSettings(stored, defaultAiSettings())
+    const updated = applyAiSettingsPatch(latest, operations)
+    const sanitized = sanitizeAiSettings(updated)
+    if (!sanitized) throw new Error('Invalid AI settings patch result')
+    assertAiSettingsPatchResult(operations, updated, sanitized)
+    return sanitized
+  })
   broadcastAiSettingsChanged(sourceId as string | undefined)
 }
 
 export function registerAiIpc(): void {
   app.once('will-quit', shutdownCodexAppServers)
   ipcMain.handle('ai:get-settings', async (): Promise<AiSettings> => {
-    const stored = readJson<Partial<AiSettings> & LegacyAiSettings>(SETTINGS_PATH(), {})
-    const settings = resolveAiSettings(stored, defaultAiSettings())
+    const settings = loadElectronAiSettings(SETTINGS_PATH())
 
     settings.provider = activeProvider(settings)
     return settings
@@ -4474,7 +4507,7 @@ export function registerAiIpc(): void {
       console.warn('[ai] rejected invalid ai:set-settings payload')
       return
     }
-    writeJsonAtomic(SETTINGS_PATH(), sanitized)
+    updateElectronAiSettings(SETTINGS_PATH(), () => sanitized)
     broadcastAiSettingsChanged()
   })
 
@@ -4505,7 +4538,7 @@ export function registerAiIpc(): void {
   ipcMain.handle('ai:web-search', async (_event, query: string, maxResults?: number) => {
     try {
       return await webSearchTool(
-        SETTINGS_PATH(),
+        () => loadElectronAiSettings(SETTINGS_PATH()),
         String(query),
         typeof maxResults === 'number' ? maxResults : 6,
       )
@@ -4516,7 +4549,7 @@ export function registerAiIpc(): void {
   ipcMain.handle('ai:image-search', async (_event, query: string, maxResults?: number) => {
     try {
       return await imageSearchTool(
-        SETTINGS_PATH(),
+        () => loadElectronAiSettings(SETTINGS_PATH()),
         String(query),
         typeof maxResults === 'number' ? maxResults : 8,
       )
@@ -4536,7 +4569,7 @@ export function registerAiIpc(): void {
         resolved.push(lazy ? `data:${lazy.mime};base64,${lazy.body.toString('base64')}` : url)
       }
       return analyzeMediaTool(
-        SETTINGS_PATH(),
+        () => loadElectronAiSettings(SETTINGS_PATH()),
         {
           mediaUrls: resolved,
           requirements: String(op.requirements ?? ''),
@@ -4571,7 +4604,7 @@ export function registerAiIpc(): void {
     'docs:ai-generate-image',
     (event, op: { prompt?: unknown; aspectRatio?: unknown }) =>
       generateImageTool(
-        SETTINGS_PATH(),
+        () => loadElectronAiSettings(SETTINGS_PATH()),
         {
           prompt: String(op?.prompt ?? ''),
           aspectRatio: op?.aspectRatio ? String(op.aspectRatio) : undefined,
@@ -4968,6 +5001,7 @@ export function registerDocsIpc(): void {
   ipcMain.handle(
     'docs:save',
     async (event, filePath: string, data: ArrayBuffer, auto?: boolean) => {
+      let diskCommitted = false
       let releaseNativeSave: (() => void) | undefined
       try {
         const sourceFrame = event.senderFrame
@@ -4975,6 +5009,7 @@ export function registerDocsIpc(): void {
           throw new Error('CAPABILITY_DENIED: Word save requires its live main frame')
         const frameProcessId = sourceFrame.processId,
           frameRoutingId = sourceFrame.routingId
+        const openEpoch = openDocEpochByWc.get(event.sender.id)
 
         if (typeof filePath !== 'string' || !canDocWrite(event.sender.id, filePath)) {
           return { ok: false, error: 'save target is not an opened document' }
@@ -4983,7 +5018,10 @@ export function registerDocsIpc(): void {
           filePath,
           `docs-gui:${event.sender.id}:${randomUUID()}`,
         )
-        if (await diskChangedExternally(event.sender.id, filePath)) {
+        // Capture the observed version BEFORE the overwrite dialog, not after it.
+        const expectedFileSha256 = await saveTargetDigest(filePath)
+        const recorded = docDiskStates.get(event.sender.id)?.get(filePath)
+        if (recorded && expectedFileSha256 !== recorded.hash) {
 
           if (auto === true) return { ok: false, reason: 'external-modified' }
           const options = {
@@ -5008,7 +5046,6 @@ export function registerDocsIpc(): void {
         }
 
         const passwordState = snapshotDocPassword(event.sender.id, filePath)
-        const expectedFileSha256 = sha256Hex(readFileSync(filePath))
         const assertSaveCurrent = () => {
           if (
             event.sender.isDestroyed() ||
@@ -5018,6 +5055,7 @@ export function registerDocsIpc(): void {
             sourceFrame.routingId !== frameRoutingId ||
             tornDownWcIds.has(event.sender.id) ||
             openDocByWc.get(event.sender.id) !== filePath ||
+            openDocEpochByWc.get(event.sender.id) !== openEpoch ||
             !canDocWrite(event.sender.id, filePath)
           )
             throw new Error(
@@ -5029,23 +5067,25 @@ export function registerDocsIpc(): void {
             currentPassword.password !== passwordState.password
           )
             throw new Error('SAVE_CONFLICT: Word encryption intent changed before saving')
-          if (sha256Hex(readFileSync(filePath)) !== expectedFileSha256)
-            throw new Error('EXTERNAL_MODIFICATION: Word save target changed before saving')
         }
         const { bytes: plain, hashes } = await materializeLazyDocx(Buffer.from(data))
         const bytes = passwordState.password ? encryptDocx(plain, passwordState.password) : plain
         assertSaveCurrent()
         const commitIdentity = await prepareNativeSaveIdentity(event.sender, filePath)
-        assertSaveCurrent()
-        await atomicWriteFile(filePath, bytes)
+        await atomicWriteFile(filePath, bytes, async () => {
+          if (await saveTargetDigest(filePath) !== expectedFileSha256)
+            throw new Error('EXTERNAL_MODIFICATION: Word save target changed before saving')
+          assertSaveCurrent()
+        })
+        diskCommitted = true
         commitIdentity()
 
         if (tornDownWcIds.has(event.sender.id)) {
-          return { ok: false, error: 'save target is not an opened document' }
+          return { ok: false, committed: true, path: filePath, error: 'Word file was saved; its editor is no longer open' }
         }
         await rememberDiskState(event.sender.id, filePath, sha256Hex(bytes))
         if (tornDownWcIds.has(event.sender.id)) {
-          return { ok: false, error: 'save target is not an opened document' }
+          return { ok: false, committed: true, path: filePath, error: 'Word file was saved; its editor is no longer open' }
         }
         pointLazyMediaAt(
           hashes,
@@ -5067,7 +5107,9 @@ export function registerDocsIpc(): void {
           ...reissuedDoc(!!passwordState.password, hashes, plain),
         }
       } catch (err) {
-        return { ok: false, error: String(err) }
+        return diskCommitted
+          ? { ok: false, committed: true, path: filePath, error: 'Word file was saved; follow-up failed: ' + String(err) }
+          : { ok: false, error: String(err) }
       } finally {
         releaseNativeSave?.()
       }
@@ -5076,25 +5118,23 @@ export function registerDocsIpc(): void {
 
   ipcMain.handle('docs:write-recovery', async (event, filePath: string, data: ArrayBuffer) => {
     try {
-      if (tornDownWcIds.has(event.sender.id)) return { ok: false }
-      if (typeof filePath !== 'string' || !canDocWrite(event.sender.id, filePath))
+      const { wcId, sourcePath, assertSourceCurrent } = bindWordDestinationSave(event)
+      if (typeof filePath !== 'string' || sourcePath !== filePath || !canDocWrite(wcId, filePath))
         return { ok: false }
-
-      const epoch = recoveryClearEpochs.get(filePath) ?? 0
+      const epoch = (recoveryClearEpochs.get(filePath) ?? 0) + 1
+      recoveryClearEpochs.set(filePath, epoch)
       await mkdir(recoveryDir(), { recursive: true })
 
-      const bytes = prepareRecoveryDocx(event.sender.id, filePath, Buffer.from(data))
+      // Checkpoints must survive process restarts and later replacement of the
+      // source DOCX, so never persist process-local image references to disk.
+      const { bytes: plain } = await materializeLazyDocx(Buffer.from(data))
+      const bytes = prepareRecoveryDocx(wcId, filePath, plain)
       if (!bytes) return { ok: false }
-      await atomicWriteFile(recoveryPathFor(filePath), bytes)
-
-      if (
-        tornDownWcIds.has(event.sender.id) ||
-        !canDocWrite(event.sender.id, filePath) ||
-        (recoveryClearEpochs.get(filePath) ?? 0) !== epoch
-      ) {
-        clearRecoveryCopy(filePath)
-        return { ok: false }
-      }
+      await atomicWriteFile(recoveryPathFor(filePath), bytes, () => {
+        assertSourceCurrent()
+        if (!canDocWrite(wcId, filePath) || recoveryClearEpochs.get(filePath) !== epoch)
+          throw new Error('WRITE_EPOCH_REVOKED: stale Word recovery checkpoint')
+      })
       return { ok: true }
     } catch {
       return { ok: false }
@@ -5204,24 +5244,11 @@ export function registerDocsIpc(): void {
   ipcMain.handle(
     'docs:save-as',
     async (event, defaultName: string, data: ArrayBuffer, sourcePath?: string | null) => {
-      const sender = event.sender
-      const wcId = sender.id
-      if (tornDownWcIds.has(wcId)) return { ok: false }
-      const sourceFrame = event.senderFrame
-      const boundSourcePath = openDocByWc.get(wcId) ?? null
+      let authority: ReturnType<typeof bindWordDestinationSave>
+      try { authority = bindWordDestinationSave(event) }
+      catch (error) { return { ok: false, error: String(error) } }
+      const { sender, wcId, sourcePath: boundSourcePath, assertSourceCurrent } = authority
       const copyHook = docsSaveAsCopyHook
-      const assertSourceCurrent = () => {
-        if (
-          sender.isDestroyed() ||
-          sender.mainFrame !== sourceFrame ||
-          tornDownWcIds.has(wcId) ||
-          (openDocByWc.get(wcId) ?? null) !== boundSourcePath
-        ) {
-          throw new Error(
-            'WRITE_EPOCH_REVOKED: Word Save As no longer belongs to the opened document',
-          )
-        }
-      }
       const result = await saveDialog(event, {
         title: tm('dlgSaveAs'),
         defaultPath: saveAsSuggestion(
@@ -5232,6 +5259,7 @@ export function registerDocsIpc(): void {
       })
       if (result.canceled || !result.filePath) return { ok: false }
 
+      let diskCommitted = false
       let releaseNativeSave: (() => void) | undefined
       try {
         assertSourceCurrent()
@@ -5240,33 +5268,37 @@ export function registerDocsIpc(): void {
           targetPath,
           `docs-save-as:${wcId}:${randomUUID()}`,
         )
-        const passwordState = snapshotDocPassword(
-          wcId,
-          boundSourcePath ?? (typeof sourcePath === 'string' && sourcePath ? sourcePath : null),
-        )
+        // Pin both present and absent targets after the picker returns.
+        assertNoOtherWordOwner(wcId, targetPath)
+        const originalTargetHash = await saveTargetDigest(targetPath)
+        const passwordState = snapshotDocPassword(wcId, boundSourcePath)
         const { bytes: plain, hashes } = await materializeLazyDocx(Buffer.from(data))
         const bytes = passwordState.password ? encryptDocx(plain, passwordState.password) : plain
         const saveAsCopy = await copyHook?.shouldSaveAsCopy(sender, boundSourcePath)
         assertSourceCurrent()
-        const pathKey = (path: string) => {
-          const key = canonicalPathKey(path)
-          return process.platform === 'win32' ? key.toLowerCase() : key
-        }
-        const targetKey = copyHook ? pathKey(targetPath) : null
-        const sameSource =
-          targetKey !== null && boundSourcePath !== null && targetKey === pathKey(boundSourcePath)
+        const sameSource = boundSourcePath !== null &&
+          wordPathKey(targetPath) === wordPathKey(boundSourcePath)
+        const openedHash = boundSourcePath && docDiskStates.get(wcId)?.get(boundSourcePath)?.hash
+        if (sameSource && openedHash && openedHash !== originalTargetHash)
+          throw new Error('EXTERNAL_MODIFICATION: choose a new name or use Save to confirm overwrite')
         if (saveAsCopy && sameSource) {
           throw new Error('SAVE_CONFLICT: choose a different path for the Word copy')
         }
-        if (
-          saveAsCopy &&
-          [...openDocByWc].some(
-            ([id, path]) => id !== wcId && !tornDownWcIds.has(id) && targetKey === pathKey(path),
-          )
-        ) {
-          throw new Error('SAVE_CONFLICT: choose a Word copy path that is not already open')
+        const assertPublish = () => {
+          assertSourceCurrent()
+          assertNoOtherWordOwner(wcId, targetPath)
+          enforceWordPasswordSnapshot(wcId, passwordState)
         }
-        await atomicWriteFile(targetPath, bytes)
+        if (originalTargetHash === null) {
+          await createDocxNoReplace(targetPath, bytes, assertPublish)
+        } else {
+          await atomicWriteFile(targetPath, bytes, async () => {
+            if (await saveTargetDigest(targetPath) !== originalTargetHash)
+              throw new Error('EXTERNAL_MODIFICATION: Word Save As target changed before saving')
+            assertPublish()
+          })
+        }
+        diskCommitted = true
         const diskStat = saveAsCopy ? null : await stat(targetPath).catch(() => null)
         const keepSource =
           saveAsCopy || (!sameSource && (await copyHook?.shouldSaveAsCopy(sender, boundSourcePath)))
@@ -5289,6 +5321,7 @@ export function registerDocsIpc(): void {
         }
         pointLazyMediaAt(hashes, targetPath, wcId, passwordState.password ? plain : undefined)
         const passwordIntentPending = commitDocPasswordSave(wcId, passwordState, targetPath)
+        if (sameSource) clearRecoveryCopy(targetPath)
         pushRecent(targetPath)
 
         const savedPath = notifyFileSaved(sender, targetPath)
@@ -5299,56 +5332,71 @@ export function registerDocsIpc(): void {
           ...reissuedDoc(!!passwordState.password, hashes, plain),
         }
       } catch (err) {
-        return { ok: false, error: String(err) }
+        return diskCommitted
+          ? { ok: false, committed: true, path: result.filePath, error: 'Word file was saved; follow-up failed: ' + String(err) }
+          : { ok: false, error: String(err) }
       } finally {
         releaseNativeSave?.()
       }
     },
   )
 
+  ipcMain.on('docs:bind-blank-save-context', event => {
+    try {
+      const { wcId } = bindWordDestinationSave(event)
+      openDocByWc.delete(wcId)
+      openDocEpochByWc.set(wcId, ++nextOpenDocEpoch)
+      docWritablePaths.delete(wcId)
+      docDiskStates.delete(wcId)
+      forgetLazyMediaOwner(wcId)
+      forgetDocPasswords(wcId)
+      event.returnValue = true
+    } catch {
+      event.returnValue = false
+    }
+  })
+
   ipcMain.handle('docs:save-new', async (event, defaultName: string, data: ArrayBuffer) => {
     let releaseNativeSave: (() => void) | undefined
+    let committedPath: string | undefined
     try {
-
-      if (tornDownWcIds.has(event.sender.id)) return { ok: false }
-      const filePath = uniquePathIn(defaultSaveDir(), defaultName)
-      releaseNativeSave = reserveNativeDocumentSave(
-        filePath,
-        `docs-save-new:${event.sender.id}:${randomUUID()}`,
-      )
-      const passwordState = snapshotDocPassword(event.sender.id, null)
+      const { sender, wcId, sourcePath, assertSourceCurrent } = bindWordDestinationSave(event)
+      if (sourcePath !== null) throw new Error('SAVE_CONFLICT: Word Save New requires an untitled document')
+      if (typeof defaultName !== 'string' || basename(defaultName) !== defaultName ||
+          /[:/\\]/.test(defaultName) || extname(defaultName).toLowerCase() !== '.docx') {
+        throw new Error('Invalid Word destination name')
+      }
+      const defaultDir = defaultSaveDir()
+      const filePath = uniquePathIn(defaultDir, defaultName)
+      releaseNativeSave = reserveNativeDocumentSave(filePath, `docs-save-new:${wcId}:${randomUUID()}`)
+      const passwordState = snapshotDocPassword(wcId, null)
       const { bytes: plain, hashes } = await materializeLazyDocx(Buffer.from(data))
       const bytes = passwordState.password ? encryptDocx(plain, passwordState.password) : plain
-      await atomicWriteFile(filePath, bytes)
-
-      if (tornDownWcIds.has(event.sender.id)) {
-        await unlink(filePath).catch(() => {})
-        return { ok: false }
-      }
-      allowDocWrite(event.sender.id, filePath)
-      rememberOpenDoc(event.sender.id, filePath)
-      await rememberDiskState(event.sender.id, filePath, sha256Hex(bytes))
-      pointLazyMediaAt(
-        hashes,
-        filePath,
-        event.sender.id,
-        passwordState.password ? plain : undefined,
-      )
-      if (tornDownWcIds.has(event.sender.id)) {
-        await unlink(filePath).catch(() => {})
-        return { ok: false }
-      }
-      const passwordIntentPending = commitDocPasswordSave(event.sender.id, passwordState, filePath)
+      await mkdir(defaultDir, { recursive: true })
+      await createDocxNoReplace(filePath, bytes, () => {
+        assertSourceCurrent()
+        assertNoOtherWordOwner(wcId, filePath)
+        enforceWordPasswordSnapshot(wcId, passwordState)
+      })
+      committedPath = filePath
+      assertSourceCurrent()
+      await rememberDiskState(wcId, filePath, sha256Hex(bytes))
+      assertSourceCurrent()
+      allowDocWrite(wcId, filePath)
+      rememberOpenDoc(wcId, filePath)
+      pointLazyMediaAt(hashes, filePath, wcId, passwordState.password ? plain : undefined)
+      const passwordIntentPending = commitDocPasswordSave(wcId, passwordState, filePath)
       pushRecent(filePath)
-      const savedPath = notifyFileSaved(event.sender, filePath)
       return {
         ok: true,
-        path: savedPath,
+        path: notifyFileSaved(sender, filePath),
         passwordIntentPending,
         ...reissuedDoc(!!passwordState.password, hashes, plain),
       }
     } catch (err) {
-      return { ok: false, error: String(err) }
+      return committedPath
+        ? { ok: false, committed: true, path: committedPath, error: 'Word file was saved; follow-up failed: ' + String(err) }
+        : { ok: false, error: String(err) }
     } finally {
       releaseNativeSave?.()
     }
@@ -5364,64 +5412,62 @@ export function registerDocsIpc(): void {
     'docs:save-to',
     async (event, filePath: string, data: ArrayBuffer, overwrite: boolean) => {
       let releaseNativeSave: (() => void) | undefined
+      let committed = false
       try {
-        if (tornDownWcIds.has(event.sender.id)) return { ok: false }
-        if (typeof filePath !== 'string' || !isAbsolute(filePath)) {
-          return { ok: false, error: 'path must be absolute' }
+        const { sender, wcId, sourcePath, assertSourceCurrent } = bindWordDestinationSave(event)
+        if (typeof filePath !== 'string' || !isAbsolute(filePath))
+          throw new Error('path must be absolute')
+        if (extname(filePath).toLowerCase() !== '.docx')
+          throw new Error('path must point to a .docx file')
+        if (!canDocWrite(wcId, filePath)) throw new Error('save target was not authorized')
+        assertNoOtherWordOwner(wcId, filePath)
+        releaseNativeSave = reserveNativeDocumentSave(filePath, `docs-save-to:${wcId}:${randomUUID()}`)
+        const originalTargetHash = await saveTargetDigest(filePath)
+        if (overwrite !== true && originalTargetHash !== null)
+          throw new Error(`file already exists: ${filePath} (pass overwrite:true to replace it)`)
+        if (sourcePath && wordPathKey(sourcePath) === wordPathKey(filePath)) {
+          const openedHash = docDiskStates.get(wcId)?.get(sourcePath)?.hash
+          if (openedHash && openedHash !== originalTargetHash)
+            throw new Error('EXTERNAL_MODIFICATION: the opened Word document changed before saving')
         }
-        if (extname(filePath).toLowerCase() !== '.docx') {
-          return { ok: false, error: 'path must point to a .docx file' }
-        }
-
-        if (!canDocWrite(event.sender.id, filePath)) {
-          return { ok: false, error: 'save target was not authorized' }
-        }
-        releaseNativeSave = reserveNativeDocumentSave(
-          filePath,
-          `docs-save-to:${event.sender.id}:${randomUUID()}`,
-        )
-        const existed = existsSync(filePath)
-        if (!overwrite && existed) {
-          return {
-            ok: false,
-            error: `file already exists: ${filePath} (pass overwrite:true to replace it)`,
-          }
-        }
+        const passwordState = snapshotDocPassword(wcId, sourcePath)
         await mkdir(dirname(filePath), { recursive: true })
-        const passwordState = snapshotDocPassword(event.sender.id, null)
         const { bytes: plain, hashes } = await materializeLazyDocx(Buffer.from(data))
         const bytes = passwordState.password ? encryptDocx(plain, passwordState.password) : plain
-        await atomicWriteFile(filePath, bytes)
-
-        const rollback = async (): Promise<{ ok: false }> => {
-          if (!existed) await unlink(filePath).catch(() => {})
-          return { ok: false }
+        const assertPublish = () => {
+          assertSourceCurrent()
+          if (!canDocWrite(wcId, filePath)) throw new Error('save target was not authorized')
+          assertNoOtherWordOwner(wcId, filePath)
+          enforceWordPasswordSnapshot(wcId, passwordState)
         }
-        if (tornDownWcIds.has(event.sender.id)) return rollback()
-        await rememberDiskState(event.sender.id, filePath, sha256Hex(bytes))
-        pointLazyMediaAt(
-          hashes,
-          filePath,
-          event.sender.id,
-          passwordState.password ? plain : undefined,
-        )
-        if (tornDownWcIds.has(event.sender.id)) return rollback()
-        const passwordIntentPending = commitDocPasswordSave(
-          event.sender.id,
-          passwordState,
-          filePath,
-        )
+        if (originalTargetHash === null) {
+          await createDocxNoReplace(filePath, bytes, assertPublish)
+        } else {
+          await atomicWriteFile(filePath, bytes, async () => {
+            if (await saveTargetDigest(filePath) !== originalTargetHash)
+              throw new Error('EXTERNAL_MODIFICATION: Word save target changed before saving')
+            assertPublish()
+          })
+        }
+        committed = true
+        assertSourceCurrent()
+        await rememberDiskState(wcId, filePath, sha256Hex(bytes))
+        assertSourceCurrent()
+        pointLazyMediaAt(hashes, filePath, wcId, passwordState.password ? plain : undefined)
+        const passwordIntentPending = commitDocPasswordSave(wcId, passwordState, filePath)
+        if (sourcePath && wordPathKey(sourcePath) === wordPathKey(filePath)) clearRecoveryCopy(filePath)
         pushRecent(filePath)
-        rememberOpenDoc(event.sender.id, filePath)
-        notifyFileSaved(event.sender, filePath)
+        rememberOpenDoc(wcId, filePath)
         return {
           ok: true,
-          path: filePath,
+          path: notifyFileSaved(sender, filePath),
           passwordIntentPending,
           ...reissuedDoc(!!passwordState.password, hashes, plain),
         }
       } catch (err) {
-        return { ok: false, error: String(err) }
+        return committed
+          ? { ok: false, committed: true, path: filePath, error: 'Word file was saved; follow-up failed: ' + String(err) }
+          : { ok: false, error: String(err) }
       } finally {
         releaseNativeSave?.()
       }

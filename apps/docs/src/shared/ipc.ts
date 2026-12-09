@@ -315,6 +315,7 @@ export interface McpCommandResult {
 
 export interface McpSaveResult {
   ok: boolean
+  committed?: true
   path?: string
   error?: string
   passwordIntentPending?: boolean
@@ -390,6 +391,7 @@ export interface DesktopApi {
   openDocx(): Promise<OpenDocxResult>
   openDocxPath(path: string): Promise<OpenDocxResult>
   confirmDocumentReplace(): Promise<boolean>
+  bindBlankSaveContext(): boolean
 
   openDocxDecrypt(path: string, password: string): Promise<DecryptOpenResult>
 
@@ -423,8 +425,10 @@ export interface DesktopApi {
     auto?: boolean,
   ): Promise<{
     ok: boolean
+    committed?: true
     error?: string
     reason?: 'external-modified'
+    path?: string
 
     passwordIntentPending?: boolean
 
@@ -458,6 +462,7 @@ export interface DesktopApi {
     sourcePath?: string | null,
   ): Promise<{
     ok: boolean
+    committed?: true
     path?: string
     error?: string
     savedAsCopy?: true
@@ -470,6 +475,7 @@ export interface DesktopApi {
     data: ArrayBuffer,
   ): Promise<{
     ok: boolean
+    committed?: true
     path?: string
     error?: string
     passwordIntentPending?: boolean

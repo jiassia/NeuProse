@@ -4,6 +4,9 @@ import { EditorState, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { ReplaceStep } from '@tiptap/pm/transform'
 import { parseDocText, stripLegacyFencedDivs } from './docText'
 
+import { mapViewSelection } from './view-selection'
+import { rebaseVerifiedSourceMapEdit, type SourceMap } from './sourceSplice'
+
 export interface VisualSourcePosition {
   source: string
   body: string
@@ -41,7 +44,7 @@ function rawOffsetForBody(source: string, bodyOffset: number): number {
 }
 
 /** Locate a cursor only when a trial insertion reproduces the exact ProseMirror document. */
-export function mapVisualSourcePosition(editor: Editor, source: string, state = editor.state): VisualSourcePosition | null {
+export function mapVisualSourcePosition(editor: Editor, source: string, state = editor.state, map?: SourceMap | null): VisualSourcePosition | null {
   if (!editor.markdown || !state.selection.empty) return null
   const { $from } = state.selection
   const parent = $from.parent
@@ -53,20 +56,24 @@ export function mapVisualSourcePosition(editor: Editor, source: string, state = 
   const probe = 'NeuProseInlineProbe314159'
   if (source.includes(probe)) return null
   const expected = state.tr.insertText(probe, $from.pos, $from.pos).doc
-  let start = -1
-  let matches = 0
-  let found = -1
-  while ((start = envelope.body.indexOf(needle, start + 1)) >= 0) {
-    if (++matches > 64) return null
-    const offset = start + $from.parentOffset
-    const next = envelope.body.slice(0, offset) + probe + envelope.body.slice(offset)
-    if (matchesSource(editor, next, expected)) {
-      if (found >= 0) return null
-      found = offset
+  const verify = (offset: number) => matchesSource(editor, envelope.body.slice(0, offset) + probe + envelope.body.slice(offset), expected)
+  const result = (bodyOffset: number) => ({ source, body: envelope.body, bodyOffset, rawOffset: rawOffsetForBody(source, bodyOffset), position: $from.pos })
+  if (map) {
+    const mapped = mapViewSelection(state.doc, map, source, { from: $from.pos, to: $from.pos }, 'visual')
+    if (mapped) {
+      const offset = mapped.from - Number(envelope.bom) - envelope.frontmatter.length
+      if (offset >= 0 && offset <= envelope.body.length && verify(offset)) return result(offset)
     }
   }
-  if (found < 0) return null
-  return { source, body: envelope.body, bodyOffset: found, rawOffset: rawOffsetForBody(source, found), position: $from.pos }
+  // Unmapped repetitive text must not trigger dozens of whole-document parses on every keystroke.
+  const candidates: number[] = []
+  let start = -1
+  while ((start = envelope.body.indexOf(needle, start + 1)) >= 0) {
+    if (candidates.length === 4) return null
+    candidates.push(start + $from.parentOffset)
+  }
+  const matches = candidates.filter(verify)
+  return matches.length === 1 ? result(matches[0]!) : null
 }
 
 /** Refuse insertions whose Markdown parse would change anything beyond the native text transaction. */
@@ -78,7 +85,7 @@ export function applyVisualSourceInsertion(editor: Editor, mapping: VisualSource
 }
 
 /** Preserve original markup for a text edit within one source-mapped block. */
-export function preserveVisualTypingSource(editor: Editor, source: string, transaction: Transaction): string | null {
+export function preserveVisualTypingSource(editor: Editor, source: string, transaction: Transaction, map?: SourceMap | null): { source: string; map: SourceMap | null } | null {
   if (transaction.steps.length !== 1) return null
   const step = transaction.steps[0]
   if (!(step instanceof ReplaceStep) || step.slice.openStart || step.slice.openEnd ||
@@ -86,8 +93,18 @@ export function preserveVisualTypingSource(editor: Editor, source: string, trans
   const caret = transaction.before.resolve(step.from)
   if (!caret.parent.isTextblock || !caret.sameParent(transaction.before.resolve(step.to))) return null
   const state = EditorState.create({ doc: transaction.before, selection: TextSelection.create(transaction.before, step.from) })
-  const mapping = mapVisualSourcePosition(editor, source, state)
-  return mapping ? insertSourceText(editor, mapping, step.slice.content.firstChild?.text ?? '', transaction.doc, step.to - step.from) : null
+  const mapping = mapVisualSourcePosition(editor, source, state, map)
+  if (!mapping) return null
+  const inserted = step.slice.content.firstChild?.text ?? ''
+  const removed = step.to - step.from
+  const next = insertSourceText(editor, mapping, inserted, transaction.doc, removed)
+  if (next === null) return null
+  return {
+    source: next,
+    map: map ? rebaseVerifiedSourceMapEdit(
+      map, mapping.body, transaction.before, transaction.doc, caret.index(0), mapping.bodyOffset, removed, inserted,
+    ) : null,
+  }
 }
 
 function insertSourceText(editor: Editor, mapping: VisualSourcePosition, text: string, expected: PmNode, removed = 0): string | null {

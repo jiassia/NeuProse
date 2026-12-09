@@ -16,6 +16,7 @@ export const de = {
   appPhPromptBody: 'Text durch Klicken hinzufügen',
   appStatusOpened: '{name} geöffnet ({count} Folien)',
   appStatusNewBlank: 'Leere Präsentation erstellt',
+  appCommittedReopen: "Unter {path} gespeichert. Öffnen Sie die Datei vor dem Weiterarbeiten erneut. Wiederholen Sie den Speichervorgang nicht.",
   appStatusSaved: 'Gespeichert',
   appStatusSaveFailed: 'Speichern fehlgeschlagen: {error}',
   appErrorCanceled: 'Abgebrochen',

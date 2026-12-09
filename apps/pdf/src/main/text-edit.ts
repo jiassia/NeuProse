@@ -2238,11 +2238,13 @@ async function applyTextEditsInner(
 ): Promise<TextEditsResult> {
   const m = await loadPdfium()
   const skipped: TextEditFailure[] = []
+  // A structured-cloned request may still reference the same operation twice.
+  const indexed = edits.map((edit, editIndex) => ({ ...edit, editIndex }))
   const skip = (edit: TextEditInput, reason: string) =>
-    skipped.push({ pageIndex: edit.pageIndex, oldText: edit.oldText, reason })
+    skipped.push({ editIndex: (edit as typeof indexed[number]).editIndex, pageIndex: edit.pageIndex, oldText: edit.oldText, reason })
 
   return withDocument(m, bytes, async (doc) => {
-    const byPage = groupByPage(m, doc, edits, (e) => skip(e, 'page does not exist'))
+    const byPage = groupByPage(m, doc, indexed, (e) => skip(e, 'page does not exist'))
     const exclusive = formExclusivity(bytes)
     let appliedTotal = 0
     let embeddedCff = false

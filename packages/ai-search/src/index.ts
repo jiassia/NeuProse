@@ -11,6 +11,7 @@ import { parallelMcpSearch } from './parallel-mcp'
 import { searchWithAiModel } from './model-search'
 
 export type { ImageSearchResult, WebSearchResult } from './shared'
+export type { AiSettingsSource } from './settings-source'
 export * from './media-tools'
 export * from './search-tools'
 export * from './test-model-capability'

@@ -618,6 +618,7 @@ export const ja = {
   appSheetOrderReadFailed: 'シートの順序を読み取れません — もう一度お試しください。',
   appSavingEdits: '{count} 件の編集を保存中…',
   appSaveCanceled: '保存をキャンセルしました。',
+  appCommittedReopen: "{path} に保存しました。このファイルを開き直してから編集を続けてください。保存を繰り返さないでください。",
   appSaved: '保存しました。',
   appSaveFailed: 'ブックを保存できません。',
   appCfRuleUnsaveable:

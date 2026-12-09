@@ -1,10 +1,10 @@
+import { loadElectronAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
 import { app } from 'electron'
 import { createHmac, randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  completeText, completionCapability, defaultAiSettings, normalizeCompletionSettings,
-  resolveAiSettings, resolveCompletionTarget, resolveProfileCredential,
+  completeText, completionCapability, normalizeCompletionSettings,
+  resolveCompletionTarget, resolveProfileCredential,
 } from '@neuprose/ai-provider'
 import type { AiSettings } from '@neuprose/ai-provider'
 import type { LatexCompletionRequest, LatexCompletionStatus } from '../shared/ipc'
@@ -12,12 +12,7 @@ import type { LatexCompletionRequest, LatexCompletionStatus } from '../shared/ip
 const keySecret = randomBytes(32)
 
 export function readCompletionSettings(): AiSettings {
-  let stored: unknown = {}
-  try {
-    const bytes = readFileSync(join(app.getPath('userData'), 'ai-settings.json'))
-    if (bytes.length <= 2 * 1024 * 1024) stored = JSON.parse(bytes.toString('utf8'))
-  } catch { /* Treat an absent or invalid settings file as unconfigured. */ }
-  return resolveAiSettings(stored, defaultAiSettings())
+  return loadElectronAiSettings(join(app.getPath('userData'), 'ai-settings.json'))
 }
 
 export function completionStatus(settings: AiSettings): LatexCompletionStatus {

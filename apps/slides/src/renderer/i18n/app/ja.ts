@@ -16,6 +16,7 @@ export const ja = {
   appPhPromptBody: 'クリックしてテキストを追加',
   appStatusOpened: '{name} を開きました（{count} ページ）',
   appStatusNewBlank: '空白のプレゼンテーションを作成しました',
+  appCommittedReopen: "{path} に保存しました。このファイルを開き直してから編集を続けてください。保存を繰り返さないでください。",
   appStatusSaved: '保存しました',
   appStatusSaveFailed: '保存に失敗しました：{error}',
   appErrorCanceled: 'キャンセル',

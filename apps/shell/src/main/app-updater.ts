@@ -1,5 +1,6 @@
 import { appendFileSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { compareProductVersions, parseProductVersion, type ProductVersion } from '@neuprose/electron-utils/product-version'
 import type { IpcMain, IpcMainInvokeEvent, WebContents } from 'electron'
 import type { UpdateRelease, UpdateState, UpdaterStatus } from '../shared/app-updater'
 import { LATEST_RELEASE_URL, RELEASES_URL } from '../shared/app-updater'
@@ -198,19 +199,26 @@ export function createUpdaterLog(path: string): LoggerLike {
   }
 }
 
-/** Simple dotted-number comparison; pre-release suffixes are never offered (allowPrerelease = false). */
+/**
+ * Old skipped-version preferences and GitHub tags can use vX.Y. Normalize
+ * those for read compatibility only; never request a new machine tag this way.
+ */
+function historicalReleaseVersion(value: unknown): ProductVersion | null {
+  if (typeof value !== 'string') return null
+  const raw = value.startsWith('v') ? value.slice(1) : value
+  const canonical = /^\d+\.\d+$/.test(raw) ? raw + '.0' : raw
+  try { return parseProductVersion(canonical) } catch { return null }
+}
+
 function newerThan(a: string, b: string): boolean {
-  const parse = (v: string) => v.replace(/^v/, '').split('-')[0]!.split('.').map((n) => Number(n) || 0)
-  const pa = parse(a)
-  const pb = parse(b)
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const d = (pa[i] ?? 0) - (pb[i] ?? 0)
-    if (d !== 0) return d > 0
-  }
-  return false
+  const candidate = historicalReleaseVersion(a)
+  const previous = historicalReleaseVersion(b)
+  return !!candidate && (!previous || compareProductVersions(candidate.version, previous.version) > 0)
 }
 
 export interface AppUpdaterOptions {
+  /** NSIS uses the Windows-only deferred install API. Other targets use manual releases. */
+  platform?: NodeJS.Platform
   currentVersion: string
   packaged: boolean
   userData: string
@@ -234,7 +242,7 @@ export function createAppUpdater(options: AppUpdaterOptions) {
   const log = options.log ?? createUpdaterLog(join(options.userData, 'logs', 'updater.log'))
   const now = options.now ?? Date.now
   const feedOverride = updateFeedOverride(options.env)
-  const supported = options.packaged || feedOverride !== null
+  const supported = (options.platform ?? process.platform) === 'win32' && (options.packaged || feedOverride !== null)
   const initialDelay = testDuration(options.env, 'NEUPROSE_UPDATE_CHECK_DELAY_MS', 0) ?? CHECK_DELAY_MS
   const interval = testDuration(options.env, 'NEUPROSE_UPDATE_CHECK_INTERVAL_MS', 1000) ?? CHECK_INTERVAL_MS
   let state: UpdateState = { kind: 'idle' }
@@ -259,7 +267,7 @@ export function createAppUpdater(options: AppUpdaterOptions) {
     const remind = saved[SETTING_REMIND_AFTER]
     return {
       autoCheck: saved[SETTING_AUTO_CHECK] !== false,
-      skippedVersion: typeof skipped === 'string' && skipped ? skipped : null,
+      skippedVersion: historicalReleaseVersion(skipped)?.version ?? null,
       remindAfter: typeof remind === 'number' && Number.isFinite(remind) ? remind : null,
     }
   }
@@ -423,6 +431,9 @@ export function createAppUpdater(options: AppUpdaterOptions) {
       instance.on('error', (error: Error) => fail(error, state.kind === 'downloading' ? 'download' : 'check'))
       loaded = result
       return result
+    }).catch((error: unknown) => {
+      loading = null
+      throw error
     })
     return loading
   }
@@ -536,8 +547,10 @@ export function createAppUpdater(options: AppUpdaterOptions) {
       return status()
     },
     skipVersion(version: string): UpdaterStatus {
-      log.info(`skip version ${version}`)
-      persist({ [SETTING_SKIPPED_VERSION]: version })
+      const stable = historicalReleaseVersion(version)
+      if (!stable) throw new Error('UPDATER_BAD_VERSION')
+      log.info(`skip version ${stable.version}`)
+      persist({ [SETTING_SKIPPED_VERSION]: stable.version })
       emit()
       return status()
     },
@@ -556,7 +569,6 @@ export function createAppUpdater(options: AppUpdaterOptions) {
 
 export type AppUpdaterController = ReturnType<typeof createAppUpdater>
 
-const VERSION_RE = /^\d{1,6}(\.\d{1,6}){1,3}(-[0-9A-Za-z.-]{1,40})?$/
 const RELEASE_API = 'https://api.github.com/repos/jiassia/NeuProse/releases/tags/'
 const RELEASE_FETCH_TIMEOUT_MS = 10_000
 
@@ -568,17 +580,19 @@ export async function fetchGitHubRelease(
   fetchImpl: (url: string, init: { headers: Record<string, string>; signal: AbortSignal }) => Promise<Response>,
   version: string,
 ): Promise<{ notes: string; releaseDate: string } | null> {
-  if (!VERSION_RE.test(version)) return null
+  const machine = historicalReleaseVersion(version)
+  if (!machine) return null
   const init = {
     headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
     signal: AbortSignal.timeout(RELEASE_FETCH_TIMEOUT_MS),
   }
-  let response = await fetchImpl(`${RELEASE_API}v${encodeURIComponent(version)}`, init)
-  if (response.status === 404 && /^\d+\.\d+\.0$/.test(version)) {
-    response = await fetchImpl(`${RELEASE_API}v${version.slice(0, -2)}`, init)
+  let response = await fetchImpl(RELEASE_API + encodeURIComponent(machine.releaseTag), init)
+  if (response.status === 404 && machine.publicVersion !== machine.version) {
+    response = await fetchImpl(RELEASE_API + encodeURIComponent('v' + machine.publicVersion), init)
   }
   if (!response.ok) return null
-  const body = (await response.json()) as { body?: unknown; published_at?: unknown }
+  const body = (await response.json()) as { body?: unknown; published_at?: unknown; tag_name?: unknown }
+  if (body.tag_name !== undefined && historicalReleaseVersion(body.tag_name)?.version !== machine.version) return null
   return {
     notes: typeof body.body === 'string' ? body.body : '',
     releaseDate: typeof body.published_at === 'string' ? body.published_at : '',
@@ -624,7 +638,7 @@ export function installAppUpdaterIpc(options: {
     handle(HOME_CHANNELS.updaterInstall, () => updater.quitAndInstall()),
     handle(HOME_CHANNELS.updaterRemindLater, () => updater.remindLater()),
     handle(HOME_CHANNELS.updaterSkip, (version) => {
-      if (typeof version !== 'string' || !VERSION_RE.test(version)) throw new Error('UPDATER_BAD_VERSION')
+      if (typeof version !== 'string' || !historicalReleaseVersion(version)) throw new Error('UPDATER_BAD_VERSION')
       return updater.skipVersion(version)
     }),
     handle(HOME_CHANNELS.updaterSetAutoCheck, (enabled) => {

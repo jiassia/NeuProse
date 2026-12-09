@@ -2,6 +2,7 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   realpathSync,
   renameSync,
@@ -150,8 +151,17 @@ export function moveOnDisk(from: string, to: string): void {
     renameSync(from, to)
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err
-    cpSync(from, to, { recursive: true, errorOnExist: true, force: false })
-    rmSync(from, { recursive: true, force: true })
+    const owned = mkdtempSync(join(dirname(to), '.neuprose-move-'))
+    const candidate = join(owned, 'content')
+    try {
+      cpSync(from, candidate, { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true })
+      if (existsSync(to)) throw new Error('Move destination appeared before publication: ' + to)
+      renameSync(candidate, to)
+      // Never remove the source before a complete copy has reached its final name.
+      rmSync(from, { recursive: true, force: false })
+    } finally {
+      try { rmSync(owned, { recursive: true, force: true }) } catch { /* private staging only */ }
+    }
   }
 }
 
@@ -224,12 +234,22 @@ export function movePathsInto(
     }
     try {
       moveOnDisk(from, to)
-      result.moved.push({ from, to })
-      replaced?.commit()
     } catch (err) {
 
-      replaced?.rollback()
-      result.failed.push({ path: from, error: err instanceof Error ? err.message : errors.failed })
+      let detail = err instanceof Error ? err.message : errors.failed
+      if (replaced) {
+        try { replaced.rollback() } catch (rollbackError) {
+          detail += '; ' + (rollbackError instanceof Error ? rollbackError.message : errors.failed)
+        }
+      }
+      result.failed.push({ path: from, error: detail })
+      continue
+    }
+    // The move has committed; a recent-files or UI bookkeeping failure is not
+    // authority to restore the old target over the user's newly moved item.
+    result.moved.push({ from, to })
+    try { replaced?.commit() } catch (error) {
+      result.failed.push({ path: to, error: 'Moved, but post-move bookkeeping failed: ' + (error instanceof Error ? error.message : errors.failed) })
     }
   }
   return result

@@ -1,3 +1,4 @@
+import { loadElectronAiSettings, updateElectronAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
 import { RendererSaveQueue } from '../../../../packages/electron-utils/src/renderer-save-queue'
 import { createQuitCoordinator } from '../../../../packages/electron-utils/src/confirmed-quit'
 import { registerRetiredAgentIpc, rejectLegacyChatWrite } from '@neuprose/electron-utils'
@@ -35,7 +36,7 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises'
-import { refreshCsvDigest } from './csv-digest'
+import { isBoundCsvSheet, sameCsvTarget } from './csv-digest'
 import { ImportRegistry } from './import-registry'
 import { createServer } from 'node:http'
 import { basename, dirname, isAbsolute, join } from 'node:path'
@@ -88,7 +89,6 @@ import {
   installRendererProtocol,
   registerRendererScheme,
   rendererUrl,
-  writeJsonAtomic,
   recoveryCopyDiskNewer,
   configuredAuthorName,
   readLegacyImportSkip,
@@ -100,13 +100,10 @@ import { createI18n, getUiLang, type Lang, normalizeLang, setUiLang } from '@neu
 import { ProjectStore } from '@neuprose/project-store'
 
 import {
-  defaultAiSettings,
   activeProvider,
-  resolveAiSettings,
   setAiUserAgent,
   setRescueFetch,
   type AiSettings,
-  type LegacyAiSettings,
 } from '@neuprose/ai-provider'
 import { shutdownCodexAppServers } from '@neuprose/ai-provider/codex-app-server'
 import { decodeCsvBuffer } from '@neuprose/xlsx-gateway/gateway/csv-import'
@@ -197,7 +194,7 @@ import {
   type WorkbookSaveRequest,
 } from '../shared/desktop-api'
 import { IPC_CHANNELS } from '../shared/ipc-channels'
-import { atomicWriteFile } from './atomic-write'
+import { atomicWriteFile, atomicWriteVia } from './atomic-write'
 import { closeGuardDecision, ShutdownLatch } from './close-guard'
 import { SaveEditsTransferStore } from './save-edits-transfer'
 import { exportPdf, printWorkbook, renderAgentPdf } from './pdf-export'
@@ -1723,6 +1720,8 @@ const tm = (key: Parameters<typeof tMain>[1], params?: Parameters<typeof tMain>[
   tMain(getUiLang(), key, params)
 
 interface SessionInfo {
+  readonly committedNeedsReopen?: string
+  readonly committedPath?: string
   readonly path: string
 
   readonly snapshotPath: string
@@ -2709,7 +2708,7 @@ export function registerSheetsIpc(): void {
     IPC_CHANNELS.aiGenerateImage,
     (event, op: { prompt?: unknown; aspectRatio?: unknown }) =>
       generateImageTool(
-        SETTINGS_PATH(),
+        () => loadElectronAiSettings(SETTINGS_PATH()),
         {
           prompt: String(op?.prompt ?? ''),
           ...(op?.aspectRatio ? { aspectRatio: String(op.aspectRatio) } : {}),
@@ -2853,6 +2852,7 @@ export function registerSheetsIpc(): void {
         suggestSaveAs: prepared.suggestSaveAs,
         csvImport: prepared.csvImport,
         csvSourcePath: prepared.csvSourcePath,
+        expectedCsvSha: prepared.csvSourceSha,
         emptyCsv: prepared.emptyCsv,
         importTempDir: prepared.importTempDir,
         restoreTarget: prepared.restoreTarget,
@@ -2925,6 +2925,7 @@ export function registerSheetsIpc(): void {
     const entry = sessionFor(event)
     const session = entry.sessions.get(sessionId)
     if (!session) throw new Error('Unknown workbook session.')
+    if (session.committedNeedsReopen) throw new Error(session.committedNeedsReopen)
     if (session.password === undefined) {
       throw new Error('This workbook is not protected by an open password.')
     }
@@ -2937,7 +2938,7 @@ export function registerSheetsIpc(): void {
     )
     try {
       const currentSha = await sha256File(session.path).catch(() => undefined)
-      if (currentSha !== undefined && currentSha !== session.sha256) {
+      if (currentSha !== session.sha256) {
         throw new Error(tm('errDiskChanged'))
       }
       const assertPasswordSaveCurrent = () => {
@@ -2961,8 +2962,14 @@ export function registerSheetsIpc(): void {
       const encryptedBytes = encryptOoxml(snapshotBytes, newPassword)
       const commitIdentity = await prepareNativeSaveIdentity(event.sender, sourcePath)
       assertPasswordSaveCurrent()
-      await atomicWriteFile(session.path, encryptedBytes)
-      commitIdentity()
+      await atomicWriteFile(session.path, encryptedBytes, assertPasswordSaveCurrent)
+      try {
+        commitIdentity()
+      } catch (error) {
+        const message = 'SAVE_COMMITTED_REOPEN: ' + sourcePath + '\nThe new password was saved; reopen with it. (' + String(error) + ')'
+        entry.sessions.set(sessionId, { ...session, password: newPassword, committedPath: sourcePath, committedNeedsReopen: message })
+        throw new Error(message)
+      }
       const sha256 = createHash('sha256').update(encryptedBytes).digest('hex')
       entry.sessions.set(sessionId, { ...session, password: newPassword, sha256 })
       clearWorkbookRecovery(session.path)
@@ -2982,6 +2989,9 @@ export function registerSheetsIpc(): void {
     const priorSession = [...nativeEntry.sessions.values()].find(
       (session) => session.path === validated || session.restoreTarget === validated,
     )
+    const committed = [...nativeEntry.sessions.values()].find((session) =>
+      session.committedPath && sameCsvTarget(session.committedPath, validated))
+    if (committed) return openSelectedWorkbook(event, validated, committed.password)
     if (priorSession) {
 
       const release = reserveNativeDocumentSave(
@@ -3054,6 +3064,7 @@ export function registerSheetsIpc(): void {
           suggestSaveAs: prepared.suggestSaveAs,
           csvImport: prepared.csvImport,
           csvSourcePath: prepared.csvSourcePath,
+          expectedCsvSha: prepared.csvSourceSha,
           importTempDir: prepared.importTempDir,
           restoreTarget: prepared.restoreTarget,
           emptySource: prepared.emptySource,
@@ -3558,7 +3569,7 @@ export function registerSheetsIpc(): void {
   })
 
   ipcMain.handle(IPC_CHANNELS.exportCsv, async (event, input: unknown) => {
-    const entry = sessionFor(event)
+    sessionFor(event)
     const request = workbookExportCsvRequestSchema.parse(input)
     const parent = dialogParent(event)
     if (request.hasFormulas) {
@@ -3599,10 +3610,18 @@ export function registerSheetsIpc(): void {
       Buffer.from([0xef, 0xbb, 0xbf]),
       Buffer.from(request.content, 'utf8'),
     ])
-    await atomicWriteFile(targetPath, csvBytes)
-
-    const writtenSha = await sha256File(targetPath).catch(() => undefined)
-    if (writtenSha !== undefined) refreshCsvDigest(entry.sessions, targetPath, writtenSha)
+    // Export is deliberately a copy. Only the bound, version-checked Save path
+    // may replace an open CSV, even when selected under an alternate spelling.
+    const assertExportCopy = () => {
+      for (const tab of sheetsTabs.values()) {
+        for (const opened of tab.sessions.values()) {
+          if (opened.csvSourcePath && sameCsvTarget(opened.csvSourcePath, targetPath))
+            throw new Error(tm('csvSaveAsNotice'))
+        }
+      }
+    }
+    assertExportCopy()
+    await atomicWriteFile(targetPath, csvBytes, assertExportCopy)
     return { canceled: false, path: targetPath }
   })
 
@@ -3668,23 +3687,32 @@ export function registerSheetsIpc(): void {
     const request = resolveTransferredEdits(entry, workbookSaveRequestSchema.parse(input))
     const session = entry.sessions.get(request.sessionId)
     if (!session) throw new Error('Unknown workbook session.')
+    if (session.committedNeedsReopen && request.mode !== 'save-as') throw new Error(session.committedNeedsReopen)
     const lockedSource = session.restoreTarget ?? session.csvSourcePath ?? session.path
     const releaseSource = reserveNativeDocumentSave(
       lockedSource,
       'native-sheets:' + event.sender.id,
     )
     let releaseTarget: (() => void) | undefined
+    let publishedPath: string | undefined
+    const ownerFrame = event.sender.mainFrame
+    const ownerPath = entry.currentPath
     try {
 
       const csvInPlace = request.mode === 'save' && session.csvSourcePath !== undefined
       let targetPath = session.path
+      const requiresNewPath = request.targetPath !== undefined && request.overwrite !== true
+      const workbookExtension = /\.xlsm$/i.test(
+        session.suggestSaveAs ?? session.restoreTarget ?? session.path,
+      ) ? 'xlsm' : 'xlsx'
 
       if (request.targetPath !== undefined) {
         if (request.mode !== 'save-as') throw new Error('An explicit save path needs Save As.')
         if (!isAbsolute(request.targetPath)) throw new Error('Save path must be absolute.')
-        targetPath = /\.xlsx$/i.test(request.targetPath)
-          ? request.targetPath
-          : `${request.targetPath}.xlsx`
+        const chosen = request.targetPath.match(/\.(xls[xm])$/i)?.[1]
+        if (chosen && chosen.toLowerCase() !== workbookExtension)
+          throw new Error('Save As must use the workbook’s native .' + workbookExtension + ' format.')
+        targetPath = chosen ? request.targetPath : request.targetPath + '.' + workbookExtension
 
         if (!canMcpSheetWrite(event.sender.id, targetPath)) {
           throw new Error('save target was not authorized')
@@ -3697,10 +3725,8 @@ export function registerSheetsIpc(): void {
         targetPath = session.path
       } else if (request.mode === 'save-as' || session.suggestSaveAs !== undefined) {
 
-        const macroEnabled = /\.xlsm$/i.test(
-          session.suggestSaveAs ?? session.restoreTarget ?? session.path,
-        )
-        const ext = macroEnabled ? 'xlsm' : 'xlsx'
+        const ext = workbookExtension
+        const macroEnabled = ext === 'xlsm'
 
         const fallbackPath =
           session.suggestSaveAs ??
@@ -3746,17 +3772,31 @@ export function registerSheetsIpc(): void {
 
       if (csvInPlace && session.csvSourcePath !== undefined) {
         const csvSha = await sha256File(session.csvSourcePath).catch(() => undefined)
-        if (csvSha !== undefined && csvSha !== session.csvSourceSha) {
+        if (request.csvContent === undefined || !isBoundCsvSheet(session.sheetNames, request.csvSheetId, request.sheetOps)) {
+          throw new Error(tm('csvSaveAsNotice'))
+        }
+        if (!csvSha || csvSha !== session.csvSourceSha) {
           throw new Error(tm('errDiskChanged'))
         }
       }
 
-      if (targetPath !== lockedSource)
+      if (session.committedNeedsReopen && [session.path, session.committedPath, session.restoreTarget, session.csvSourcePath]
+        .some(path => path !== undefined && sameCsvTarget(path, targetPath)))
+        throw new Error(session.committedNeedsReopen)
+      if (!sameCsvTarget(targetPath, lockedSource))
         releaseTarget = reserveNativeDocumentSave(
           targetPath,
           'native-sheets-target:' + event.sender.id,
         )
+      const assertCurrentSession = () => {
+        if (event.sender.isDestroyed() || event.sender.mainFrame !== ownerFrame || event.senderFrame !== ownerFrame ||
+            sheetsTabs.get(event.sender.id) !== entry || entry.sessions.get(request.sessionId) !== session ||
+            entry.currentPath !== ownerPath)
+          throw new Error('DOCUMENT_CLOSED: workbook save no longer owns its session')
+      }
       let commitIdentity: (() => void) | undefined
+      let beforeCommit: (() => void | Promise<void>) | undefined
+      let exclusive = false
       const ordinarySamePath =
         request.mode === 'save' &&
         request.targetPath === undefined &&
@@ -3771,7 +3811,7 @@ export function registerSheetsIpc(): void {
         const expectedSourceSha = existsSync(targetPath)
           ? createHash('sha256').update(readFileSync(targetPath)).digest('hex')
           : undefined
-        if (expectedSourceSha !== undefined && expectedSourceSha !== session.sha256)
+        if (expectedSourceSha !== session.sha256)
           throw new Error(tm('errDiskChanged'))
         const assertSaveCurrent = () => {
           if (
@@ -3788,36 +3828,67 @@ export function registerSheetsIpc(): void {
             : undefined
           if (diskSha !== expectedSourceSha) throw new Error(tm('errDiskChanged'))
         }
+        beforeCommit = assertSaveCurrent
         assertSaveCurrent()
         commitIdentity = await prepareNativeSaveIdentity(event.sender, targetPath)
         assertSaveCurrent()
+      } else if (!csvInPlace && (!session.unsavedNew || request.mode === 'save-as')) {
+        // A Save As back onto the source is still an overwrite of the opened version.
+        // For a distinct save-copy target, only the version the dialog selected may change.
+        const known = sameCsvTarget(session.path, targetPath)
+        const restoring = session.restoreTarget !== undefined && sameCsvTarget(session.restoreTarget, targetPath)
+        const diskDigest = async () => {
+          try { return await sha256File(targetPath) }
+          catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error }
+        }
+        // Explicit no-overwrite means the target must still not exist. Never
+        // adopt a new file that appeared after the initial UI existence check.
+        const expected = requiresNewPath ? undefined : known ? session.sha256 : restoring ? session.restoreTargetSha : await diskDigest()
+        exclusive = expected === undefined
+        beforeCommit = async () => {
+          if (await diskDigest() !== expected) throw new Error(tm('errDiskChanged'))
+          assertCurrentSession()
+        }
+        await beforeCommit()
+      } else {
+        beforeCommit = assertCurrentSession
+        beforeCommit()
       }
-      const mutation = await writeWorkbookTo(client, session, request, targetPath)
+      const mutation = await publishWorkbookSnapshot(client, session, request, targetPath, beforeCommit, exclusive)
+      if (!csvInPlace) publishedPath = targetPath
       commitIdentity?.()
 
+      let expectedCsvSha: string | undefined
       if (csvInPlace && session.csvSourcePath !== undefined && request.csvContent !== undefined) {
 
-        const savedSha = await sha256File(session.path).catch(() => undefined)
-        if (savedSha !== undefined && entry.sessions.has(request.sessionId)) {
-          entry.sessions.set(request.sessionId, { ...session, sha256: savedSha })
+        const csvPath = session.csvSourcePath
+        const csvBytes = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(request.csvContent, 'utf8')])
+        try {
+          await atomicWriteFile(
+            csvPath,
+            csvBytes,
+            async () => {
+              if (!session.csvSourceSha || (await sha256File(csvPath)) !== session.csvSourceSha)
+                throw new Error(tm('errDiskChanged'))
+              assertCurrentSession()
+            },
+          )
+        } catch (error) {
+          // The private backing XLSX was regenerated. Keep the old immutable
+          // edit base, but recognize our backing generation if the user retries.
+          if (entry.sessions.get(request.sessionId) === session)
+            entry.sessions.set(request.sessionId, { ...session, sha256: mutation.sha256 })
+          throw error
         }
-
-        await writeFile(
-          session.csvSourcePath,
-          Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(request.csvContent, 'utf8')]),
-        )
+        publishedPath = csvPath
+        expectedCsvSha = createHash('sha256').update(csvBytes).digest('hex')
       }
 
       const quietUnsavedNew = targetPath === session.path && session.unsavedNew === true
-      entry.sessions.delete(request.sessionId)
-      await cleanupSessionResources({
-        tempRoot: app.getPath('temp'),
-        snapshotPath: session.snapshotPath,
-
-        importTempDir: csvInPlace || quietUnsavedNew ? undefined : session.importTempDir,
-        closeSidecar: () => client.close(request.sessionId),
-      })
-      const file = await openWorkbookSession(client, targetPath, entry.sessions, {
+      const pendingRebind = new Map<string, SessionInfo>()
+      const file = await openWorkbookSession(client, targetPath, pendingRebind, {
+        expectedSha: mutation.sha256,
+        expectedCsvSha,
         ...(csvInPlace
           ? {
               csvImport: true,
@@ -3834,7 +3905,36 @@ export function registerSheetsIpc(): void {
         ...(session.password === undefined ? {} : { password: session.password }),
       })
 
-      entry.currentPath = (csvInPlace ? session.csvSourcePath : undefined) ?? targetPath
+      const replacement = pendingRebind.get(file.sessionId)
+      if (!replacement) throw new Error('Saved workbook could not be rebound')
+      // The renderer owns the swap and closes the previous session only after
+      // opening the replacement. Leave older in-memory edits available for
+      // Save As to another path; never replay the old journal onto this target.
+      const savedPath = publishedPath ?? targetPath
+      const message = 'SAVE_COMMITTED_REOPEN: ' + savedPath + '\nFile was saved; reopen it or save a separate copy of current edits.'
+      const { importTempDir: _movedImport, ...previous } =
+        csvInPlace || quietUnsavedNew ? session : { ...session, importTempDir: undefined }
+      try {
+        assertCurrentSession()
+        entry.sessions.set(request.sessionId, {
+          ...previous,
+          ...(csvInPlace || quietUnsavedNew ? {} : { importTempDir: session.importTempDir }),
+          committedNeedsReopen: message,
+          committedPath: savedPath,
+        })
+        entry.sessions.set(file.sessionId, replacement)
+        entry.currentPath = savedPath
+        if (!quietUnsavedNew) workbookOpenedHook?.(event.sender, savedPath)
+      } catch (error) {
+        if (entry.sessions.get(file.sessionId) === replacement) {
+          entry.sessions.delete(file.sessionId)
+          entry.sessions.set(request.sessionId, session)
+          entry.currentPath = ownerPath
+        }
+        await client.close(file.sessionId).catch(() => undefined)
+        await rm(replacement.snapshotPath, { force: true }).catch(() => undefined)
+        throw error
+      }
       if (quietUnsavedNew && session.suggestSaveAs !== undefined) {
 
         try {
@@ -3847,11 +3947,6 @@ export function registerSheetsIpc(): void {
         return { canceled: false, file, touchedEntries: mutation.touchedEntries }
       }
 
-      workbookOpenedHook?.(
-        event.sender,
-        (csvInPlace ? session.csvSourcePath : undefined) ?? targetPath,
-      )
-
       clearWorkbookRecovery(targetPath)
       if (session.suggestSaveAs !== undefined) {
         if (session.unsavedNew) forgetUnsavedNewRecovery(session.suggestSaveAs)
@@ -3860,6 +3955,13 @@ export function registerSheetsIpc(): void {
 
       if (session.restoreTarget !== undefined) clearWorkbookRecovery(session.restoreTarget)
       return { canceled: false, file, touchedEntries: mutation.touchedEntries }
+    } catch (error) {
+      if (!publishedPath) throw error
+      const message = 'SAVE_COMMITTED_REOPEN: ' + publishedPath +
+        '\nFile was saved. Reopen it before continuing; do not repeat this save. (' + String(error) + ')'
+      const old = entry.sessions.get(request.sessionId)
+      if (old) entry.sessions.set(request.sessionId, { ...old, committedNeedsReopen: message, committedPath: publishedPath })
+      throw new Error(message)
     } finally {
       releaseTarget?.()
       releaseSource()
@@ -3911,8 +4013,22 @@ export function registerSheetsIpc(): void {
         ? (session.restoreTarget ?? session.path)
         : session.path
     try {
+      const assertCurrentRecovery = async () => {
+        // A recovery serialization can outlive an ordinary Save. Never put
+        // a snapshot of the previous, now committed session back on disk.
+        const ownsSession = () =>
+          !event.sender.isDestroyed() && sheetsTabs.get(event.sender.id) === entry &&
+          entry.sessions.get(request.sessionId) === session
+        if (!ownsSession()) throw new Error('DOCUMENT_CLOSED: stale workbook recovery')
+        if (!session.unsavedNew && !session.committedNeedsReopen) {
+          const expected = session.restoreTarget ? session.restoreTargetSha : session.sha256
+          if (await sha256File(recoveryKey) !== expected || !ownsSession())
+            throw new Error('SAVE_CONFLICT: workbook changed while writing recovery')
+        }
+      }
+      await assertCurrentRecovery()
       await mkdir(recoveryDir(), { recursive: true })
-      await writeWorkbookTo(entry.client, session, request, recoveryPathFor(recoveryKey))
+      await publishWorkbookSnapshot(entry.client, session, request, recoveryPathFor(recoveryKey), assertCurrentRecovery)
       if (session.unsavedNew) rememberUnsavedNewRecovery(recoveryKey)
       return { ok: true }
     } catch (error) {
@@ -3927,7 +4043,7 @@ export function registerSheetsIpc(): void {
     entry.saveTransfers.discardSession(validatedSessionId)
     const session = entry.sessions.get(validatedSessionId)
     if (
-      session &&
+      session && !session.committedNeedsReopen &&
       (session.path === entry.currentPath || session.restoreTarget === entry.currentPath)
     )
       await requireAgentWorkspaceFence(event.sender)
@@ -4091,8 +4207,7 @@ export function registerSheetsAiIpc(): void {
 
   ipcMain.handle(IPC_CHANNELS.aiGetSettings, (event): AiSettings => {
     sessionFor(event)
-    const stored = readJson<Partial<AiSettings> & LegacyAiSettings>(SETTINGS_PATH(), {})
-    const settings = resolveAiSettings(stored, defaultAiSettings())
+    const settings = loadElectronAiSettings(SETTINGS_PATH())
 
     settings.provider = activeProvider(settings)
     return settings
@@ -4101,7 +4216,7 @@ export function registerSheetsAiIpc(): void {
   ipcMain.handle(IPC_CHANNELS.aiSetSettings, async (event, input: unknown) => {
     sessionFor(event)
     const settings = aiSettingsInputSchema.parse(input)
-    writeJsonAtomic(SETTINGS_PATH(), settings)
+    updateElectronAiSettings(SETTINGS_PATH(), () => settings)
     for (const wc of webContents.getAllWebContents())
       if (!wc.isDestroyed()) wc.send(IPC_CHANNELS.aiSettingsChanged)
   })
@@ -4111,7 +4226,7 @@ export function registerSheetsAiIpc(): void {
   ipcMain.handle('ai:web-search', async (_event, query: unknown, maxResults?: unknown) => {
     try {
       return await webSearchTool(
-        SETTINGS_PATH(),
+        () => loadElectronAiSettings(SETTINGS_PATH()),
         z.string().parse(query),
         typeof maxResults === 'number' ? maxResults : 6,
       )
@@ -4122,7 +4237,7 @@ export function registerSheetsAiIpc(): void {
   ipcMain.handle('ai:image-search', async (_event, query: unknown, maxResults?: unknown) => {
     try {
       return await imageSearchTool(
-        SETTINGS_PATH(),
+        () => loadElectronAiSettings(SETTINGS_PATH()),
         z.string().parse(query),
         typeof maxResults === 'number' ? maxResults : 8,
       )
@@ -4260,6 +4375,7 @@ export async function prepareSheetsAgentSave(
       'CAPABILITY_DENIED: Agent saves accept only the current native workbook snapshot',
     )
   const nativeSession = entry.sessions.get(request.sessionId)
+  if (nativeSession?.committedNeedsReopen) throw new Error(nativeSession.committedNeedsReopen)
   if (
     !nativeSession ||
     nativeSession.unsavedNew ||
@@ -4371,13 +4487,29 @@ export async function prepareSheetsAgentSave(
   }
 }
 
+/** Only the final complete package may replace the destination. In particular the
+ * phase-one package is never a user-visible commit. All renderer edits remain
+ * pending if either serializer fails. */
+async function publishWorkbookSnapshot(
+  client: XlsxSidecarClient, session: SessionInfo, request: WorkbookSaveRequest,
+  target: string, beforeCommit?: () => void | Promise<void>, exclusive = false,
+): Promise<{ touchedEntries: readonly string[]; sha256: string }> {
+  let touchedEntries: readonly string[] = []
+  let sha256 = ''
+  await atomicWriteVia(target, async (stage) => {
+    touchedEntries = await writeWorkbookAgentSnapshot(client, session, request, stage)
+    sha256 = await sha256File(stage)
+  }, beforeCommit, { exclusive })
+  return { touchedEntries, sha256 }
+}
+
 async function writeWorkbookAgentSnapshot(
   client: XlsxSidecarClient,
   session: SessionInfo,
   request: WorkbookSaveRequest,
   target: string,
-  tempDir: string,
-): Promise<void> {
+  tempDir?: string,
+): Promise<readonly string[]> {
   const hasShifts =
     request.structuralOps.length > 0 ||
     request.sheetOps.some((op) => op.kind !== 'set-sheet-tab-color')
@@ -4392,89 +4524,97 @@ async function writeWorkbookAgentSnapshot(
     heldTables.length ||
     heldTableEdits.length ||
     heldPivots.length ||
-    heldNames !== null ||
-    heldSlicers !== null
+    heldNames != null ||
+    heldSlicers != null
   if (!split) {
-    await writeWorkbookTo(client, session, request, target)
-    return
+    return (await writeWorkbookTo(client, session, request, target)).touchedEntries
   }
-  const addedIds = new Set(
-    request.sheetOps.flatMap((op) =>
-      op.kind === 'add-sheet' || op.kind === 'duplicate-sheet' ? [op.sheetId] : [],
-    ),
-  )
-  if (
-    [
-      ...heldTables.map((t) => t.sheetId),
-      ...heldTableEdits.map((t) => t.sheetId),
-      ...heldPivots.flatMap((p) => [p.sheetId, p.sourceSheetId]),
-    ].some((id) => addedIds.has(id))
-  )
-    throw new Error(
-      'CAPABILITY_UNSUPPORTED: save held additions on newly created sheets with the native Save command first',
-    )
-  const phaseOne = join(tempDir, 'phase-one.xlsx')
-  await writeWorkbookTo(
-    client,
-    session,
-    {
-      ...request,
-      tableAdditions: heldTables.length ? [] : request.tableAdditions,
-      tableEdits: (request.tableEdits ?? []).filter((edit) => !heldTableEdits.includes(edit)),
-      pivotAdditions: heldPivots.length ? [] : request.pivotAdditions,
-      definedNamesState: null,
-      slicerState: null,
-    },
-    phaseOne,
-  )
-  const stagedSessions = new Map<string, SessionInfo>()
-  const opened = await openWorkbookSession(client, phaseOne, stagedSessions, {
-    password: session.password,
-  })
-  const next = stagedSessions.get(opened.sessionId)!
+  const scratch = tempDir ?? await mkdtemp(join(app.getPath('temp'), 'neuprose-sheets-phases-'))
   try {
-    await writeWorkbookTo(
+    const phaseOne = join(scratch, 'phase-one.xlsx')
+    const first = await writeWorkbookTo(
       client,
-      next,
+      session,
       {
         ...request,
-        sessionId: opened.sessionId,
-        edits: [],
-        bulkConstantFills: [],
-        structuralOps: [],
-        chartEdits: [],
-        visualEdits: [],
-        visualAdditions: [],
-        cellImageAdditions: [],
-        tableAdditions: heldTables,
-        tableEdits: heldTableEdits,
-        pivotAdditions: heldPivots,
-        sheetOps: [],
-        sheetOrder: [],
-        filterStates: [],
-        hyperlinkEdits: [],
-        cfStates: [],
-        dvStates: [],
-        pageSetupStates: [],
-        noteStates: [],
-        pivotCacheRefreshPaths: [],
-        pivotRefreshUpdates: [],
-        sheetProtections: [],
-        sparklineAdditions: [],
-        formulaValues: [],
-        definedNamesState: heldNames,
-        themeState: null,
-        workbookProtectionState: null,
-        protectedRangeStates: [],
-        redactionStates: null,
-        slicerState: heldSlicers,
-        externalLinkOps: null,
+        tableAdditions: heldTables.length ? [] : request.tableAdditions,
+        tableEdits: (request.tableEdits ?? []).filter((edit) => !heldTableEdits.includes(edit)),
+        pivotAdditions: heldPivots.length ? [] : request.pivotAdditions,
+        definedNamesState: null,
+        slicerState: null,
       },
-      target,
+      phaseOne,
     )
+    const stagedSessions = new Map<string, SessionInfo>()
+    const opened = await openWorkbookSession(client, phaseOne, stagedSessions, {
+      password: session.password,
+    })
+    const next = stagedSessions.get(opened.sessionId)!
+    try {
+      // Some importers renumber worksheet IDs after reordering. Rebind held
+      // operations by their post-rename names instead of trusting the old IDs.
+      const finalNames = new Map(session.sheetNames)
+      for (const op of request.sheetOps) {
+        if (op.kind === 'add-sheet' || op.kind === 'duplicate-sheet') finalNames.set(op.sheetId, op.name)
+        else if (op.kind === 'rename-sheet') finalNames.set(op.sheetId, op.newName)
+        else if (op.kind === 'remove-sheet') finalNames.delete(op.sheetId)
+      }
+      const newIds = new Map([...next.sheetNames].map(([id, name]) => [name, id]))
+      const rebound = (id: string) => {
+        const name = finalNames.get(id)
+        const fresh = name === undefined ? undefined : newIds.get(name)
+        if (!fresh) throw new Error('Worksheet for pending table/pivot was removed; save was not applied.')
+        return fresh
+      }
+      const second = await writeWorkbookTo(
+        client,
+        next,
+        {
+          ...request,
+          sessionId: opened.sessionId,
+          edits: [],
+          bulkConstantFills: [],
+          structuralOps: [],
+          chartEdits: [],
+          visualEdits: [],
+          visualAdditions: [],
+          cellImageAdditions: [],
+          tableAdditions: heldTables.map(t => ({ ...t, sheetId: rebound(t.sheetId) })),
+          tableEdits: heldTableEdits.map(t => ({ ...t, sheetId: rebound(t.sheetId) })),
+          pivotAdditions: heldPivots.map(p => ({ ...p, sheetId: rebound(p.sheetId), sourceSheetId: rebound(p.sourceSheetId) })),
+          sheetOps: [],
+          sheetOrder: [],
+          filterStates: [],
+          hyperlinkEdits: [],
+          cfStates: [],
+          dvStates: [],
+          pageSetupStates: [],
+          noteStates: [],
+          pivotCacheRefreshPaths: [],
+          pivotRefreshUpdates: [],
+          sheetProtections: [],
+          sparklineAdditions: [],
+          formulaValues: [],
+          definedNamesState: heldNames,
+          themeState: null,
+          workbookProtectionState: null,
+          protectedRangeStates: [],
+          redactionStates: null,
+          slicerState: heldSlicers == null ? null : {
+            ...heldSlicers,
+            slicers: heldSlicers.slicers.map(s => ({ ...s, sheetId: rebound(s.sheetId) })),
+          },
+          externalLinkOps: null,
+        },
+        target,
+      )
+      return [...new Set([...first.touchedEntries, ...second.touchedEntries])]
+    } finally {
+      await client.close(opened.sessionId).catch(() => undefined)
+      await rm(next.snapshotPath, { force: true }).catch(() => undefined)
+    }
   } finally {
-    await client.close(opened.sessionId).catch(() => undefined)
-    await rm(next.snapshotPath, { force: true }).catch(() => undefined)
+    if (!tempDir) await rm(scratch, { recursive: true, force: true }).catch(() => undefined)
   }
 }
 
@@ -4898,6 +5038,8 @@ async function openWorkbookSession(
     emptySource?: boolean | undefined
     unsavedNew?: boolean | undefined
     password?: string | undefined
+    expectedSha?: string | undefined
+    expectedCsvSha?: string | undefined
   },
 ): Promise<WorkbookFile> {
   const {
@@ -4921,6 +5063,7 @@ async function openWorkbookSession(
   const snapshotBytes = encryptedBytes ? await decryptOoxml(encryptedBytes, password!) : undefined
 
   const snapshotPath = await snapshotWorkbook(path, snapshotBytes)
+  let openedSessionId: string | undefined
   try {
     const [rawOpened, digest, fileBytes, restoreTargetSha, csvSourceSha] = await Promise.all([
       client.open(snapshotPath, getUiLang(), systemShortDate()),
@@ -4937,6 +5080,10 @@ async function openWorkbookSession(
         : sha256File(csvSourcePath).catch(() => undefined),
     ])
     const opened = sidecarOpenResultSchema.parse(rawOpened)
+    openedSessionId = opened.sessionId
+    if ((options?.expectedSha !== undefined && digest !== options.expectedSha) ||
+        (options?.expectedCsvSha !== undefined && csvSourceSha !== options.expectedCsvSha))
+      throw new Error(tm('errDiskChanged'))
     sessions.set(opened.sessionId, {
       path,
       snapshotPath,
@@ -4972,6 +5119,10 @@ async function openWorkbookSession(
       automaticRecoveryDisabled: !allowsAutomaticWorkbookRecovery(opened.sheets),
     })
   } catch (error) {
+    if (openedSessionId) {
+      sessions.delete(openedSessionId)
+      await client.close(openedSessionId).catch(() => undefined)
+    }
     await rm(snapshotPath, { force: true }).catch(() => undefined)
     unsavedNewWorkbooks.delete(path)
     if (importTempDir !== undefined) {
@@ -5056,6 +5207,7 @@ async function prepareWorkbookForOpen(
   suggestSaveAs?: string
   csvImport?: boolean
   csvSourcePath?: string
+  csvSourceSha?: string
   emptyCsv?: boolean
   importTempDir?: string
   restoreTarget?: string
@@ -5114,6 +5266,7 @@ async function prepareWorkbookForOpen(
   await mkdir(directory, { recursive: true })
   const openPath = join(directory, `${stem}.xlsx`)
   let emptyCsv = false
+  let csvSourceSha: string | undefined
   try {
     if (extension === 'csv' || extension === 'tsv') {
       const csvStat = await stat(path)
@@ -5123,8 +5276,12 @@ async function prepareWorkbookForOpen(
         const sizeMb = (csvStat.size / 1024 / 1024).toFixed(1)
         throw new Error(`${tm('errTooLarge', { mb: limitMb })} (${sizeMb} MB)`)
       }
+      // Bind the baseline to the exact bytes being imported, not a later
+      // read of the user file after the potentially long conversion.
+      const sourceBytes = await readFile(path)
+      csvSourceSha = createHash('sha256').update(sourceBytes).digest('hex')
       const converted = await csvToXlsxBufferForOpen(
-        decodeCsvBuffer(await readFile(path), legacyCsvCharset()),
+        decodeCsvBuffer(sourceBytes, legacyCsvCharset()),
         'Sheet1',
 
         extension === 'tsv' ? '\t' : undefined,
@@ -5146,6 +5303,7 @@ async function prepareWorkbookForOpen(
         importTempDir: directory,
         csvImport: true,
         csvSourcePath: path,
+        ...(csvSourceSha === undefined ? {} : { csvSourceSha }),
         ...(emptyCsv ? { emptyCsv: true } : {}),
       }
     : { openPath, importTempDir: directory, suggestSaveAs: path.replace(/\.[^.]+$/, '.xlsx') }
