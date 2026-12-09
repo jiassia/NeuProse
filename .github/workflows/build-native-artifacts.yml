@@ -1,0 +1,252 @@
+name: Build NeuProse macOS and Linux installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: 'Full 40-character SHA of a reviewed commit on the default branch'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    # The build logic comes from the trusted default branch; the input selects the source only.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: macos-arm64, runner: macos-15, arch: arm64, rust: '1.100.1', signing: adhoc-unnotarized}
+          - {target: macos-x64, runner: macos-15-intel, arch: x64, rust: '1.98.0', signing: adhoc-unnotarized}
+          - {target: linux-x64, runner: ubuntu-22.04, arch: x64, rust: '1.100.1', signing: unsigned}
+    defaults:
+      run:
+        shell: bash
+    env:
+      NEUPROSE_PUBLIC_BUILD: '1'
+      NODE_OPTIONS: --max-old-space-size=${{ matrix.target == 'macos-arm64' && '5632' || '8192' }}
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      TARGET: ${{ matrix.target }}
+      TARGET_ARCH: ${{ matrix.arch }}
+      RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
+
+    steps:
+      - name: Check out default-branch history without keeping credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Lock source and create runner-only output paths
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git cat-file -t "$SOURCE_SHA")" = commit
+          git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_SHA"
+          git checkout --detach "$SOURCE_SHA"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          printf 'BUILD_DIR=%s\nARTIFACT_DIR=%s\n' \
+            "$RUNNER_TEMP/neuprose-build" "$RUNNER_TEMP/neuprose-artifacts" >> "$GITHUB_ENV"
+
+      - name: Set up Node and cache only npm downloads
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.11.1'
+          architecture: ${{ matrix.arch }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Resolve product version from the selected source
+        id: version
+        run: |
+          set -euo pipefail
+          test "$(node -p process.arch)" = "$TARGET_ARCH"
+          node tools/product-version.mjs --check-build
+          version="$(node tools/product-version.mjs --version)"
+          tag="$(node tools/product-version.mjs --release-tag)"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+          printf 'PRODUCT_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          printf '### %s\n\nSource: %s\n\nProduct: %s (%s)\n\nSigning: %s\n\nRust: %s\n' \
+            "$TARGET" "$SOURCE_SHA" "$version" "$tag" "$SIGNING" "$RUSTUP_TOOLCHAIN" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          SIGNING: ${{ matrix.signing }}
+
+      - name: Install Linux packaging tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm rpm2cpio cpio fakeroot libfuse2
+
+      - name: Set up the Rust compiler from the tested platform builds
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          dirname "$(rustup which --toolchain "$RUSTUP_TOOLCHAIN" cargo)" >> "$GITHUB_PATH"
+
+      - name: Install locked dependencies and prepare the native Agent runtime
+        run: |
+          set -euo pipefail
+          test "$(cargo --version | cut -d ' ' -f 2)" = "$RUSTUP_TOOLCHAIN"
+          npm ci --no-audit --no-fund
+          npm run prepare:agent-runtime
+
+      - name: Prepare one payload audit for all installer formats
+        run: |
+          cat > "$RUNNER_TEMP/neuprose-package-audit.cjs" <<'JS'
+          const { createRequire } = require('node:module')
+          const { readdirSync, readFileSync, statSync } = require('node:fs')
+          const path = require('node:path')
+          const fromRepo = createRequire(path.join(process.cwd(), 'package.json'))
+          const { extractFile, listPackage } = fromRepo('@electron/asar')
+          const [root, resources] = process.argv.slice(2)
+          const archive = path.join(resources, 'app.asar')
+          const blocked = /(?:^|\/)(?:\.git|\.env(?:\.[^/]+)?|credentials\.json|api[-_]?keys\.json|QA-only|id_(?:rsa|ed25519)|.+\.(?:p12|pfx))(?:\/|$)/i
+          const projectTest = /(?:^|\/)(?:__tests__|tests?|fixtures|\u6d4b\u8bd5)(?:\/|$)|\.(?:test|spec)\.[cm]?[jt]sx?$/i
+          const secret = /-----BEGIN (?:OPENSSH |RSA |EC |DSA |ENCRYPTED )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/=]{24,}|\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{70,}|sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,})\b/
+          const code = /\.(?:m?js|cjs|json|yaml|yml|map|txt)$/i
+          const keyLike = /\.(?:pem|key|p8)$/i
+          const reject = () => { throw Error('Unexpected private or project test material in packaged application; upload blocked') }
+          function audit(name, read) {
+            const own = !/(?:^|\/)node_modules\//.test(name)
+            if (blocked.test(name) || secret.test(name) || (own && projectTest.test(name))) reject()
+            if (read && (keyLike.test(name) || (own && code.test(name))) && secret.test(read())) reject()
+          }
+          for (const raw of listPackage(archive)) {
+            const entry = raw.replace(/^[\\/]+/, '')
+            audit(entry.split(path.sep).join('/'), () => extractFile(archive, entry).toString('utf8'))
+          }
+          function auditTree(dir) {
+            for (const entry of readdirSync(dir, { withFileTypes: true })) {
+              const full = path.join(dir, entry.name)
+              const name = path.relative(root, full).split(path.sep).join('/')
+              audit(name, entry.isFile() ? () => readFileSync(full, 'utf8') : null)
+              if (entry.isDirectory()) auditTree(full)
+            }
+          }
+          auditTree(root)
+          if (JSON.parse(extractFile(archive, 'package.json')).version !== process.env.PRODUCT_VERSION) throw Error('Wrong embedded product version')
+          for (const editor of ['docs', 'sheets', 'slides', 'pdf', 'markdown', 'latex']) {
+            for (const entry of ['renderer/index.html', 'preload/index.js']) {
+              const item = statSync(path.join(resources, 'modules', editor, entry))
+              if (!item.isFile() || !item.size) throw Error('Missing editor payload')
+            }
+          }
+          JS
+
+      - name: Build and verify one native macOS architecture
+        if: runner.os == 'macOS'
+        env:
+          NEUPROSE_MAC_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$([[ "$TARGET_ARCH" == x64 ]] && echo x86_64 || echo arm64)"
+          npm run notices
+          npm run build:all
+          # Reuse the normal builder/runtime hooks and adjust a runner-only plist for ad-hoc signing.
+          plist="$RUNNER_TEMP/neuprose-adhoc-entitlements.plist"
+          cp apps/shell/build/entitlements.mac.plist "$plist"
+          /usr/libexec/PlistBuddy -c 'Add :com.apple.security.cs.disable-library-validation bool true' "$plist"
+          npm exec --offline -w @neuprose/shell -- electron-builder --mac --publish never \
+            '--config.mac.identity=-' '--config.mac.notarize=false' '--config.dmg.sign=false' \
+            "--config.mac.entitlements=$plist" "--config.mac.entitlementsInherit=$plist"
+          dmg="$BUILD_DIR/Neuprose-$PRODUCT_VERSION-mac-$TARGET_ARCH.dmg"
+          zip="$BUILD_DIR/Neuprose-$PRODUCT_VERSION-mac-$TARGET_ARCH.zip"
+          hdiutil verify "$dmg"
+          unzip -tq "$zip"
+          unpack="$(mktemp -d "$RUNNER_TEMP/np-zip.XXXXXX")"
+          mount="$(mktemp -d "$RUNNER_TEMP/np-dmg.XXXXXX")"
+          ditto -x -k "$zip" "$unpack"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+          trap 'hdiutil detach "$mount"' EXIT
+          for outer in "$unpack" "$mount"; do
+            app="$outer/Neuprose.app"
+            resources="$app/Contents/Resources"
+            props="$app/Contents/Info.plist"
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$props")" = "$PRODUCT_VERSION"
+            exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$props")"
+            test "$(lipo -archs "$app/Contents/MacOS/$exe")" = "$(uname -m)"
+            codesign --verify --deep --strict "$app"
+            codesign -dv --verbose=4 "$app" 2>&1 | grep -F 'Signature=adhoc'
+            lipo -archs "$resources/native/xlsx-sidecar" | grep -qw "$(uname -m)"
+            node "$RUNNER_TEMP/neuprose-package-audit.cjs" "$outer" "$resources"
+            node tools/check-agent-runtime.cjs "$resources/agent-runtime" darwin "$TARGET_ARCH"
+          done
+          cmp "$unpack/Neuprose.app/Contents/Resources/app.asar" "$mount/Neuprose.app/Contents/Resources/app.asar"
+          mkdir "$ARTIFACT_DIR"
+          cp "$dmg" "$zip" "$ARTIFACT_DIR/"
+
+      - name: Build and verify Linux x64 transport formats
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          npm run dist:linux
+          image="$BUILD_DIR/Neuprose-$PRODUCT_VERSION.AppImage"
+          deb="$BUILD_DIR/neuprose_$PRODUCT_VERSION"_amd64.deb
+          rpm="$BUILD_DIR/neuprose-$PRODUCT_VERSION.x86_64.rpm"
+          file "$image" | grep -F 'x86-64'
+          test "$(dpkg-deb -f "$deb" Version)" = "$PRODUCT_VERSION"
+          test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+          test "$(rpm -qp --queryformat '%{VERSION} %{ARCH}' "$rpm")" = "$PRODUCT_VERSION x86_64"
+          scratch="$(mktemp -d "$RUNNER_TEMP/np-linux.XXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          for package in "$image" "$deb" "$rpm"; do (
+            unpack="$(mktemp -d "$scratch/unpack.XXXXXX")"
+            trap 'rm -rf -- "$unpack"' EXIT
+            case "$package" in
+              *.AppImage)
+                (cd "$unpack"; "$package" --appimage-extract >/dev/null)
+                bundle="$unpack/squashfs-root" ;;
+              *.deb)
+                dpkg-deb -x "$package" "$unpack"
+                bundle="$unpack/opt/Neuprose" ;;
+              *.rpm)
+                (cd "$unpack"; rpm2cpio "$package" | cpio --quiet -idm --no-absolute-filenames --no-preserve-owner)
+                bundle="$unpack/opt/Neuprose" ;;
+              *) exit 1 ;;
+            esac
+            resources="$bundle/resources"
+            for exe in "$bundle/neuprose" "$resources/native/xlsx-sidecar"; do
+              file -L "$exe" | grep -F 'x86-64'
+            done
+            node "$RUNNER_TEMP/neuprose-package-audit.cjs" "$unpack" "$resources"
+            node tools/check-agent-runtime.cjs "$resources/agent-runtime" linux "$TARGET_ARCH"
+          ); done
+          mkdir "$ARTIFACT_DIR"
+          cp "$image" "$deb" "$rpm" "$ARTIFACT_DIR/"
+
+      - name: Write checksums for exactly the staged payloads
+        run: |
+          set -euo pipefail
+          git diff --exit-code HEAD -- package-lock.json apps/sheets/native/xlsx-engine/Cargo.lock
+          cd "$ARTIFACT_DIR"
+          if command -v sha256sum >/dev/null; then
+            sha256sum -- * > "$RUNNER_TEMP/np-SHA256SUMS.txt"
+            mv "$RUNNER_TEMP/np-SHA256SUMS.txt" SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+          else
+            shasum -a 256 -- * > "$RUNNER_TEMP/np-SHA256SUMS.txt"
+            mv "$RUNNER_TEMP/np-SHA256SUMS.txt" SHA256SUMS.txt
+            shasum -a 256 -c SHA256SUMS.txt
+          fi
+
+      - name: Attach verified files to this Actions run, not a release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: NeuProse-${{ steps.version.outputs.version }}-${{ matrix.target }}-${{ matrix.signing }}-${{ inputs.source_sha }}
+          path: |
+            ${{ env.ARTIFACT_DIR }}/Neuprose-${{ steps.version.outputs.version }}-mac-${{ matrix.arch }}.dmg
+            ${{ env.ARTIFACT_DIR }}/Neuprose-${{ steps.version.outputs.version }}-mac-${{ matrix.arch }}.zip
+            ${{ env.ARTIFACT_DIR }}/Neuprose-${{ steps.version.outputs.version }}.AppImage
+            ${{ env.ARTIFACT_DIR }}/neuprose_${{ steps.version.outputs.version }}_amd64.deb
+            ${{ env.ARTIFACT_DIR }}/neuprose-${{ steps.version.outputs.version }}.x86_64.rpm
+            ${{ env.ARTIFACT_DIR }}/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
