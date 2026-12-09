@@ -81,7 +81,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends rpm rpm2cpio cpio fakeroot libfuse2
+          sudo apt-get install -y --no-install-recommends rpm libarchive-tools fakeroot libfuse2
 
       - name: Set up the Rust compiler from the tested platform builds
         run: |
@@ -207,8 +207,30 @@ jobs:
                 dpkg-deb -x "$package" "$unpack"
                 bundle="$unpack/opt/Neuprose" ;;
               *.rpm)
-                (cd "$unpack"; rpm2cpio "$package" | cpio --quiet -idm --no-absolute-filenames --no-preserve-owner)
-                bundle="$unpack/opt/Neuprose" ;;
+                # npm link parents can be implicit in an otherwise valid RPM archive.
+                bsdtar --no-same-owner -xf "$package" -C "$unpack"
+                bundle="$unpack/opt/Neuprose"
+                modules="$bundle/resources/agent-runtime/node_modules"
+                prefix="${modules#"$unpack"}/.bin/"
+                rpm -qp --queryformat '[%{FILENAMES}\t%{FILELINKTOS}\n]' "$package" > "$scratch/rpm-files.tsv"
+                declare -A rpm_links=()
+                links=0
+                while IFS=$'\t' read -r member target; do
+                  [[ "$member" == "$prefix"* ]] || continue
+                  name="${member#"$prefix"}"
+                  [[ "$name" =~ ^[A-Za-z0-9_.-]+$ && -n "$target" ]]
+                  [[ -z "${rpm_links[$name]+present}" ]]
+                  rpm_links[$name]=1
+                  link="$unpack$member"
+                  test -L "$link"
+                  test "$(readlink -- "$link")" = "$target"
+                  resolved="$(realpath -e -- "$link")"
+                  [[ -f "$resolved" && "$resolved" == "$modules/"* ]]
+                  ((links+=1))
+                done < "$scratch/rpm-files.tsv"
+                test "$links" -gt 0
+                test "$(find "$modules/.bin" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq "$links"
+                ;;
               *) exit 1 ;;
             esac
             resources="$bundle/resources"
