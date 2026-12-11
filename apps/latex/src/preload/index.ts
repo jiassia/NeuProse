@@ -1,3 +1,4 @@
+import { installInlineCompletionBridge } from '../../../../packages/electron-utils/src/inline-completion-preload'
 import { contextBridge, ipcRenderer } from 'electron'
 import { installDropOpenBridge } from '@neuprose/electron-utils/drop-open'
 import { installAgentWorkspaceBridge } from '../../../../packages/electron-utils/src/agent-workspace-preload'
@@ -103,3 +104,4 @@ const api: LatexApi = {
 contextBridge.exposeInMainWorld('latexApi', api)
 installDropOpenBridge()
 installAgentWorkspaceBridge()
+installInlineCompletionBridge()

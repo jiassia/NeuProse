@@ -20,7 +20,8 @@ const LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 export function normalizeInlineCompletionSettings(value: unknown): AiInlineCompletionSettings {
   const raw = value && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown> : {}
-  return { acceptKey: raw.acceptKey === 'Alt+Enter' ? 'Alt+Enter' : 'Tab' }
+  return { acceptKey: raw.acceptKey === 'Alt+Enter' ? 'Alt+Enter' : 'Tab',
+    ...(typeof raw.promptPrediction === 'boolean' ? { promptPrediction: raw.promptPrediction } : {}) }
 }
 
 export function normalizeCompletionSettings(value: unknown, providers?: AiSettings['providers']): AiCompletionSettings {

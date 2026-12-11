@@ -490,6 +490,7 @@
   gap: var(--as-space-xs);
   min-width: 0;
   flex: 1 1 auto;
+  overflow-wrap: anywhere;
 }
 
 .as-v2-modal-title {
@@ -510,36 +511,71 @@
 }
 
 .as-v2-modal-close {
+  --as-v2-modal-close-size: 40px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  box-sizing: border-box;
+  width: var(--as-v2-modal-close-size);
+  height: var(--as-v2-modal-close-size);
+  min-width: var(--as-v2-modal-close-size);
   padding: 0;
+  margin: 0;
   flex-shrink: 0;
-  border: none;
+  border: 1px solid var(--as-separator);
   border-radius: var(--as-radius-capsule);
-  background: var(--as-surface-subtle);
-  color: var(--as-secondary);
+  background-color: var(--as-surface);
+  background-image: none;
+  color: var(--as-text);
+  box-shadow: var(--as-shadow-card);
+  font: inherit;
+  line-height: 0;
   cursor: pointer;
   transition:
-    background var(--as-motion-fast) var(--as-ease-exit),
+    background-color var(--as-motion-fast) var(--as-ease-exit),
+    border-color var(--as-motion-fast) var(--as-ease-exit),
+    box-shadow var(--as-motion-fast) var(--as-ease-exit),
     color var(--as-motion-fast) var(--as-ease-exit),
     transform var(--as-motion-fast) var(--as-spring-press);
 }
 
+.as-v2-modal-close > svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  stroke-width: 2;
+}
+
 .as-v2-modal-close:hover:not(:disabled) {
-  background: var(--pressed);
+  background-image: linear-gradient(var(--hover), var(--hover));
+  border-color: var(--as-glass-border);
+  box-shadow: var(--as-shadow-popover);
   color: var(--as-text);
 }
 
 .as-v2-modal-close:active:not(:disabled) {
-  transform: scale(0.95);
+  background-image: linear-gradient(var(--pressed), var(--pressed));
+  box-shadow: var(--as-shadow-card);
 }
 
 .as-v2-modal-close:focus-visible {
   outline: 2px solid var(--as-focus);
   outline-offset: 2px;
+}
+
+.as-v2-modal-close:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .as-v2-modal-close:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+
+  .as-v2-modal-close:active:not(:disabled) {
+    transform: translateY(0) scale(0.95);
+  }
 }
 
 .as-v2-modal-body {
@@ -1235,7 +1271,8 @@ button.as-v2-inset-row:disabled {
   .as-v2-switch,
   .as-v2-switch-thumb,
   .as-v2-pill-toggle,
-  .as-v2-nav-item {
+  .as-v2-nav-item,
+  .as-v2-modal-close {
     animation: none !important;
     transition-duration: var(--as-motion-fast) !important;
     transition-timing-function: linear !important;

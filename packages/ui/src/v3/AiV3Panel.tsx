@@ -572,6 +572,7 @@ export function AiV3Panel({
           lang={resolvedLang}
           {...(commandMode ? { commandMode } : {})}
           {...(onChangeCommandMode ? { onChangeCommandMode } : {})}
+          promptScopeKey={activeConversationId ?? undefined}
         />
 
         {skillsModalOpen && (

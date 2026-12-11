@@ -1,3 +1,4 @@
+import { grantInlineCompletion } from '../../../../packages/electron-utils/src/inline-completion-main'
 import { loadElectronAiSettings, loadElectronAiSettingsAsync, updateElectronAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
 import { RendererSaveQueue } from '../../../../packages/electron-utils/src/renderer-save-queue'
 import { createQuitCoordinator } from '../../../../packages/electron-utils/src/confirmed-quit'
@@ -2394,7 +2395,9 @@ export async function createSheetsWindow(
     mainWindow = null
   })
 
-  await window.loadURL(rendererUrl(runtime.rendererUrl, 'sheets'))
+  const url = rendererUrl(runtime.rendererUrl, 'sheets')
+  grantInlineCompletion(window.webContents, 'prompt', url)
+  await window.loadURL(url)
   return window
 }
 
@@ -2489,12 +2492,12 @@ export function createSheetsView(
     })
   }
 
-  void view.webContents.loadURL(
-    rendererUrl(runtime.rendererUrl, 'sheets', {
-      mode: 'tab',
-      ...(options.openingWorkbook ? { openingWorkbook: '1' } : {}),
-    }),
-  )
+  const url = rendererUrl(runtime.rendererUrl, 'sheets', {
+    mode: 'tab',
+    ...(options.openingWorkbook ? { openingWorkbook: '1' } : {}),
+  })
+  grantInlineCompletion(view.webContents, 'prompt', url)
+  void view.webContents.loadURL(url)
   return view
 }
 

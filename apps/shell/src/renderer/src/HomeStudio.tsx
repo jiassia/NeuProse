@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import type { Lang } from '@neuprose/i18n'
 import { MenuPopover, type MenuEntry } from '@neuprose/ui'
+import { usePromptPrediction } from '@neuprose/ui/inline-completion'
 import type { HomeModule } from './file-badge'
 import type { HomeAgentScope, HomeWorkspace } from './home-agent-scope'
 import { tHome, type HomeStudioKey } from './i18n/strings-home-studio'
@@ -212,6 +213,11 @@ export function StudioComposer({
   const composing = useRef(false)
   const workspace = scope.current
   const offline = workspace?.unavailable === true
+  usePromptPrediction({
+    ref: areaRef,
+    blocked: !!disabled || offline || scopeMenuOpen,
+    scopeKey: `home:${workspace?.directory ?? ''}`,
+  })
   const scopeText = workspace
     ? offline
       ? `${workspace.title} · ${tHome(lang, 'wsUnavailable')}`
@@ -244,7 +250,8 @@ export function StudioComposer({
   const onKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     // IME composition owns Enter until it commits (also covers Safari's keyCode 229 ordering).
     if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return
-    if (event.key === 'Enter' && !event.shiftKey) {
+    // Alt+Enter may be the suggestion accept key; an accepted suggestion is already defaultPrevented.
+    if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.defaultPrevented) {
       event.preventDefault()
       submit()
     }

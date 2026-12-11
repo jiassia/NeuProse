@@ -1,13 +1,16 @@
 import { CompletionLifecycle } from '@neuprose/ai-provider/browser'
 
+/** `prompt` predicts the rest of an Agent composer draft from its typed prefix only. */
+export type InlineCompletionMode = 'markdown' | 'word' | 'prompt'
+
 export interface InlineCompletionApi {
-  getStatus(): Promise<{ enabled: boolean; configKey: string; acceptKey?: 'Tab' | 'Alt+Enter' }>
+  getStatus(): Promise<{ enabled: boolean; configKey: string; promptEnabled?: boolean; acceptKey?: 'Tab' | 'Alt+Enter' }>
   request(request: {
     requestId: string
     prefix: string
     suffix: string
     context: string
-    mode: 'markdown' | 'word'
+    mode: InlineCompletionMode
   }): Promise<{ text: string; configKey?: string }>
   cancel(requestId: string): void | Promise<unknown>
   onSettingsChanged?(handler: () => void): () => void
@@ -31,7 +34,7 @@ export interface InlineCompletionHandle {
 
 export interface InlineCompletionOptions {
   api: InlineCompletionApi
-  mode: 'markdown' | 'word'
+  mode: InlineCompletionMode
   getDocumentKey?: () => string | null | undefined
   hasPriorityInteraction?: () => boolean
   normalizeSuggestion?: (raw: string, snapshot: InlineCompletionSnapshot) => string

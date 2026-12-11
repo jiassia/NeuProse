@@ -1,3 +1,4 @@
+import { grantInlineCompletion } from '../../../../packages/electron-utils/src/inline-completion-main'
 import { recordedSlideTargets } from '../shared/rehearsal'
 import { rejectLegacyChatWrite } from '@neuprose/electron-utils'
 
@@ -4938,7 +4939,9 @@ export function createSlidesWindow(openPath?: string | null): BrowserWindow {
     win.setTitle(basename(openPath))
     pendingByWc.set(win.webContents.id, openPath)
   }
-  void win.loadURL(rendererUrl(runtime.rendererDevUrl, 'slides'))
+  const url = rendererUrl(runtime.rendererDevUrl, 'slides')
+  grantInlineCompletion(win.webContents, 'prompt', url)
+  void win.loadURL(url)
   return win
 }
 
@@ -4970,7 +4973,9 @@ export function createSlidesView(openPath?: string | null): WebContentsView {
 
   if (openPath && existsSync(openPath)) pendingByWc.set(view.webContents.id, openPath)
 
-  void view.webContents.loadURL(rendererUrl(runtime.rendererDevUrl, 'slides', { mode: 'tab' }))
+  const url = rendererUrl(runtime.rendererDevUrl, 'slides', { mode: 'tab' })
+  grantInlineCompletion(view.webContents, 'prompt', url)
+  void view.webContents.loadURL(url)
   return view
 }
 

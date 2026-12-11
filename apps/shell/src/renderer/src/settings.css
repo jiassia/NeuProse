@@ -53,7 +53,7 @@ html.settings-overlay,
 .set-close {
   position: absolute;
   top: var(--as-space-md);
-  right: var(--as-space-lg);
+  inset-inline-end: var(--as-space-lg);
   z-index: 3;
 }
 
@@ -172,10 +172,12 @@ html.settings-overlay,
   align-items: center;
   min-height: 32px;
   margin-bottom: var(--as-space-lg);
-  padding-inline-end: var(--as-space-major);
+  padding-inline-end: max(var(--as-space-major), calc(40px + var(--as-space-lg)));
 }
 
 .set-pane-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: var(--as-text-title);
   font-weight: 600;

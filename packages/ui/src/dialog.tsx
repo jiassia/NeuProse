@@ -105,7 +105,7 @@ function ModalDialogInner({
                 aria-label={closeLabel}
                 onClick={onClose}
               >
-                <V2Icon name="close" size={15} />
+                <V2Icon name="close" size={20} />
               </button>
             ) : null}
           </div>

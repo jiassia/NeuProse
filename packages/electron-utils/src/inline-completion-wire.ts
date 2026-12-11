@@ -4,7 +4,7 @@ export const INLINE_COMPLETION_CHANNELS = {
   cancel: 'inline-completion:cancel',
 } as const
 
-export type InlineCompletionMode = 'markdown' | 'word'
+export type InlineCompletionMode = 'markdown' | 'word' | 'prompt'
 
 export interface InlineCompletionRequest {
   requestId: string
@@ -15,7 +15,7 @@ export interface InlineCompletionRequest {
 }
 
 export interface InlineCompletionApi {
-  getStatus(): Promise<{ enabled: boolean; configKey: string; acceptKey?: 'Tab' | 'Alt+Enter' }>
+  getStatus(): Promise<{ enabled: boolean; configKey: string; promptEnabled?: boolean; acceptKey?: 'Tab' | 'Alt+Enter' }>
   request(input: InlineCompletionRequest): Promise<{ text: string; configKey?: string }>
   cancel(requestId: string): Promise<void>
   onSettingsChanged(handler: () => void): () => void

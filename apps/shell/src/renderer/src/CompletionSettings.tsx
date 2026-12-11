@@ -100,12 +100,19 @@ export function CompletionSettings({ settings, setSettings }: {
         <InsetRow className="set-field" label={label('自动补全', 'Autocomplete')} description={label('用于 LaTeX、Markdown 和 Word 编辑器。', 'Available in the LaTeX, Markdown, and Word editors.')} control={
           <SwitchToggle className="set-switch" checked={selection.enabled} ariaLabel={label('自动补全', 'Autocomplete')} onChange={enabled => update({ enabled })} />
         } />
-        <InsetRow className="set-field" label={label('接受建议的快捷键', 'Accept suggestion')} description={label('用于 Markdown 和 Word。', 'For Markdown and Word.')} control={
+        <InsetRow className="set-field" label={label('提示词预测', 'Prompt prediction')}
+          description={label('用补全模型续写 Agent 输入框的草稿，不会自动发送。', 'Use autocomplete to suggest the rest of your Agent draft, without sending it.')} control={
+          <SwitchToggle className="set-switch" checked={settings.inlineCompletion?.promptPrediction === true}
+            ariaLabel={label('提示词预测', 'Prompt prediction')} onChange={promptPrediction => setSettings(current => ({
+              ...current, inlineCompletion: { acceptKey: current.inlineCompletion?.acceptKey ?? 'Tab', promptPrediction },
+            }))} />
+        } />
+        <InsetRow className="set-field" label={label('接受建议的快捷键', 'Accept suggestion')} description={label('用于 Agent 提示词、Markdown 和 Word。', 'For Agent prompts, Markdown, and Word.')} control={
           <Dropdown className="set-dd" value={settings.inlineCompletion?.acceptKey === 'Alt+Enter' ? 'Alt+Enter' : 'Tab'}
             ariaLabel={label('接受建议的快捷键', 'Accept suggestion shortcut')}
             options={[{ value: 'Tab', label: 'Tab' }, { value: 'Alt+Enter', label: 'Alt+Enter' }]}
             onPick={value => setSettings(current => ({ ...current,
-              inlineCompletion: { acceptKey: value === 'Alt+Enter' ? 'Alt+Enter' : 'Tab' },
+              inlineCompletion: { ...current.inlineCompletion, acceptKey: value === 'Alt+Enter' ? 'Alt+Enter' : 'Tab' },
             }))} />
         } />
         <InsetRow className="set-field" label={label('服务商', 'Provider')} control={

@@ -1,3 +1,4 @@
+import { grantInlineCompletion } from '../../../../packages/electron-utils/src/inline-completion-main'
 import { publishPdf } from './atomic-pdf'
 import { fenceAgentWorkspaceAuthority } from '@neuprose/electron-utils/agent-workspace-main'
 import { app, BrowserWindow, WebContentsView, dialog, ipcMain } from 'electron'
@@ -779,8 +780,10 @@ export function createLatexView(
     closeWaiters.get(wc.id)?.(false)
     dirtyQueries.get(wc.id)?.finish(null)
   })
+  const url = rendererUrl(runtime.rendererUrl, 'latex')
+  grantInlineCompletion(wc, 'prompt', url)
   void wc
-    .loadURL(rendererUrl(runtime.rendererUrl, 'latex'))
+    .loadURL(url)
     .catch((error) => console.error('[latex] Failed to load renderer:', error))
   return view
 }

@@ -29,6 +29,13 @@
   padding: var(--as-space-lg) var(--as-space-xxl) var(--as-space-md);
 }
 
+.ai-v3-extensions-header > h2,
+.ai-v3-extensions-sheet-header > h3 {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .ai-v3-extensions h2,
 .ai-v3-extensions h3,
 .ai-v3-extensions h4 {
@@ -113,7 +120,7 @@
   padding: var(--as-space-lg) var(--as-space-xxl) var(--as-space-xxl);
 }
 
-.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item, [role='switch'])),
+.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item, [role='switch'], .as-v2-modal-close)),
 .ai-v3-extensions input,
 .ai-v3-extensions textarea {
   font-family: inherit;
@@ -125,7 +132,7 @@
   padding: 6px 11px;
 }
 
-.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item, [role='switch'])) {
+.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item, [role='switch'], .as-v2-modal-close)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -139,31 +146,24 @@
     transform var(--as-motion-fast) var(--as-spring-press);
 }
 
-.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item, [role='switch'])):hover:not(:disabled) {
+.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item, [role='switch'], .as-v2-modal-close)):hover:not(:disabled) {
   background: var(--as-surface-subtle);
 }
 
-.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item, [role='switch'])):active:not(:disabled) {
+.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item, [role='switch'], .as-v2-modal-close)):active:not(:disabled) {
   background: var(--as-surface-inset);
 }
 
-.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item, [role='switch'])):disabled {
+.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item, [role='switch'], .as-v2-modal-close)):disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
-.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item, [role='switch'])):focus-visible,
+.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item, [role='switch'], .as-v2-modal-close)):focus-visible,
 .ai-v3-extensions input:focus-visible,
 .ai-v3-extensions textarea:focus-visible {
   outline: 2px solid var(--as-focus);
   outline-offset: 2px;
-}
-
-.ai-v3-extensions-icon-btn {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border-radius: 50%;
 }
 
 .ai-v3-extensions button.ai-v3-extensions-primary {
@@ -481,6 +481,14 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--as-space-sm);
+}
+
+.ai-v3-extensions-sheet-header:has(> .as-v2-modal-close) {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: var(--as-space-xs);
+  background: var(--as-surface);
 }
 
 .ai-v3-extensions-sheet-footer {

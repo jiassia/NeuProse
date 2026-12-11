@@ -1,3 +1,4 @@
+import { installInlineCompletionBridge } from '../../../../packages/electron-utils/src/inline-completion-preload'
 import { installAgentWorkspaceBridge } from '../../../../packages/electron-utils/src/agent-workspace-preload'
 import type { AiPanelPrefs } from '@neuprose/ui'
 import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron'
@@ -4512,3 +4513,4 @@ function isOptionalEnum<T extends string>(
 }
 
 installAgentWorkspaceBridge()
+installInlineCompletionBridge()

@@ -4,6 +4,7 @@ import { Check, ChevronDown, Shield, ShieldAlert, ShieldCheck } from 'lucide-rea
 import type { Lang } from '@neuprose/i18n'
 import { PanelIcon } from './panel-icons'
 import { AiV3ToolPalette } from './AiV3ToolPalette'
+import { usePromptPrediction } from '../inline-completion'
 import { tV3Panel } from './i18n/strings-panel'
 import type { AiV3PanelProps, DocumentKind, QuotedMessageItem } from './types'
 
@@ -53,6 +54,8 @@ export interface AiV3ComposerProps {
   readonly lang?: Lang | undefined
   readonly commandMode?: 'ask' | 'auto' | 'full' | undefined
   readonly onChangeCommandMode?: ((mode: 'ask' | 'auto' | 'full') => void) | undefined
+  /** Conversation scope for prompt prediction; switching it drops any pending suggestion. */
+  readonly promptScopeKey?: string | undefined
 }
 
 const MAX_INPUT_HEIGHT = 156
@@ -481,10 +484,16 @@ export function AiV3Composer({
   lang = 'zh',
   commandMode,
   onChangeCommandMode,
+  promptScopeKey,
 }: AiV3ComposerProps): React.JSX.Element {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const [palette, setPalette] = useState<{ query: string } | null>(null)
   const openPalette = onListTools ? (query = '') => setPalette({ query }) : undefined
+  usePromptPrediction({
+    ref: textareaRef,
+    blocked: busy || disabled || palette !== null,
+    scopeKey: `agent:${promptScopeKey ?? ''}`,
+  })
 
   useEffect(() => {
     const el = textareaRef.current
@@ -623,7 +632,8 @@ export function AiV3Composer({
             onPromptChange(e.target.value)
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            // Alt+Enter may be the suggestion accept key; an accepted suggestion is already defaultPrevented.
+            if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.defaultPrevented && !e.nativeEvent.isComposing) {
               e.preventDefault()
               send()
             }

@@ -1,3 +1,4 @@
+import { installInlineCompletionBridge } from '../../../../packages/electron-utils/src/inline-completion-preload'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 import {
@@ -698,3 +699,4 @@ contextBridge.exposeInMainWorld('aiOfficeTabs', tabsApi)
 
 installDropOpenBridge()
 installAgentWorkspaceBridge()
+installInlineCompletionBridge()

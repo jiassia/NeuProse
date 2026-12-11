@@ -262,6 +262,7 @@ export interface AiCompletionSettings {
 /** Acceptance key for the Markdown and Word editors. LaTeX keeps its own keys. */
 export interface AiInlineCompletionSettings {
   acceptKey: 'Tab' | 'Alt+Enter'
+  promptPrediction?: boolean
 }
 
 export interface AiSettings {

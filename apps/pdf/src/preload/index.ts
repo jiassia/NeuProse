@@ -1,3 +1,4 @@
+import { installInlineCompletionBridge } from '../../../../packages/electron-utils/src/inline-completion-preload'
 import { installAgentWorkspaceBridge } from '../../../../packages/electron-utils/src/agent-workspace-preload'
 import type { AiPanelPrefs } from '@neuprose/ui'
 import { contextBridge, ipcRenderer } from 'electron'
@@ -160,3 +161,4 @@ contextBridge.exposeInMainWorld('projectApi', projectApi)
 installDropOpenBridge()
 
 installAgentWorkspaceBridge()
+installInlineCompletionBridge()

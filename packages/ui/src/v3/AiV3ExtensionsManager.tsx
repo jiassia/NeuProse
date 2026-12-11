@@ -825,13 +825,13 @@ export function AiV3ExtensionsManager({
           <h2 id={`${id}-title`}>{l.title}</h2>
           <button
             type="button"
-            className="ai-v3-extensions-icon-btn"
+            className="as-v2-modal-close"
             ref={closeButton}
             onClick={onClose}
             aria-label={l.close}
             data-tip={l.close}
           >
-            <ExtIcon name="close" size={16} />
+            <ExtIcon name="close" size={20} />
           </button>
         </header>
         <div className="ai-v3-extensions-tabs">
@@ -1479,11 +1479,11 @@ export function AiV3ExtensionsManager({
                 <h3>{detailTool.name}</h3>
                 <button
                   type="button"
-                  className="ai-v3-extensions-icon-btn"
+                  className="as-v2-modal-close"
                   aria-label={l.close}
                   onClick={() => setDetailTool(null)}
                 >
-                  <ExtIcon name="close" size={16} />
+                  <ExtIcon name="close" size={20} />
                 </button>
               </div>
               <p className="ai-v3-extensions-meta">
@@ -1544,11 +1544,11 @@ export function AiV3ExtensionsManager({
                 <h3>{l.createTool}</h3>
                 <button
                   type="button"
-                  className="ai-v3-extensions-icon-btn"
+                  className="as-v2-modal-close"
                   aria-label={l.cancel}
                   onClick={() => setToolCreatorOpen(false)}
                 >
-                  <ExtIcon name="close" size={16} />
+                  <ExtIcon name="close" size={20} />
                 </button>
               </div>
 

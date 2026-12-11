@@ -1,3 +1,5 @@
+import { grantInlineCompletion } from '../../../../packages/electron-utils/src/inline-completion-main'
+import { pathToFileURL } from 'node:url'
 import { execSync, spawn } from 'node:child_process'
 import {
   constants,
@@ -4119,8 +4121,10 @@ function createShellWindow(): void {
     }
   })
 
+  const shellRenderer = process.env.ELECTRON_RENDERER_URL ?? pathToFileURL(join(__dirname, '../renderer/index.html')).href
+  grantInlineCompletion(win.webContents, 'prompt', shellRenderer)
   if (process.env.ELECTRON_RENDERER_URL) {
-    void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+    void win.loadURL(shellRenderer)
   } else {
     void win.loadFile(join(__dirname, '../renderer/index.html'))
   }

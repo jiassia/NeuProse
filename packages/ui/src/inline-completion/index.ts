@@ -1,6 +1,8 @@
 export { createInlineCompletionController } from './controller'
-export type { InlineCompletionApi, InlineCompletionHandle, InlineCompletionHost, InlineCompletionOptions,
-  InlineCompletionSnapshot } from './controller'
+export type { InlineCompletionApi, InlineCompletionHandle, InlineCompletionHost, InlineCompletionMode,
+  InlineCompletionOptions, InlineCompletionSnapshot } from './controller'
+export { usePromptPrediction } from './prompt'
+export type { PromptPredictionOptions } from './prompt'
 export { attachSourceInlineCompletion } from './source'
 export type { SourceInlineCompletionOptions } from './source'
 export { attachTiptapInlineCompletion } from './tiptap'

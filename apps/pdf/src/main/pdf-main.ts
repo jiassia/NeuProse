@@ -1,3 +1,4 @@
+import { grantInlineCompletion } from '../../../../packages/electron-utils/src/inline-completion-main'
 import { loadElectronAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
 import { RendererSaveQueue } from '../../../../packages/electron-utils/src/renderer-save-queue'
 import {
@@ -2082,7 +2083,9 @@ export function createPdfView(openPath?: string | null): WebContentsView {
     },
   })
   grantAndTrack(view.webContents, openPath)
-  void view.webContents.loadURL(rendererUrl(runtime.rendererUrl, 'pdf'))
+  const url = rendererUrl(runtime.rendererUrl, 'pdf')
+  grantInlineCompletion(view.webContents, 'prompt', url)
+  void view.webContents.loadURL(url)
   return view
 }
 
@@ -2111,7 +2114,9 @@ export function startPdfStandalone(): void {
     })
     const argPath = process.argv.slice(1).find((a) => /\.pdf$/i.test(a) && existsSync(a))
     grantAndTrack(win.webContents, argPath)
-    void win.loadURL(rendererUrl(runtime.rendererUrl, 'pdf'))
+    const url = rendererUrl(runtime.rendererUrl, 'pdf')
+    grantInlineCompletion(win.webContents, 'prompt', url)
+    void win.loadURL(url)
   })
   app.on('window-all-closed', () => app.quit())
 }

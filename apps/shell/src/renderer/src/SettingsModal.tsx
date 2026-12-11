@@ -2251,7 +2251,7 @@ export function SettingsModal({
         onClick={closeSettings}
         aria-label={t('setCloseSettings')}
       >
-        <V2Icon name="close" size={15} />
+        <V2Icon name="close" size={20} />
       </button>
       <div className="set-body">
         <nav className="set-nav as-v2-scroll" aria-label={t('settings')}>
