@@ -1,4 +1,3 @@
-import type { Lang } from '@neuprose/i18n'
 import {
   CJK_FAMILY_ALIASES,
   JAPANESE_FAMILIES,
@@ -32,7 +31,7 @@ export const BUILTIN_FONT_FAMILIES: readonly string[] = [
   ...TRADITIONAL_CJK_FAMILIES,
 ]
 
-export function fontFamiliesFor(lang: Lang): readonly string[] {
+export function fontFamiliesFor(lang: string): readonly string[] {
   switch (lang) {
     case 'zh':
       return [

@@ -2805,7 +2805,7 @@ export function Home() {
           : hour < 18
             ? 'greetAfternoon'
             : 'greetEvening'
-    const cjk = lang === 'zh' || lang === 'zh-TW' || lang === 'ja'
+    const cjk = lang !== 'en'
     const greeting = `${t(greetKey)}${cjk ? '。' : '. '}`
     const animateEntry = !initialStageAnimated.current
     return (

@@ -1,5 +1,3 @@
-import type { Lang } from '@neuprose/i18n'
-
 export {
   BUILTIN_FONT_FAMILIES,
   fontFamiliesFor,
@@ -14,7 +12,7 @@ export function isEastAsianFontName(name: string): boolean {
   return EAST_ASIAN_FONT_RE.test(name.normalize('NFKC'))
 }
 
-export function defaultEastAsiaFontFor(lang: Lang): string | undefined {
+export function defaultEastAsiaFontFor(lang: string): string | undefined {
   switch (lang) {
     case 'zh':
       return '宋体'

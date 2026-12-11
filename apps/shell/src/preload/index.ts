@@ -1,3 +1,4 @@
+import { isLang as isUiLanguage } from '@neuprose/i18n'
 import { installInlineCompletionBridge } from '../../../../packages/electron-utils/src/inline-completion-preload'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { IpcRendererEvent } from 'electron'
@@ -32,35 +33,6 @@ import type { IntegrationsApi } from '../shared/integrations-api'
 import type { FoundSkill } from '../shared/found-skill'
 import type { TabsApi, TabSummary } from '../shared/tabs-api'
 import { TABS_CHANNELS } from '../shared/tabs-api'
-
-const UI_LANGUAGES: readonly UiLanguage[] = [
-  'zh',
-  'en',
-  'ja',
-  'ko',
-  'fr',
-  'de',
-  'es',
-  'th',
-  'id',
-  'ru',
-  'ar',
-  'pt',
-  'it',
-  'pl',
-  'cs',
-  'nl',
-  'ms',
-  'he',
-  'hi',
-  'zh-TW',
-  'vi',
-  'tr',
-]
-
-function isUiLanguage(value: unknown): value is UiLanguage {
-  return UI_LANGUAGES.includes(value as UiLanguage)
-}
 
 const EMPTY_PAGE: RecentPage = { entries: [], total: 0, totalAll: 0 }
 

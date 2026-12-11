@@ -544,7 +544,7 @@ export function applyPainterFormat(
 
 const IS_MAC = navigator.platform.toLowerCase().includes('mac')
 
-const WIDTH_CASE_LANGS = new Set<Lang>(['zh', 'zh-TW', 'ja'])
+const WIDTH_CASE_LANGS = new Set<Lang>(['zh', 'zh-TW'])
 
 const IN_TAB = new URLSearchParams(window.location.search).get('mode') === 'tab'
 

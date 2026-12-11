@@ -1,3 +1,4 @@
+import type { Lang } from '@neuprose/i18n'
 export interface OpenFileResult {
   path: string
   name: string
@@ -355,13 +356,13 @@ export interface PrinterInfo {
 
 export interface DesktopApi {
 
-  getLanguage(): Promise<'zh' | 'en' | 'ja' | 'ko' | 'fr' | 'de' | 'es' | 'th' | 'id' | 'ru' | 'ar'>
+  getLanguage(): Promise<Lang>
 
   getSystemLocale(): Promise<string>
 
   onLanguageChanged(
     handler: (
-      lang: 'zh' | 'en' | 'ja' | 'ko' | 'fr' | 'de' | 'es' | 'th' | 'id' | 'ru' | 'ar',
+      lang: Lang,
     ) => void,
   ): () => void
 

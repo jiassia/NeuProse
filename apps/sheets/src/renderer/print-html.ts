@@ -1,5 +1,5 @@
 import { BorderStyleTypes } from '@univerjs/core'
-import { htmlLang, type Lang } from '@neuprose/i18n'
+import { htmlLang } from '@neuprose/i18n'
 import { columnIndex, columnLabel } from '@neuprose/xlsx-gateway/domain/cell-address'
 
 import type { WorkbookExportPdfRequest } from '../shared/desktop-api'
@@ -49,7 +49,7 @@ const HEADING_COLUMN_WIDTH_PT = 24
 
 const HEADER_FOOTER_FONT_SIZE_PT = 9
 
-function printCjkFonts(lang: Lang): string {
+function printCjkFonts(lang: string): string {
   switch (lang) {
     case 'ja':
       return "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Yu Gothic', 'Meiryo'"

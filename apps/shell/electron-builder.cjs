@@ -519,13 +519,9 @@ const HWP_WASM_RESOURCE = {
 }
 
 /**
- * Chromium UI locales kept in the package. They cover the app's 22 interface languages; Chromium
- * falls back to en-US for any other system locale, which is also the app's own fallback.
+ * Chromium UI locales for the supported interface languages; other locales fall back to en-US.
  */
-const ELECTRON_LANGUAGES = [
-  'en-US', 'en-GB', 'zh-CN', 'zh-TW', 'ja', 'ko', 'fr', 'de', 'es', 'es-419', 'th', 'id', 'ru', 'ar',
-  'pt-BR', 'pt-PT', 'it', 'pl', 'cs', 'nl', 'ms', 'he', 'hi', 'vi', 'tr',
-]
+const ELECTRON_LANGUAGES = ['en-US', 'zh-CN', 'zh-TW']
 
 const config = {
   appId: 'com.neuprose.app',
@@ -753,6 +749,7 @@ const config = {
   // Point the updater at the release that contains the locally verified installer and blockmap.
   publish: [{ provider: 'github', owner: 'jiassia', repo: 'NeuProse', vPrefixedTagName: true, releaseType: 'release' }],
   nsis: {
+    installerLanguages: ELECTRON_LANGUAGES,
     oneClick: false,
     perMachine: false,
     allowToChangeInstallationDirectory: true,

@@ -1,3 +1,4 @@
+import type { Lang } from '@neuprose/i18n'
 import { installInlineCompletionBridge } from '../../../../packages/electron-utils/src/inline-completion-preload'
 import { installAgentWorkspaceBridge } from '../../../../packages/electron-utils/src/agent-workspace-preload'
 import type { AiPanelPrefs } from '@neuprose/ui'
@@ -83,7 +84,7 @@ const desktopApi: DesktopApi = {
   onLanguageChanged(handler) {
     const listener = (
       _event: Electron.IpcRendererEvent,
-      lang: 'zh' | 'en' | 'ja' | 'ko' | 'fr' | 'de' | 'es' | 'th' | 'id' | 'ru' | 'ar',
+      lang: Lang,
     ) => handler(lang)
     ipcRenderer.on('app:language-changed', listener)
     return () => ipcRenderer.removeListener('app:language-changed', listener)

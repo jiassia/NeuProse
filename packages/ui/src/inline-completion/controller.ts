@@ -106,7 +106,7 @@ export function createInlineCompletionController(options: InlineCompletionOption
     let result = raw.replace(/\r\n?/g, '\n')
     if (options.normalizeSuggestion) result = options.normalizeSuggestion(result, snapshot)
     if (typeof result !== 'string') return ''
-    result = options.allowMultiline ? result : result.split('\n', 1)[0]
+    result = options.allowMultiline ? result : (result.split('\n', 1)[0] ?? '')
     if (result.length > (options.allowMultiline ? 4000 : 240)) return ''
     result = result.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
     return result.trim() ? result : ''

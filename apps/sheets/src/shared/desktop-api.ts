@@ -1,3 +1,4 @@
+import type { Lang } from '@neuprose/i18n'
 import { z } from 'zod'
 import { AI_PROVIDERS, COMPLETION_SERVICES, normalizeCustomProfile } from '@neuprose/ai-provider/browser'
 
@@ -3062,11 +3063,11 @@ export interface DesktopApi {
 
   openSourcePath(path: string): Promise<void>
 
-  getLanguage(): Promise<'zh' | 'en' | 'ja' | 'ko' | 'fr' | 'de' | 'es' | 'th' | 'id' | 'ru' | 'ar'>
+  getLanguage(): Promise<Lang>
 
   onLanguageChanged(
     handler: (
-      lang: 'zh' | 'en' | 'ja' | 'ko' | 'fr' | 'de' | 'es' | 'th' | 'id' | 'ru' | 'ar',
+      lang: Lang,
     ) => void,
   ): () => void
 

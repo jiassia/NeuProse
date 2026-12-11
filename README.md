@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <sub>Windows · macOS · Linux · 22 种界面语言 · 浅色 / 深色主题 · Apache-2.0 开源</sub>
+  <sub>Windows · macOS · Linux · 简体中文 / 繁體中文 / English · 浅色 / 深色主题 · Apache-2.0 开源</sub>
 </p>
 
 ---

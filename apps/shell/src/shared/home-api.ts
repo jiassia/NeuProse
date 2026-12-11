@@ -1,3 +1,4 @@
+import type { Lang } from '@neuprose/i18n'
 import type {
   AiChatResponse,
   AiCustomProtocol,
@@ -49,29 +50,7 @@ export interface AttachmentImageResult {
   error?: string
 }
 
-export type UiLanguage =
-  | 'zh'
-  | 'en'
-  | 'ja'
-  | 'ko'
-  | 'fr'
-  | 'de'
-  | 'es'
-  | 'th'
-  | 'id'
-  | 'ru'
-  | 'ar'
-  | 'pt'
-  | 'it'
-  | 'pl'
-  | 'cs'
-  | 'nl'
-  | 'ms'
-  | 'he'
-  | 'hi'
-  | 'zh-TW'
-  | 'vi'
-  | 'tr'
+export type UiLanguage = Lang
 
 export type UiTheme = 'light' | 'dark' | 'system'
 

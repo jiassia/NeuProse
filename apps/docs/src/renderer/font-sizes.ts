@@ -1,5 +1,3 @@
-import type { Lang } from '@neuprose/i18n'
-
 export interface NamedFontSize {
   readonly name: string
   readonly pt: number
@@ -44,11 +42,11 @@ const SIZES_CJK_UI = [
 const SIZES_LATIN_UI = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72]
 const SIZES_JA_UI = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72]
 
-export function namedFontSizes(lang: Lang): readonly NamedFontSize[] {
+export function namedFontSizes(lang: string): readonly NamedFontSize[] {
   return lang === 'zh' ? NAMED_ZH : lang === 'zh-TW' ? NAMED_ZH_TW : []
 }
 
-export function fontSizeList(lang: Lang): readonly number[] {
+export function fontSizeList(lang: string): readonly number[] {
   switch (lang) {
     case 'zh':
     case 'zh-TW':
@@ -60,7 +58,7 @@ export function fontSizeList(lang: Lang): readonly number[] {
   }
 }
 
-export function fontSizeOptions(lang: Lang): readonly NamedFontSize[] {
+export function fontSizeOptions(lang: string): readonly NamedFontSize[] {
   return [...namedFontSizes(lang), ...fontSizeList(lang).map((pt) => ({ name: String(pt), pt }))]
 }
 
@@ -68,7 +66,7 @@ function sameSize(a: number, b: number): boolean {
   return Math.round(a * 2) === Math.round(b * 2)
 }
 
-export function fontSizeLabel(pt: number, lang: Lang): string {
+export function fontSizeLabel(pt: number, lang: string): string {
   return namedFontSizes(lang).find((n) => sameSize(n.pt, pt))?.name ?? String(pt)
 }
 
@@ -76,7 +74,7 @@ export function clampFontSize(pt: number): number {
   return Math.min(FONT_SIZE_MAX_PT, Math.max(FONT_SIZE_MIN_PT, Math.round(pt * 2) / 2))
 }
 
-export function parseFontSize(text: string, lang: Lang): number | null {
+export function parseFontSize(text: string, lang: string): number | null {
   const raw = text.trim().normalize('NFKC')
   if (!raw) return null
   const named = namedFontSizes(lang).find((n) => n.name === raw)
@@ -85,7 +83,7 @@ export function parseFontSize(text: string, lang: Lang): number | null {
   return Number.isFinite(n) && n > 0 ? clampFontSize(n) : null
 }
 
-export function stepFontSize(base: number, dir: 1 | -1, lang: Lang): number {
+export function stepFontSize(base: number, dir: 1 | -1, lang: string): number {
   const list = fontSizeList(lang)
   const min = list[0]
   const max = list[list.length - 1]

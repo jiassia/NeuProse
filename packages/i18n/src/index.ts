@@ -1,102 +1,26 @@
-export type Lang =
-  | 'zh'
-  | 'en'
-  | 'ja'
-  | 'ko'
-  | 'fr'
-  | 'de'
-  | 'es'
-  | 'th'
-  | 'id'
-  | 'ru'
-  | 'ar'
-  | 'pt'
-  | 'it'
-  | 'pl'
-  | 'cs'
-  | 'nl'
-  | 'ms'
-  | 'he'
-  | 'hi'
-  | 'zh-TW'
-  | 'vi'
-  | 'tr'
+export const LANGS = ['zh', 'zh-TW', 'en'] as const
 
-export const LANGS: readonly Lang[] = [
-  'zh',
-  'en',
-  'ja',
-  'ko',
-  'fr',
-  'de',
-  'es',
-  'th',
-  'id',
-  'ru',
-  'ar',
-  'pt',
-  'it',
-  'pl',
-  'cs',
-  'nl',
-  'ms',
-  'he',
-  'hi',
-  'zh-TW',
-  'vi',
-  'tr',
-]
+export type Lang = (typeof LANGS)[number]
 
 export function isLang(value: unknown): value is Lang {
   return typeof value === 'string' && (LANGS as readonly string[]).includes(value)
 }
 
 export function normalizeLang(raw: string | null | undefined): Lang {
-  const value = raw?.trim().toLowerCase()
-  if (!value) return 'en'
-
-  if (/^zh[-_](tw|hk|mo|hant)/.test(value)) return 'zh-TW'
-  for (const lang of LANGS) {
-    if (lang === 'en' || lang === 'zh-TW') continue
-    if (value === lang || value.startsWith(`${lang}-`) || value.startsWith(`${lang}_`)) return lang
-  }
-
-  if (/^in\b/.test(value) || /^in[-_]/.test(value)) return 'id'
-
-  if (/^iw\b/.test(value) || /^iw[-_]/.test(value)) return 'he'
+  const value = raw?.trim().toLowerCase() ?? ''
+  if (/^zh[-_]hans(?:[-_]|$)/.test(value)) return 'zh'
+  if (/^zh(?:[-_][a-z0-9]+)*[-_](tw|hk|mo|hant)(?:[-_]|$)/.test(value)) return 'zh-TW'
+  if (/^zh(?:[-_]|$)/.test(value)) return 'zh'
   return 'en'
 }
 
-const HTML_LANGS: Record<Lang, string> = {
-  zh: 'zh-CN',
-  en: 'en-US',
-  ja: 'ja-JP',
-  ko: 'ko-KR',
-  fr: 'fr-FR',
-  de: 'de-DE',
-  es: 'es-ES',
-  th: 'th-TH',
-  id: 'id-ID',
-  ru: 'ru-RU',
-  ar: 'ar-SA',
-  pt: 'pt-BR',
-  it: 'it-IT',
-  pl: 'pl-PL',
-  cs: 'cs-CZ',
-  nl: 'nl-NL',
-  ms: 'ms-MY',
-  he: 'he-IL',
-  hi: 'hi-IN',
-  'zh-TW': 'zh-TW',
-  vi: 'vi-VN',
-  tr: 'tr-TR',
-}
+const HTML_LANGS: Record<Lang, string> = { zh: 'zh-CN', 'zh-TW': 'zh-TW', en: 'en-US' }
 
 export function htmlLang(lang: Lang): string {
   return HTML_LANGS[lang]
 }
 
-const RTL_LANGS: readonly Lang[] = ['ar', 'he']
+const RTL_LANGS: readonly string[] = ['ar', 'he']
 
 export function isRtlLang(lang: string | undefined | null): boolean {
   return (RTL_LANGS as readonly string[]).includes(lang ?? '')

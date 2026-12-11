@@ -1,3 +1,4 @@
+import type { Lang } from '@neuprose/i18n'
 import type { AiPanelPrefs } from '@neuprose/ui'
 
 import type { RenderSlide } from '@neuprose/pptx-render'
@@ -1230,12 +1231,12 @@ export type MenuCommand =
 export interface SlidesApi {
 
   getLanguage: () => Promise<
-    'zh' | 'en' | 'ja' | 'ko' | 'fr' | 'de' | 'es' | 'th' | 'id' | 'ru' | 'ar'
+    Lang
   >
 
   onLanguageChanged: (
     handler: (
-      lang: 'zh' | 'en' | 'ja' | 'ko' | 'fr' | 'de' | 'es' | 'th' | 'id' | 'ru' | 'ar',
+      lang: Lang,
     ) => void,
   ) => () => void
 

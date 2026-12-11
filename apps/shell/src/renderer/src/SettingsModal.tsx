@@ -1,3 +1,4 @@
+import { isLang, LANGS, type Lang } from '@neuprose/i18n'
 import { formatPublicProductVersion } from '@neuprose/electron-utils/product-version'
 import { DeepSeekAccountRow, useDeepSeekAccount } from './DeepSeekAccountRow'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -81,30 +82,8 @@ import { useAppUpdater } from './use-app-updater'
 import appIcon from './assets/app-icon.png'
 import './settings.css'
 
-const LANG_OPTIONS = [
-  { value: 'ar', label: 'العربية' },
-  { value: 'cs', label: 'Čeština' },
-  { value: 'de', label: 'Deutsch' },
-  { value: 'en', label: 'English' },
-  { value: 'es', label: 'Español' },
-  { value: 'fr', label: 'Français' },
-  { value: 'he', label: 'עברית' },
-  { value: 'hi', label: 'हिन्दी' },
-  { value: 'id', label: 'Bahasa Indonesia' },
-  { value: 'it', label: 'Italiano' },
-  { value: 'ja', label: '日本語' },
-  { value: 'ko', label: '한국어' },
-  { value: 'ms', label: 'Bahasa Melayu' },
-  { value: 'nl', label: 'Nederlands' },
-  { value: 'pl', label: 'Polski' },
-  { value: 'pt', label: 'Português' },
-  { value: 'ru', label: 'Русский' },
-  { value: 'th', label: 'ไทย' },
-  { value: 'tr', label: 'Türkçe' },
-  { value: 'vi', label: 'Tiếng Việt' },
-  { value: 'zh', label: '简体中文' },
-  { value: 'zh-TW', label: '繁體中文' },
-] as const
+const LANG_LABELS: Record<Lang, string> = { zh: '简体中文', 'zh-TW': '繁體中文', en: 'English' }
+const LANG_OPTIONS = LANGS.map(value => ({ value, label: LANG_LABELS[value] }))
 
 const THEME_OPTIONS = [
   { value: 'system', labelKey: 'themeSystem' },
@@ -2334,7 +2313,7 @@ export function SettingsModal({
                       value={lang}
                       ariaLabel={t('language')}
                       options={LANG_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
-                      onPick={(v) => setLang(v as typeof lang)}
+                      onPick={(v) => { if (isLang(v)) setLang(v) }}
                     />
                   }
                 />
