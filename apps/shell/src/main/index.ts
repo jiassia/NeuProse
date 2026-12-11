@@ -37,7 +37,6 @@ import type { MenuItemConstructorOptions, NativeImage, WebContents } from 'elect
 import { homeDelivery } from './home-delivery'
 import { createAccessPolicy } from './agent-access-policy'
 import { homeFormatCopy } from './home-format-copy'
-import { installZhihuWriting } from './zhihu-writing-ipc'
 import { installHomeContinuity } from './home-continuity'
 import { createHomeMarkdownOrganizer } from './home-markdown-organizer'
 import { atomicWriteFile, createNewFile, publishExportCopy, type ShellPublication } from './atomic-write'
@@ -136,12 +135,7 @@ import { installAgentExtensionIpc } from './agent-extension-service'
 import { createAgentPresentationService } from './agent-presentation-service'
 import { verifyBoundPresentationCompletion } from './agent-presentation-completion'
 import { createAgentMcpCredentials } from './agent-mcp-credentials'
-import { installZhihuKnowledgeIpc } from './zhihu-knowledge-ipc'
-import { createZhihuKnowledgeService } from './zhihu-knowledge-service'
-import { createZhihuAccount, resolveZhihuOAuthConfig, zhihuAccountBases } from './zhihu-account'
-import { installZhihuAccountIpc } from './zhihu-account-ipc'
 import { createAppUpdater, fetchGitHubRelease, installAppUpdaterIpc, type CancellationTokenLike, type UpdaterLike } from './app-updater'
-import { zhihuKnowledgeTools } from './zhihu-knowledge-tools'
 import { createAgentWorkflowService } from './agent-workflow-service'
 import { readAgentSourceSnapshot } from './agent-source-snapshot'
 import { createHomeAgentWorkspace, HOME_KNOWLEDGE_WORKSPACE_KEY } from './home-agent-workspace'
@@ -6453,72 +6447,8 @@ app.whenReady().then(async () => {
     number,
     { epoch: number; handler: ReturnType<typeof createHomeAgentWorkspace> }
   >()
-  installZhihuWriting({
-    fallback: defaultSaveDir(),
-    async bound(wc) {
-      const desc = describeAgentDocument(wc)
-      if (!documentAgentRuntime || !desc || (desc.kind !== 'docs' && desc.kind !== 'markdown') ||
-          (desc.filePath && !/\.(docx|md|markdown)$/i.test(desc.filePath))) return undefined
-      const { document, scope } = await documentAgentRuntime.service.binding(wc)
-      const project = scope?.projectWorkspaceId ? documentAgentRuntime.index.getWorkspace(document.accountScope, scope.projectWorkspaceId) : undefined
-      return { kind: desc.kind, title: desc.title || document.title, path: desc.filePath, root: project?.directory,
-        documentId: document.documentId, workspaceId: JSON.stringify([project?.projectWorkspaceId ?? document.workspaceId, scope?.conversationId]) }
-    },
-    async open(wc, path, copy) {
-      if (!routeDocumentPath(path)) return false
-      const tab = tabManager?.findTabByPath(path)
-      const target = tab ? tabManager?.webContentsForTab(tab.id) : findDetachedTabByPath(path)?.webContents
-      if (copy && target && wc !== target) await documentAgentRuntime?.service.linkSavedCopy(wc,target)
-      return true
-    },
-    async locate(path,version,anchor,excerpt) {
-      if (!documentAgentRuntime) return false
-      await documentAgentRuntime.service.openVerifiedSource(path,version,/^L\d+$/.test(anchor)?'quote: '+excerpt:anchor,dirname(path))
-      return true
-    },
-  })
   const mcpCredentials = createAgentMcpCredentials(app.getPath('userData'), safeStorage)
-  const zhihuKnowledge = createZhihuKnowledgeService({ userData: app.getPath('userData'), secureStorage: safeStorage })
-  const closeZhihuKnowledge = installZhihuKnowledgeIpc({
-    ipcMain,
-    service: zhihuKnowledge,
-    canManage: sender => sender === shellWindow?.webContents || isSettingsOverlay(sender),
-    canLookup: sender => {
-      const kind = describeAgentDocument(sender)?.kind
-      return kind === 'docs' || kind === 'markdown'
-    },
-    openSettings: sender => openSettingsView('zhihuKnowledge', isSettingsOverlay(sender) ? undefined : sender),
-    openExternal: url => shell.openExternal(url),
-  })
-  app.once('will-quit', closeZhihuKnowledge)
   const isShellRenderer = (sender: WebContents) => sender === shellWindow?.webContents || isSettingsOverlay(sender)
-  const zhihuAccount = createZhihuAccount({
-    userData: app.getPath('userData'),
-    secureStorage: safeStorage,
-    config: resolveZhihuOAuthConfig(process.env, typeof __NEUPROSE_ZHIHU_OAUTH__ === 'undefined' ? undefined : __NEUPROSE_ZHIHU_OAUTH__),
-    bases: zhihuAccountBases(process.env),
-    savedAccessSecret: () => zhihuKnowledge.accessSecret(),
-    openExternal: url => shell.openExternal(url),
-    focusApp() {
-      const win = shellWindow
-      if (!win || win.isDestroyed()) return
-      if (win.isMinimized()) win.restore()
-      win.show()
-      win.moveTop()
-      win.focus()
-    },
-    onChanged(status) {
-      for (const wc of webContents.getAllWebContents())
-        if (!wc.isDestroyed() && isShellRenderer(wc)) wc.send(HOME_CHANNELS.zhihuAccountChanged, status)
-    },
-  })
-  const closeZhihuAccount = installZhihuAccountIpc({
-    ipcMain,
-    account: zhihuAccount,
-    allowed: isShellRenderer,
-    openExternal: url => shell.openExternal(url),
-  })
-  app.once('will-quit', closeZhihuAccount)
   const appUpdater = createAppUpdater({
     currentVersion: app.getVersion(),
     packaged: app.isPackaged,
@@ -6802,8 +6732,6 @@ app.whenReady().then(async () => {
     extraTools: async (target, run) => {
       return [
         ...(agentWorkflowService?.tools(target) ?? []),
-        ...zhihuKnowledgeTools(zhihuKnowledge, target,
-          runId => documentAgentRuntime?.authorizeRun(runId) === true, currentLang()),
         ...(target.documentKind === 'slides'
           ? ((await agentPresentationService?.tools(target, run)) ?? [])
           : []),

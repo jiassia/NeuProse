@@ -2,14 +2,6 @@
   <img src=".github/readme/banner.jpg" width="100%" alt="NeuProse：AI 原生驱动的开源办公套件" />
 </p>
 
-<p align="center">
-  <a href=".github/readme/neuprose-promo.mp4">
-    <img src=".github/readme/promo.webp" width="100%" alt="NeuProse 宣传片" />
-  </a>
-  <br />
-  <sub>▲ 宣传片预览 · <a href=".github/readme/neuprose-promo.mp4">观看完整版（2 分 15 秒，含原创配乐）</a></sub>
-</p>
-
 <h1 align="center">NeuProse</h1>
 
 <p align="center">
@@ -26,12 +18,12 @@
 </p>
 
 <p align="center">
-  <sub>Windows 10 / 11（x64） · 22 种界面语言 · 浅色 / 深色主题 · Apache-2.0 开源</sub>
+  <sub>Windows · macOS · Linux · 22 种界面语言 · 浅色 / 深色主题 · Apache-2.0 开源</sub>
 </p>
 
 ---
 
-NeuProse 从底层就为 AI 设计：Agent 不是挂在侧边的聊天框，而是直接读写你的文件。打开一个文件夹，Agent 就能在里面查找资料、读取 Word / PDF / 表格、起草新文档，并把每一处修改交给你审阅；接入知乎后，还能围绕一个知乎问题检索来源、审阅原稿、生成答稿。所有文件保存为原生的 `.docx` `.xlsx` `.pptx`，在 Office 中照常打开。
+NeuProse 把六个编辑器和同一个 AI Agent 放在同一个工作区。直接打开文件或文件夹，就能编辑文档、表格、演示等文件，也能让 Agent 查找资料、提炼内容或起草修改。修改可以逐项审阅，Word、Excel 和 PowerPoint 文件仍按原生格式保存。
 
 <table>
   <tr>
@@ -41,7 +33,7 @@ NeuProse 从底层就为 AI 设计：Agent 不是挂在侧边的聊天框，而�
   </tr>
   <tr>
     <td width="33%" valign="top"><b>✍️ 灰字补全</b><br /><sub>Word、Markdown、LaTeX 中边写边出现续写建议，<code>Tab</code> 采纳。</sub></td>
-    <td width="33%" valign="top"><b>🔎 知乎写作</b><br /><sub>知乎账号一键登录；搜索知乎问题、整理来源、逐段审阅原稿，一键生成带引用的答稿。</sub></td>
+    <td width="33%" valign="top"><b>📐 一键排版</b><br /><sub>在文档编辑器里选择公文、通用期刊或具体期刊模板，应用到全文。</sub></td>
     <td width="33%" valign="top"><b>🔓 完全开源</b><br /><sub>Apache-2.0 协议，支持 30 多家模型服务商与任意 OpenAI 兼容地址。</sub></td>
   </tr>
 </table>
@@ -56,19 +48,15 @@ NeuProse 从底层就为 AI 设计：Agent 不是挂在侧边的聊天框，而�
 
 <img src=".github/readme/workspace-agent.png" width="100%" alt="工作区与 Agent" />
 
-**六个编辑器**
+**编辑器与深色主题**
 
 <table>
   <tr>
-    <td width="50%" align="center"><img src=".github/readme/word.png" alt="文档" /><br /><b>文档</b> · <sub>分页排版、灰字补全、Agent 停靠</sub></td>
     <td width="50%" align="center"><img src=".github/readme/sheets.png" alt="表格" /><br /><b>表格</b> · <sub>数字格式、汇总行、原生图表</sub></td>
-  </tr>
-  <tr>
     <td width="50%" align="center"><img src=".github/readme/slides.png" alt="演示" /><br /><b>演示</b> · <sub>高保真渲染、元素级编辑</sub></td>
-    <td width="50%" align="center"><img src=".github/readme/pdf.png" alt="PDF" /><br /><b>PDF</b> · <sub>缩略图导航、批注、格式转换</sub></td>
   </tr>
   <tr>
-    <td width="50%" align="center"><img src=".github/readme/markdown.png" alt="Markdown" /><br /><b>Markdown</b> · <sub>可视、源码、并排三种模式</sub></td>
+    <td width="50%" align="center"><img src=".github/readme/pdf.png" alt="PDF" /><br /><b>PDF</b> · <sub>缩略图导航、批注、格式转换</sub></td>
     <td width="50%" align="center"><img src=".github/readme/home-dark.png" alt="深色主题" /><br /><b>深色主题</b> · <sub>界面随主题切换，文档内容保持原样</sub></td>
   </tr>
 </table>
@@ -102,18 +90,6 @@ NeuProse 从底层就为 AI 设计：Agent 不是挂在侧边的聊天框，而�
 | ∑ **LaTeX** | 多文件工程、大纲、BibTeX、编译与错误定位、源码与 PDF 双向跳转 |
 
 `.doc` `.xls` `.ppt` `.hwp` `.odt` 等旧格式在本地转换后编辑。
-
-## 知乎写作
-
-- 👤 **知乎账号登录**：点击主页右上角「知乎登录」，在浏览器中用知乎账号授权即可登录。点击头像打开个人主页，查看资料、关注的人与创作，支持加载更多。登录凭证由系统加密保存在本机。
-- 🔑 在「设置 → 外部知识服务」中填写[知乎开放平台](https://developer.zhihu.com/profile)的 Access Secret，打开「启用知乎」。密钥由系统加密保存，可查看连接状态和各接口的今日额度。
-- 📝 在文档或 Markdown 中点击状态栏的「知乎写作」，右侧打开写作面板，按「查找相关问题 → 目标问题 → 来源与依据 → 审阅原稿 → 保存答稿」完成一篇回答。
-- 🔍 **查找相关问题**：从原稿中提取关键词搜索知乎，为每条结果标出原稿中最相关的段落和还没覆盖的主题。
-- 📚 **来源与依据**：搜索结果、精选评论、本人历史作品下的评论都可以加为来源，也可以手工添加摘录或加入本地材料。
-- ✍️ **审阅原稿**：「审阅重点缺口」找出与问题最相关的论断段落，由写作模型逐段给出修改理由和修改后的段落，接受后直接替换原文。模型新增的数字和第一人称经历会被拦下，留给作者核实。
-- 💾 **保存答稿**：生成带引用标号、来源对照表、待核实清单和问题链接的答稿，保存为 `.docx` 或 `.md`。
-- 🤖 Agent 也能搜索知乎内容、读取问题回答、推荐相关问题、全网搜索和查看热榜，每次查询前都会请你确认。
-- 🔒 发给知乎的只有关键词和问题链接，原稿段落只发给你配置的写作模型。
 
 ## 写作辅助
 
@@ -166,7 +142,7 @@ NeuProse 从底层就为 AI 设计：Agent 不是挂在侧边的聊天框，而�
    npm run dist:win
    ```
 
-   正式版在 Windows 本地构建。安装包验证通过后，将 `.exe`、`.exe.blockmap` 和 `latest.yml` 一并上传到对应的 GitHub Release。
+   Windows 安装包在 Windows 构建，macOS 和 Linux 安装包在对应系统构建。各平台下载见 [GitHub Releases](https://github.com/jiassia/NeuProse/releases)。
 
 修改 `apps/*/src/main` 或 preload 后需要重新构建。界面颜色、多语言与组件约定见 [`packages/ui/src/DESIGN-SYSTEM.md`](packages/ui/src/DESIGN-SYSTEM.md)。
 

@@ -181,7 +181,7 @@ export interface UserSkillEntry {
   relevant: boolean
 }
 
-export type SettingsSection = 'aiModel' | 'general' | 'skills' | 'extensions' | 'zhihuKnowledge'
+export type SettingsSection = 'aiModel' | 'general' | 'skills' | 'extensions'
 
 export interface HomeApi {
 
@@ -389,17 +389,6 @@ export interface HomeApi {
   deepSeekAccountSignOut(): Promise<import('./deepseek-account').DeepSeekAccountState>
   deepSeekAccountModels(): Promise<Array<{ id: string; name: string }>>
 
-  zhihuAccountStatus(): Promise<import('./zhihu-account').ZhihuAccountStatus>
-  /** Starts browser sign-in; resolves when it succeeds, fails or is cancelled. */
-  zhihuLogin(): Promise<import('./zhihu-account').ZhihuLoginResult>
-  zhihuLoginCancel(): Promise<import('./zhihu-account').ZhihuAccountStatus>
-  zhihuLogout(): Promise<import('./zhihu-account').ZhihuAccountStatus>
-  zhihuFollowees(query: import('./zhihu-account').ZhihuListQuery): Promise<import('./zhihu-account').ZhihuListResult<import('./zhihu-account').ZhihuFollowee>>
-  zhihuContents(query: import('./zhihu-account').ZhihuListQuery): Promise<import('./zhihu-account').ZhihuListResult<import('./zhihu-account').ZhihuCreation>>
-  /** Opens a www.zhihu.com / zhuanlan.zhihu.com page in the system browser. */
-  zhihuOpenExternal(url: string): Promise<boolean>
-  onZhihuAccountChanged(handler: (status: import('./zhihu-account').ZhihuAccountStatus) => void): () => void
-
   updaterStatus(): Promise<import('./app-updater').UpdaterStatus>
   /** Checks now. A manual check ignores "skip" / "remind later" and always reports its result. */
   updaterCheck(manual: boolean): Promise<import('./app-updater').UpdaterStatus>
@@ -597,14 +586,6 @@ export const HOME_CHANNELS = {
   getDefaultAppStatus: 'home:get-default-app-status',
   setDefaultApp: 'home:set-default-app',
   pickDefaultSaveDir: 'home:pick-default-save-dir',
-  zhihuAccountStatus: 'zhihu-account:status',
-  zhihuLogin: 'zhihu-account:login',
-  zhihuLoginCancel: 'zhihu-account:login-cancel',
-  zhihuLogout: 'zhihu-account:logout',
-  zhihuFollowees: 'zhihu-account:followees',
-  zhihuContents: 'zhihu-account:contents',
-  zhihuOpenExternal: 'zhihu-account:open-external',
-  zhihuAccountChanged: 'zhihu-account:changed',
   updaterStatus: 'updater:status',
   updaterCheck: 'updater:check',
   updaterDownload: 'updater:download',

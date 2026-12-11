@@ -83,7 +83,6 @@ import { visiblePageCount } from './counts'
 import { useI18n } from './locale'
 import type { I18n, StringKey } from './locale'
 import { SettingsModal } from './SettingsModal'
-import { ZhihuAccountEntry } from './ZhihuAccountEntry'
 import { UpdatePill, useUpdatePrompt } from './UpdateNotice'
 import { UpdateDialog } from './UpdateDialog'
 import { useAppUpdater } from './use-app-updater'
@@ -3155,8 +3154,6 @@ export function Home() {
             open={settingsOpen}
             onClick={() => openSettings(null)}
           />
-
-          <ZhihuAccountEntry onOpenSecretSettings={() => openSettings({ section: 'zhihuKnowledge' })} />
         </div>
       </header>
 

@@ -75,8 +75,6 @@ import { useAiSettingsAutosave } from './use-ai-settings-autosave'
 import { FoundSkills } from './FoundSkills'
 import { ApiKeyInput } from './ApiKeyInput'
 import { CompletionSettings } from './CompletionSettings'
-import { ZhihuKnowledgeSettings } from './ZhihuKnowledgeSettings'
-import { zhihuSettingsLabels } from './i18n/strings-zhihu-settings'
 import { tOnboarding } from './i18n/strings-onboarding'
 import { AppUpdateSettings } from './AppUpdateSettings'
 import { useAppUpdater } from './use-app-updater'
@@ -181,17 +179,15 @@ export type SectionId =
   | 'aiModel'
   | 'aiMedia'
   | 'aiSearch'
-  | 'zhihuKnowledge'
   | 'general'
   | 'skills'
   | 'about'
 
-type SettingsNavEntry = { id: Exclude<SectionId, 'zhihuKnowledge'>; labelKey: StringKey } | { id: 'zhihuKnowledge' }
+type SettingsNavEntry = { id: SectionId; labelKey: StringKey }
 const SECTIONS: readonly SettingsNavEntry[] = [
   { id: 'aiModel', labelKey: 'setSecAiModel' },
   { id: 'aiMedia', labelKey: 'setAiCapImage' },
   { id: 'aiSearch', labelKey: 'setAiCapSearch' },
-  { id: 'zhihuKnowledge' },
   { id: 'general', labelKey: 'setSecGeneral' },
   { id: 'skills', labelKey: 'setSecSkills' },
   { id: 'about', labelKey: 'setSecAbout' },
@@ -203,7 +199,7 @@ function SectionIcon({ id }: { id: SectionId }) {
       ? 'sparkles'
       : id === 'aiMedia'
         ? 'image'
-        : id === 'aiSearch' || id === 'zhihuKnowledge'
+        : id === 'aiSearch'
           ? 'search'
           : id === 'skills'
             ? 'skill'
@@ -2222,8 +2218,7 @@ export function SettingsModal({
   })()
 
   const activeSectionMeta = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0]!
-  const sectionLabel = (entry: SettingsNavEntry) =>
-    entry.id === 'zhihuKnowledge' ? zhihuSettingsLabels[lang].section : t(entry.labelKey)
+  const sectionLabel = (entry: SettingsNavEntry) => t(entry.labelKey)
 
   if (marketplaceOpen) {
     return marketplaceOpen === 'marketplace' ? (
@@ -2315,8 +2310,6 @@ export function SettingsModal({
           {section === 'aiModel' && aiSettings && (
             <AiModelPane t={t} settings={aiSettings} setSettings={updateAiSettings} />
           )}
-
-          {section === 'zhihuKnowledge' && <ZhihuKnowledgeSettings />}
 
           {(section === 'aiMedia' || section === 'aiSearch') && aiSettings && (
             <AiServicesPane

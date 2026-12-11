@@ -1,6 +1,4 @@
-import '../../../../packages/electron-utils/src/zhihu-writing-preload'
 import { installAgentWorkspaceBridge } from '../../../../packages/electron-utils/src/agent-workspace-preload'
-import { installZhihuKnowledgeBridge } from '../../../../packages/electron-utils/src/zhihu-knowledge-preload'
 import { installInlineCompletionBridge } from '../../../../packages/electron-utils/src/inline-completion-preload'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { IpcRendererEvent } from 'electron'
@@ -316,4 +314,3 @@ installInlineCompletionBridge()
 installDropOpenBridge()
 
 installAgentWorkspaceBridge()
-installZhihuKnowledgeBridge()

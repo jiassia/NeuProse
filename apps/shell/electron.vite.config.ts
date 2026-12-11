@@ -2,20 +2,8 @@ import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'electron-vite'
 
-// Desktop binaries (including local dev builds) are distributable. Never put OAuth
-// secrets in Vite's compile-time define: runtime settings/environment handle them.
-function zhihuOAuthConfig() {
-  return {
-    appId: process.env.NEUPROSE_ZHIHU_OAUTH_APP_ID?.trim() ?? '',
-    redirectUri: process.env.NEUPROSE_ZHIHU_OAUTH_REDIRECT_URI?.trim() ?? '',
-    appKey: '',
-    accessSecret: '',
-  }
-}
-
 export default defineConfig({
   main: {
-    define: { __NEUPROSE_ZHIHU_OAUTH__: JSON.stringify(zhihuOAuthConfig()) },
     build: { rollupOptions: { external: ['node:sqlite'] } },
   },
   preload: {

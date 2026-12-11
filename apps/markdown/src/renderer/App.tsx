@@ -21,8 +21,6 @@ import {
 } from '@neuprose/electron-utils/headless-export'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { FindPanel, openAuthoredCitation, preserveAuthoredCitationSelection, type FindFocusRequest, type FindPanelStrings } from '@neuprose/ui'
-import { ZhihuWriting, ZhihuWritingDock } from '../../../../packages/ui/src/ZhihuWriting'
-import { markdownPassages } from '../../../../packages/ui/src/zhihu-writing'
 import type { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { closeHistory } from '@tiptap/pm/history'
@@ -1819,26 +1817,6 @@ export default function App() {
           )}
           <footer className="status-bar">
             <div className="status-left">
-              {!sourceMode && status === 'ready' && <ZhihuWriting key={filePath || 'untitled'} lang={lang} surface={{
-                read() { const text=pendingSourceRef.current ?? currentFileText() ?? ''; return {text,passages:markdownPassages(text)} },
-                locate(quote) {
-                  const text=(pendingSourceRef.current ?? currentFileText() ?? '').replace(/\r\n?/g,'\n')
-                  const from=text.indexOf(quote),to=from+quote.length
-                  if(from<0 || from!==text.lastIndexOf(quote))return false
-                  const current=editorRef.current
-                  const visual=current && !sourceViewOpenRef.current && mapViewSelection(current.state.doc,sourceMapRef.current,text,{from,to},'source')
-                  if(current && visual) return current.chain().setTextSelection(visual).scrollIntoView().focus().run()
-                  if(!sourceViewOpenRef.current)openSource()
-                  setAuditReveal({from,to,source:text}); return true
-                },
-                replace(before,after) {
-                  const raw=pendingSourceRef.current ?? currentFileText()
-                  if(raw===null || !markdownPassages(raw).includes(before) || raw.indexOf(before)!==raw.lastIndexOf(before) || !after.trim() || /[\r\n]/.test(after))return false
-                  const next=raw.replace(before,()=>after)
-                  setSourceText(next);pendingSourceRef.current=next;flushSource();markDirty();setDocStats(statsOf(next))
-                  return true
-                },
-              }}/>}
               {imageExportStatus && (
                 <span className="status-item status-export" role="status">
                   {t(imageExportStatus.key, imageExportStatus.params)}
@@ -1890,7 +1868,6 @@ export default function App() {
             </div>
           </footer>
         </div>
-        {!sourceMode && <ZhihuWritingDock />}
       </div>
       {!sourceMode && (
         <SlashMenu ref={slashMenuRef} state={slashState} onDismiss={() => setSlashState(null)} />

@@ -37,8 +37,6 @@ import { commentAnchors, commentIdsAt, wordRangeAtCaret } from './editor/comment
 import { setFieldInstr, toggleAllFieldCodes, type FieldRange } from './editor/field-codes'
 import { linkTarget } from './editor/link-actions'
 import { openAuthoredCitation, preserveAuthoredCitationSelection } from '@neuprose/ui'
-import { ZhihuWriting, ZhihuWritingDock } from '../../../../packages/ui/src/ZhihuWriting'
-import { wordWritingSurface } from '../../../../packages/ui/src/zhihu-word-surface'
 import { FieldDialog } from './components/FieldDialog'
 import { markdownPasteHtml } from './editor/markdown-paste'
 import { pasteTextSlice, singleCellPasteText } from './editor/paste-text'
@@ -8636,12 +8634,10 @@ export function App() {
                 onClose={() => setShowReviewPane(false)}
               />
             )}
-            {doc && <ZhihuWritingDock />}
           </div>
 
           <footer className="status-bar">
             <div className="status-left">
-              {doc && editor && <ZhihuWriting key={doc.filePath || 'untitled'} lang={lang} surface={wordWritingSurface(editor,()=>!isProtected && !readMode && !trackChangesForced && !trackChanges)}/>}
               {doc && (
                 <>
                   <button

@@ -30,9 +30,7 @@
     "./ai-skills.css": "./src/ai-skills.css",
     "./ai-review": "./src/ai-review/review.ts",
     "./ai-review.css": "./src/ai-review/ai-review.css",
-    "./inline-completion": "./src/inline-completion/index.ts",
-    "./zhihu-knowledge": "./src/zhihu-knowledge.ts",
-    "./zhihu-own-feedback": "./src/OwnZhihuFeedback.tsx"
+    "./inline-completion": "./src/inline-completion/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
