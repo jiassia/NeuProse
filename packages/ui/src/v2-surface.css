@@ -825,6 +825,7 @@ button.as-v2-inset-row:disabled {
 }
 
 .as-v2-switch {
+  --as-switch-travel: 16px;
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -841,6 +842,10 @@ button.as-v2-inset-row:disabled {
   cursor: pointer;
   flex-shrink: 0;
   transition: background-color var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.as-v2-switch:dir(rtl) {
+  --as-switch-travel: -16px;
 }
 
 .as-v2-switch:hover:not(:disabled) {
@@ -879,7 +884,7 @@ button.as-v2-inset-row:disabled {
 
 .as-v2-switch.is-checked .as-v2-switch-thumb,
 .as-v2-switch[aria-checked='true'] .as-v2-switch-thumb {
-  transform: translateX(16px);
+  transform: translateX(var(--as-switch-travel));
 }
 
 .as-v2-pill-toggle {

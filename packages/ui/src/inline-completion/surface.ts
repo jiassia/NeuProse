@@ -77,14 +77,16 @@ export function createGhostLayer(doc: Document, anchor: (snapshot: InlineComplet
     const below = Math.max(0, clip.bottom - point.bottom - 3), above = Math.max(0, point.top - clip.top - 3)
     const zoom = (point.fontElement as Element & { currentCSSZoom?: number }).currentCSSZoom || 1
     node.style.display = 'block'
-    node.style.font = style.font
+    // Computed font shorthand can be empty (for example when ProseMirror disables ligatures).
+    for (const property of ['fontFamily', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariant',
+      'fontFeatureSettings', 'fontVariationSettings', 'fontKerning'] as const) node.style[property] = style[property]
     node.style.fontSize = `${parseFloat(style.fontSize) * zoom}px`
-    node.style.letterSpacing = style.letterSpacing
+    node.style.letterSpacing = style.letterSpacing === 'normal' ? 'normal' : `${parseFloat(style.letterSpacing) * zoom}px`
     node.style.direction = style.direction
     // Start inline at the caret and let subsequent lines use the whole column.
     // At the last line, move a wrapped preview above the caret instead of into the page footer.
-    measure.font = win.getComputedStyle(node).font
-    measure.letterSpacing = style.letterSpacing === 'normal' ? '0px' : style.letterSpacing
+    measure.font = `${style.fontStyle} ${style.fontWeight} ${node.style.fontSize} ${style.fontFamily}`
+    measure.letterSpacing = node.style.letterSpacing === 'normal' ? '0px' : node.style.letterSpacing
     const metrics = measure.measureText(current.text)
     const textWidth = Math.ceil(metrics.width)
     const wraps = textWidth > clip.width - indent
@@ -93,14 +95,29 @@ export function createGhostLayer(doc: Document, anchor: (snapshot: InlineComplet
     const lineAdvance = Math.max(line, (parseFloat(style.lineHeight) || 0) * zoom,
       Math.ceil(metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent))
     node.style.lineHeight = `${lineAdvance}px`
+    const leadingWord = current.text.match(/^[^\s\p{Ideographic}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]*/u)?.[0] ?? ''
+    const wordOverflows = !!leadingWord && Math.ceil(measure.measureText(leadingWord).width) + 1 > clip.width - indent
     const floating = current.text.includes('\n') || !!current.snapshot.suffix.split('\n', 1)[0] ||
-      (wraps && below < lineAdvance && above >= line)
-    const aboveCaret = floating && below < Math.min(3 * line, above)
-    const popupWidth = Math.min(clip.width, Math.max(14 * line, rtl ? x - clip.left : clip.right - x))
-    const left = floating ? Math.max(clip.left, Math.min(rtl ? x - popupWidth : x, clip.right - popupWidth))
+      (wraps && (rtl || wordOverflows || (below < lineAdvance && above >= line)))
+    const root = floating ? point.fontElement?.closest<HTMLElement>('[contenteditable]:not([contenteditable="false"])') : null
+    const editableClip = root ? visibleClip(root) : null
+    const safe = root?.parentElement && editableClip ? intersectRects(contentBox(root.parentElement), editableClip) : null
+    const rootRect = root?.getBoundingClientRect()
+    const rightGap = safe && rootRect ? safe.right - Math.max(rootRect.right, safe.left) - 8 : 0
+    const leftGap = safe && rootRect ? Math.min(rootRect.left, safe.right) - safe.left - 8 : 0
+    const side = !safe || point.bottom <= safe.top || point.top >= safe.bottom ? 0
+      : (rtl ? [-1, 1] : [1, -1]).find(s => (s > 0 ? rightGap : leftGap) >= 120) ?? 0
+    const aboveCaret = !side && floating && below < Math.min(3 * line, above)
+    const popupWidth = side ? (side > 0 ? rightGap : leftGap)
+      : Math.min(clip.width, Math.max(14 * line, rtl ? x - clip.left : clip.right - x))
+    const left = side > 0 ? safe!.right - rightGap : side < 0 ? safe!.left
+      : floating ? Math.max(clip.left, Math.min(rtl ? x - popupWidth : x, clip.right - popupWidth))
       : wraps ? clip.left : rtl ? Math.max(clip.left, x - textWidth) : x
-    const top = Math.max(clip.top, floating ? point.bottom + 3 : point.top + (nextLine ? lineAdvance : 0))
-    const room = floating ? (aboveCaret ? above : below) : Math.max(0, clip.bottom - top)
+    const inlineTop = point.top + (line - lineAdvance) / 2 + (nextLine ? lineAdvance : 0)
+    const top = side ? Math.max(safe!.top, Math.min(point.top, safe!.bottom - (lineAdvance + 8)))
+      : floating ? Math.max(clip.top, point.bottom + 3) : inlineTop
+    node.style.clipPath = !floating && top < clip.top ? `inset(${clip.top - top}px 0 0)` : 'none'
+    const room = side ? Math.max(0, safe!.bottom - top) : floating ? (aboveCaret ? above : below) : Math.max(0, clip.bottom - top)
     if (room < 1) { node.style.display = 'none'; return }
     node.style.left = `${left}px`
     node.style.top = aboveCaret ? 'auto' : `${top}px`

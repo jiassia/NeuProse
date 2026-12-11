@@ -12,19 +12,6 @@ export async function runGuardedDocumentAction(
   return true
 }
 
-export async function runGuardedCandidate<T>(
-  confirm: () => Promise<boolean>,
-  choose: () => Promise<T | null | undefined>,
-  commit: (candidate: T) => void | Promise<unknown>,
-  needsGuard: (candidate: T) => boolean = () => true,
-): Promise<boolean> {
-  const candidate = await choose()
-  if (candidate == null) return false
-  if (needsGuard(candidate) && !(await confirm())) return false
-  await commit(candidate)
-  return true
-}
-
 export interface DocDirtyState {
   dirtyRef: { current: boolean }
   sectionDirty: boolean

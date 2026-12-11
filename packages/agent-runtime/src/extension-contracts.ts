@@ -52,8 +52,10 @@ export interface AgentUserToolCreateInput {
   tags?: string[]
 }
 
+export type AgentExtensionCatalogScope = 'tools' | 'skills' | 'mcp'
+
 export type AgentExtensionCommand =
-  | { type: 'list'; offset?: number; limit?: number; query?: string }
+  | { type: 'list'; scope?: AgentExtensionCatalogScope; offset?: number; limit?: number; query?: string }
   | { type: 'marketplace-list'; refresh?: boolean }
   | { type: 'marketplace-install'; id: string; revision: string }
   | { type: 'marketplace-open'; id?: string }

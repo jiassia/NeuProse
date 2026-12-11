@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
+import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   ArrowUp,
@@ -159,15 +160,18 @@ export function WorkspaceSwitcher(props: WorkspaceMenuProps & { pending?: boolea
       >
         <FolderPlus size={15} strokeWidth={1.75} aria-hidden="true" />
       </button>
-      <MenuPopover
-        open={anchor !== null}
-        anchorEl={anchor}
-        align="start"
-        ariaLabel={tHome(lang, 'switcherAria')}
-        className="studio-ws-menu"
-        items={items}
-        onClose={() => setAnchor(null)}
-      />
+      {createPortal(
+        <MenuPopover
+          open={anchor !== null}
+          anchorEl={anchor}
+          align="start"
+          ariaLabel={tHome(lang, 'switcherAria')}
+          className="studio-ws-menu"
+          items={items}
+          onClose={() => setAnchor(null)}
+        />,
+        document.body,
+      )}
     </div>
   )
 }

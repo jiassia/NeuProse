@@ -7,6 +7,7 @@ import { requestPdfClose } from '../../../pdf/src/main/pdf-main'
 import { requestMarkdownClose } from '../../../markdown/src/main/markdown-main'
 import { requestLatexClose } from '../../../latex/src/main/latex-main'
 import type { TabManager } from './tab-manager'
+import { finishSettingsOverlayClose } from './settings-overlay'
 
 import { createQuitCoordinator } from '../../../../packages/electron-utils/src/confirmed-quit'
 
@@ -14,7 +15,9 @@ let coordinator: ReturnType<typeof createQuitCoordinator> | undefined
 let onConfirmedQuit: (() => void) | undefined
 export function setShellConfirmedQuitListener(listener: () => void): void { onConfirmedQuit = listener }
 export function shellQuitTracker() {
-  return coordinator ??= createQuitCoordinator(app, () => onConfirmedQuit?.())
+  const guard = coordinator ??= createQuitCoordinator(app, () => onConfirmedQuit?.())
+  return (win: BrowserWindow, confirm: () => Promise<boolean>, close?: () => void) =>
+    guard(win, confirm, close, () => finishSettingsOverlayClose(win))
 }
 
 export function installShellCloseGuard(win: BrowserWindow, manager: TabManager, guard = shellQuitTracker()): void {

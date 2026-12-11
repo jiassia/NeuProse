@@ -1,4 +1,4 @@
-import { loadElectronAiSettings, updateElectronAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
+import { loadElectronAiSettings, loadElectronAiSettingsAsync, updateElectronAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
 import { registerRetiredAgentIpc } from '@neuprose/electron-utils'
 
 import { app, ipcMain, nativeImage, net, webContents } from 'electron'
@@ -89,21 +89,21 @@ export function registerAiIpc(): void {
   setRescueFetch((url, init) => net.fetch(url, init))
   setAiUserAgent(`Neuprose/${app.getVersion()}`)
 
-  ipcMain.handle('ai:get-settings', (): AiSettings => {
-    const settings = loadElectronAiSettings(AI_SETTINGS_PATH())
+  ipcMain.handle('ai:get-settings', async (): Promise<AiSettings> => {
+    const settings = await loadElectronAiSettingsAsync(AI_SETTINGS_PATH())
 
     settings.provider = activeProvider(settings)
     return settings
   })
 
-  ipcMain.handle('ai:set-settings', (_event, settings: AiSettings) => {
+  ipcMain.handle('ai:set-settings', async (_event, settings: AiSettings) => {
 
     const sanitized = sanitizeAiSettings(settings)
     if (!sanitized) {
       console.warn('[ai] rejected invalid ai:set-settings payload')
       return
     }
-    updateElectronAiSettings(AI_SETTINGS_PATH(), () => sanitized)
+    await updateElectronAiSettings(AI_SETTINGS_PATH(), () => sanitized)
     for (const wc of webContents.getAllWebContents())
       if (!wc.isDestroyed()) wc.send('ai:settings-changed')
   })

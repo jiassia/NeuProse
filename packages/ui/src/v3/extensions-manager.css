@@ -113,7 +113,7 @@
   padding: var(--as-space-lg) var(--as-space-xxl) var(--as-space-xxl);
 }
 
-.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item)),
+.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item, [role='switch'])),
 .ai-v3-extensions input,
 .ai-v3-extensions textarea {
   font-family: inherit;
@@ -125,7 +125,7 @@
   padding: 6px 11px;
 }
 
-.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item)) {
+.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item, [role='switch'])) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -139,20 +139,20 @@
     transform var(--as-motion-fast) var(--as-spring-press);
 }
 
-.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item)):hover:not(:disabled) {
+.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item, [role='switch'])):hover:not(:disabled) {
   background: var(--as-surface-subtle);
 }
 
-.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item)):active:not(:disabled) {
+.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item, [role='switch'])):active:not(:disabled) {
   background: var(--as-surface-inset);
 }
 
-.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item)):disabled {
+.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item, [role='switch'])):disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
-.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item)):focus-visible,
+.ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item, [role='switch'])):focus-visible,
 .ai-v3-extensions input:focus-visible,
 .ai-v3-extensions textarea:focus-visible {
   outline: 2px solid var(--as-focus);
@@ -409,68 +409,6 @@
   margin-bottom: var(--as-space-sm);
 }
 
-.ai-v3-ext-switch {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  box-sizing: border-box;
-  width: 36px;
-  height: 28px;
-  padding: var(--as-space-micro);
-  border-width: 4px 0;
-  border-style: solid;
-  border-color: transparent;
-  background-clip: padding-box;
-  border-radius: var(--as-radius-capsule);
-  background-color: var(--as-switch-off-bg);
-  flex-shrink: 0;
-  transition: background-color var(--as-motion-fast) var(--as-ease-exit);
-}
-
-.ai-v3-ext-switch:hover:not(:disabled) {
-  background-color: var(--as-switch-off-hover);
-}
-
-.ai-v3-ext-switch[aria-checked='true'] {
-  background-color: var(--as-action);
-}
-
-.ai-v3-ext-switch[aria-checked='true']:hover:not(:disabled) {
-  background-color: var(--as-action-hover);
-}
-
-.ai-v3-ext-switch-track {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  height: 100%;
-}
-
-.ai-v3-ext-switch-thumb {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--as-switch-thumb);
-  box-shadow: var(--as-shadow-island);
-  transition: transform var(--as-motion-fast) var(--as-spring-snappy);
-}
-
-.ai-v3-ext-switch[aria-checked='true'] .ai-v3-ext-switch-thumb {
-  transform: translateX(16px);
-}
-
-.ai-v3-ext-sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
 .ai-v3-extensions-config {
   display: grid;
   gap: 10px;
@@ -606,8 +544,6 @@
   .ai-v3-extensions,
   .ai-v3-extensions-card-new,
   .ai-v3-extensions-sheet,
-  .ai-v3-ext-switch,
-  .ai-v3-ext-switch-thumb,
   .ai-v3-extensions button {
     animation: none;
     transition-duration: var(--as-motion-fast);

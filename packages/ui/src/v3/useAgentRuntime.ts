@@ -47,8 +47,6 @@ export interface UseAgentRuntimeOptions {
   captureFocus?: () => string | undefined
   captureUnquotedFocus?: boolean
   beforeRun?: () => void | Promise<void>
-  prepareChatPrompt?: (input: { text: string; requestId: string; steering: boolean; quoted: boolean }) =>
-    { prompt: string; onStartError(): void } | undefined
   onRunDone?: () => void
 
   onActiveRunChange?: (active: boolean) => void
@@ -866,7 +864,6 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
         }
         if (lastSubmission.current?.requestId === optimisticId) lastSubmission.current = undefined
       }
-      let preparedPrompt: ReturnType<NonNullable<UseAgentRuntimeOptions['prepareChatPrompt']>>
       try {
         await afterNextPaint()
         if (currentGeneration !== generation.current) {
@@ -890,9 +887,6 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
           lastSubmission.current = undefined
           return
         }
-        preparedPrompt = options.prepareChatPrompt?.({
-          text, requestId: optimisticId, steering: Boolean(root), quoted: Boolean(quote || activeQuotedMessage),
-        })
         const reply = await invoke(
           root
             ? {
@@ -907,7 +901,7 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
                 type: 'run.start',
                 conversationId,
                 requestId: submission!.requestId,
-                prompt: preparedPrompt?.prompt ?? outboundText,
+                prompt: outboundText,
                 ...(editTargetDocumentId ? { editTargetDocumentId } : {}),
                 ...(submission?.focusToken ? { focusToken: submission.focusToken } : {}),
                 ...(submission?.scopeQuote ? { scopeQuote: submission.scopeQuote } : {}),
@@ -948,7 +942,6 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
           onDismissQuoteRef.current?.()
         }
       } catch (error) {
-        preparedPrompt?.onStartError()
         setOptimisticSends((previous) => previous.filter((item) => item.requestId !== optimisticId))
         if (!root && options.captureUnquotedFocus && !quote && error && typeof error === 'object' &&
           'code' in error && 'sideEffect' in error && error.sideEffect === 'none' &&
@@ -986,7 +979,6 @@ export function useAgentRuntime(options: UseAgentRuntimeOptions = {}) {
       options.captureFocus,
       options.captureUnquotedFocus,
       options.beforeRun,
-      options.prepareChatPrompt,
       options.scopeQuote?.selectionKey,
       options.scopeQuote?.focusToken,
       visibleSelectionQuote,

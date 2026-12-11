@@ -34,6 +34,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/renderer/index.html'),
+          'extensions-overlay': resolve(__dirname, 'src/renderer/extensions-overlay.html'),
           'pdf-password': resolve(__dirname, 'src/renderer/pdf-password.html'),
         },
       },

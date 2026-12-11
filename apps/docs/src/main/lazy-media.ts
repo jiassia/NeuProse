@@ -65,10 +65,9 @@ function registerSource(hash: string, path: string, wcId: number): void {
   }
 }
 
-export async function openLazyDocx(
+export async function prepareLazyDocx(
   filePath: string,
-  wcId: number,
-): Promise<{ bytes: Buffer; hash: string } | null> {
+): Promise<{ bytes: Buffer; hash: string; adopt(wcId: number): void } | null> {
   let zip: ZipFile
   try {
     zip = await openZipFile(filePath)
@@ -85,8 +84,14 @@ export async function openLazyDocx(
     const reference = randomBytes(32).toString('hex')
     const slim = await slimDocx(zip, reference, LAZY_MEDIA_MIN_BYTES)
     if (!slim) return null
-    sources.set(reference, { path: filePath, owners: new Set([wcId]), expected: zip.entries })
-    return { bytes: slim.bytes, hash }
+    const expected = zip.entries
+    return {
+      bytes: slim.bytes,
+      hash,
+      adopt(wcId) {
+        sources.set(reference, { path: filePath, owners: new Set([wcId]), expected })
+      },
+    }
   } catch {
     return null
   } finally {
@@ -94,15 +99,26 @@ export async function openLazyDocx(
   }
 }
 
-export async function adoptLazyMediaHashes(
-  bytes: Buffer,
+export async function openLazyDocx(
   filePath: string,
   wcId: number,
-): Promise<void> {
-  try {
-    for (const hash of await lazyMediaHashesIn(bytes)) registerSource(hash, filePath, wcId)
-  } catch {
+): Promise<{ bytes: Buffer; hash: string } | null> {
+  const prepared = await prepareLazyDocx(filePath)
+  prepared?.adopt(wcId)
+  return prepared
+}
 
+export async function prepareLazyMediaAdoption(
+  bytes: Buffer,
+  filePath: string,
+): Promise<(wcId: number) => void> {
+  const hashes = await lazyMediaHashesIn(bytes).catch(() => [])
+  return (wcId) => {
+    try {
+      for (const hash of hashes) registerSource(hash, filePath, wcId)
+    } catch {
+      // A legacy recovery checkpoint may refer to another live document.
+    }
   }
 }
 

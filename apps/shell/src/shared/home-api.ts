@@ -26,7 +26,6 @@ import type { AiPanelPrefs } from '@neuprose/ui/ai-panel-prefs'
 export const PADDLE_OCR_TOKEN_URL = 'https://aistudio.baidu.com/account/accessToken'
 
 export type AiSettingsPatchOperation = { path: string[]; value?: unknown; remove?: true }
-export type AiSettingsPatchResult = { ok: true } | { ok: false; error: string }
 
 export interface AttachmentAddResult {
   accepted: AttachmentInfo[]
@@ -377,7 +376,8 @@ export interface HomeApi {
 
   patchAiSettings(operations: AiSettingsPatchOperation[], sourceId?: string): Promise<void>
 
-  patchAiSettingsSync(operations: AiSettingsPatchOperation[], sourceId?: string): AiSettingsPatchResult
+  /** Returns whether main took over the unsent changes, not whether it saved them. */
+  queueAiSettingsOnUnload(operations: AiSettingsPatchOperation[], sourceId?: string): boolean
 
   onAiSettingsChanged(handler: (event?: { sourceId?: string }) => void): () => void
 

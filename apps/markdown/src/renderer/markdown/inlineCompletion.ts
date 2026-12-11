@@ -147,7 +147,9 @@ export function normalizeMarkdownCompletion(raw: string, context: MarkdownComple
   const max = Math.min(result.length, suffix.length, 2048)
   for (let n = max; n > 0; n--) {
     if (!result.endsWith(suffix.slice(0, n))) continue
-    if (n === 1 && !/[)\]}$`]/.test(suffix[0]!)) continue
+    if (n === 1 && !/[)\]}$`]/.test(suffix[0]!) && !(['paragraph', 'list', 'quote'].includes(context.kind) &&
+      (suffix[0] === '.' ? /^\.(?:\s|$)/ : /^\u3002(?![.\u3002\u2026])/).test(suffix) &&
+      !/[.\u3002\u2026]$/.test((prefix + result).slice(0, -1)))) continue
     const shortened = result.slice(0, -n)
     if (bracketErrors(prefix.slice(-4000) + shortened + suffix.slice(0, 4000)) <= bracketErrors(prefix.slice(-4000) + result + suffix.slice(0, 4000))) result = shortened
     break

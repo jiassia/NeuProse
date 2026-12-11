@@ -1,4 +1,4 @@
-import { loadElectronAiSettings } from './ai-settings-main'
+import { loadElectronAiSettings, loadElectronAiSettingsAsync } from './ai-settings-main'
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { createHmac, randomBytes } from 'node:crypto'
 import { join } from 'node:path'
@@ -21,8 +21,9 @@ const activeRequests = new Map<number, ActiveRequest>()
 const keySecret = randomBytes(32)
 let registered = false
 
+const settingsPath = () => join(app.getPath('userData'), 'ai-settings.json')
 function readSettings(): AiSettings {
-  return loadElectronAiSettings(join(app.getPath('userData'), 'ai-settings.json'))
+  return loadElectronAiSettings(settingsPath())
 }
 
 function status(settings: AiSettings): { enabled: boolean; configKey: string; acceptKey: 'Tab' | 'Alt+Enter' } {
@@ -88,9 +89,11 @@ export function invalidateInlineCompletions(): void {
 function registerInlineCompletionIpc(): void {
   if (registered) return
   registered = true
-  ipcMain.handle(INLINE_COMPLETION_CHANNELS.status, event => {
-    authorized(event)
-    return status(readSettings())
+  ipcMain.handle(INLINE_COMPLETION_CHANNELS.status, async event => {
+    const binding = authorized(event)
+    const settings = await loadElectronAiSettingsAsync(settingsPath())
+    if (authorized(event) !== binding) throw new Error('Completion binding changed')
+    return status(settings)
   })
   ipcMain.handle(INLINE_COMPLETION_CHANNELS.request, async (event, value: unknown) => {
     const binding = authorized(event)

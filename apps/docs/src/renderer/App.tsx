@@ -74,6 +74,7 @@ import {
   applySectionSettings,
   applySectionStartType,
   applyTitlePg,
+  resolveCtxOf,
   lineNumberingOf,
   lineNumberingXmlOf,
   verifyProtectionPassword,
@@ -130,8 +131,8 @@ import { AiPanel, aiRevisionAuthor } from './ai/AiPanel'
 import type { BackgroundWorkflowControls } from '@neuprose/ui'
 import { WordFormatGallery, WordTemplateChatResult } from './ai/WordFormatGallery'
 import { renderWordSnapshot } from './ai/visual'
-import { beginFormatTask, endFormatTask, formatTaskNeedsManualSave, undoFormatTask, type FormatSectionAccess } from './ai/format-task'
-import { formatModules, formatTaskPrompt } from '../shared/format-task'
+import { applyGalleryTemplate, formatTaskNeedsManualSave, undoFormatTask, type FormatSectionAccess } from './ai/format-task'
+import { AI_REVIEW_KEY } from '@neuprose/ui/ai-review'
 import type { WordTemplate } from '../shared/word-templates'
 import type {
   AiCommentsAccess,
@@ -515,7 +516,7 @@ import { Ruler } from './components/Ruler'
 import { docBodyFont, docHasCjk, docLineFactor, docStyleCss, docThemeCss } from './doc-style-css'
 import { docFontsCoveredBy } from './font-check'
 import { onFontAliasesChanged } from './system-fonts'
-import { isDocDirty, runGuardedCandidate, runGuardedDocumentAction } from './doc-dirty'
+import { isDocDirty, runGuardedDocumentAction } from './doc-dirty'
 import {
   EMPTY_HF_VARIANTS,
   type DocState,
@@ -744,10 +745,6 @@ const TABLE_MENU_COMMANDS: Partial<Record<MenuCommand, (widthPx: number) => Comm
   'table-repeat-header': () => toggleRepeatHeaderRows(),
 }
 
-function replacesDocument(result: NonNullable<OpenDocxResult>): boolean {
-  return !('needsPassword' in result)
-}
-
 const warnedPlanClasses = new Set<string>()
 
 function shadowPlanDiff(
@@ -786,6 +783,8 @@ export function App() {
     errorKey: '' | 'appDocPwdWrong' | 'appDocPwdUnsupported'
     busy: boolean
   } | null>(null)
+  // 密码解密尝试令牌：取消或切换提示框时递增，用于丢弃过期响应
+  const docPwdAttemptRef = useRef(0)
 
   const [showProtectDialog, setShowProtectDialog] = useState(false)
 
@@ -1205,7 +1204,6 @@ export function App() {
     text: string
     nonce: number
     autoRun?: boolean
-    wordFormat?: { panelKey: number; template: WordTemplate; command: string }
   } | null>(null)
 
   const [docCss, setDocCss] = useState('')
@@ -2311,23 +2309,49 @@ export function App() {
       setModifyPwdPrompt(wp?.hash ? { value: '', errorKey: '' } : null)
     },
     setCompareResult,
-    promptDocxPassword: (info) =>
-      setDocPwdPrompt({ path: info.path, name: info.name, value: '', errorKey: '', busy: false }),
+    promptDocxPassword: (info) => {
+      docPwdAttemptRef.current++
+      setDocPwdPrompt({ path: info.path, name: info.name, value: '', errorKey: '', busy: false })
+    },
   }
 
-  const loadFile = useCallback(async (result: OpenDocxResult) => {
-    const outcome = await loadFileImpl(fileCtxRef.current, result)
-
-    if (outcome === 'failed' && !fileCtxRef.current.doc) await newFileImpl(fileCtxRef.current)
-    return outcome
+  const closeDocPwdPrompt = useCallback((expectedAttempt?: number) => {
+    if (expectedAttempt !== undefined && docPwdAttemptRef.current !== expectedAttempt) return
+    docPwdAttemptRef.current++
+    setDocPwdPrompt(null)
   }, [])
+  const loadFile = useCallback((result: OpenDocxResult) => loadFileImpl(fileCtxRef.current, result), [])
   const resetFile = useCallback(() => newFileImpl(fileCtxRef.current), [])
+  const reportOpenFailed = useCallback((err: unknown) => {
+    const error = err instanceof Error && err.message ? err.message : String(err)
+    setStatus(t('appOpenFailed', { error }))
+  }, [])
   const commitOpenedFile = useCallback(
     async (result: OpenDocxResult) => {
       if (!result) return
-      await loadFile(result)
+      bootHandledRef.current = true
+      if ('needsPassword' in result && result.needsPassword) {
+        try {
+          await loadFile(result)
+        } catch (err) {
+          reportOpenFailed(err)
+        }
+        return
+      }
+      const pwdAttempt = ++docPwdAttemptRef.current
+      let loaded = false
+      try {
+        loaded = (await loadFile(result)) === 'ok'
+        if (loaded) closeDocPwdPrompt(pwdAttempt)
+      } catch (err) {
+        reportOpenFailed(err)
+      } finally {
+        if (!loaded && docPwdAttemptRef.current === pwdAttempt) {
+          setDocPwdPrompt((prev) => (prev?.busy ? { ...prev, busy: false } : prev))
+        }
+      }
     },
-    [loadFile],
+    [closeDocPwdPrompt, loadFile, reportOpenFailed],
   )
 
   useEffect(
@@ -2363,8 +2387,8 @@ export function App() {
         if (bootHandledRef.current) return
         bootHandledRef.current = true
 
-        const outcome = pending ? await loadFile(pending) : 'canceled'
-        if (outcome === 'canceled') await resetFile()
+        if (pending) await commitOpenedFile(pending)
+        else await resetFile()
         if (aiContent && !pending) {
 
           for (let i = 0; i < 100 && !fileCtxRef.current.doc; i++) {
@@ -2374,67 +2398,79 @@ export function App() {
         }
       })
 
-      .catch(() => {
+      .catch((err) => {
         if (bootHandledRef.current) return
         bootHandledRef.current = true
-        void resetFile().catch(() => {})
+        reportOpenFailed(err)
       })
     return unsubscribe
-  }, [commitOpenedFile, editor, loadFile, resetFile])
+  }, [commitOpenedFile, editor, reportOpenFailed, resetFile])
 
-  const openFile = useCallback(
-    () =>
-      runGuardedCandidate(
-        () => window.desktop.confirmDocumentReplace(),
-        () => window.desktop.openDocx(),
-        commitOpenedFile,
-        replacesDocument,
-      ),
-    [commitOpenedFile],
-  )
+  const openFile = useCallback(async () => {
+    try {
+      await commitOpenedFile(await window.desktop.openDocx())
+    } catch (err) {
+      bootHandledRef.current = true
+      reportOpenFailed(err)
+    }
+  }, [commitOpenedFile, reportOpenFailed])
 
   const newFile = useCallback(
-    () => runGuardedDocumentAction(() => window.desktop.confirmDocumentReplace(), resetFile),
-    [resetFile],
+    () =>
+      runGuardedDocumentAction(
+        () => window.desktop.confirmDocumentReplace(),
+        () => {
+          closeDocPwdPrompt()
+          return resetFile()
+        },
+      ),
+    [closeDocPwdPrompt, resetFile],
   )
 
   const openRecent = useCallback(
-    (path: string) =>
-      runGuardedCandidate(
-        () => window.desktop.confirmDocumentReplace(),
-        () => window.desktop.openDocxPath(path),
-        commitOpenedFile,
-        replacesDocument,
-      ),
-    [commitOpenedFile],
+    async (path: string) => {
+      try {
+        await commitOpenedFile(await window.desktop.openDocxPath(path))
+      } catch (err) {
+        bootHandledRef.current = true
+        reportOpenFailed(err)
+      }
+    },
+    [commitOpenedFile, reportOpenFailed],
   )
 
   const submitDocPwd = async () => {
     if (!docPwdPrompt || docPwdPrompt.busy || !docPwdPrompt.value) return
+    const attempt = ++docPwdAttemptRef.current
     setDocPwdPrompt({ ...docPwdPrompt, busy: true, errorKey: '' })
-    const res = await window.desktop.openDocxDecrypt(docPwdPrompt.path, docPwdPrompt.value)
-    if (res.ok) {
-
-      if (!(await window.desktop.confirmDocumentReplace())) {
-        setDocPwdPrompt((current) => (current ? { ...current, busy: false } : current))
+    try {
+      const res = await window.desktop.openDocxDecrypt(docPwdPrompt.path, docPwdPrompt.value)
+      if (docPwdAttemptRef.current !== attempt) {
+        if (res.ok) window.desktop.finishDocxOpen(res.result.dataUrl, false)
         return
       }
+      if (res.ok) {
+        setDocPwdPrompt(null)
+        await commitOpenedFile(res.result)
+        return
+      }
+      setDocPwdPrompt({
+        ...docPwdPrompt,
+        value: res.reason === 'wrong-password' ? '' : docPwdPrompt.value,
+        busy: false,
+        errorKey: res.reason === 'wrong-password' ? 'appDocPwdWrong' : 'appDocPwdUnsupported',
+      })
+    } catch (err) {
+      if (docPwdAttemptRef.current !== attempt) return
       setDocPwdPrompt(null)
-      await commitOpenedFile(res.result)
-      return
+      reportOpenFailed(err)
     }
-    setDocPwdPrompt({
-      ...docPwdPrompt,
-      value: res.reason === 'wrong-password' ? '' : docPwdPrompt.value,
-      busy: false,
-      errorKey: res.reason === 'wrong-password' ? 'appDocPwdWrong' : 'appDocPwdUnsupported',
-    })
   }
 
   const cancelDocPwd = () => {
+    docPwdAttemptRef.current++
     setDocPwdPrompt(null)
-
-    if (!fileCtxRef.current.doc) void resetFile()
+    setStatus(t('appCancel'))
   }
 
   const applyProtectDialog = async (result: ProtectDialogResult) => {
@@ -8149,15 +8185,22 @@ export function App() {
         {...ribbonActions}
       />
 
-      <WordFormatGallery key={aiPanelKey} editable={!!doc && editor.isEditable && !isBlankDocument(editor)}
+      <WordFormatGallery key={aiPanelKey} editable={agentAccessRef.current.ready && !isPhasedContentPending() && editor.isEditable && !isBlankDocument(editor)}
         requestedDraft={draftReview?.panelKey === aiPanelKey ? draftReview.template : undefined}
         tracked={trackChanges || trackChangesForced || isProtected} slot={wordTemplateSlot}
         revealProgress={() => setShowAi(true)}
-        onSelectTemplate={(template, command, instructions) => {
-          setChatSelection(null)
-          setShowAi(true)
-          setAiPreset({ text: command + '\n' + instructions, nonce: Date.now(),
-            wordFormat: { panelKey: aiPanelKey, template, command } })
+        onApplyTemplate={(template, chatPrompt) => {
+          const generation = currentDocGeneration()
+          const canWrite = () => {
+            const access = agentAccessRef.current
+            return generation === currentDocGeneration() && access.ready && !isPhasedContentPending() &&
+              !saveInFlightRef.current && !access.readMode && !access.isProtected && !access.trackChanges &&
+              !access.trackChangesForced && !editor.isDestroyed && editor.isEditable && !AI_REVIEW_KEY.getState(editor.state)?.runActive
+          }
+          const parsed = fileCtxRef.current.doc?.parsed
+          if (!parsed || !canWrite()) throw new Error('请等当前任务结束，并在可编辑且未开启修订的文档中套用模板。')
+          return applyGalleryTemplate(editor, template, chatPrompt,
+            resolveCtxOf({ ...parsed, styles: editor.storage.listNumbering?.styles ?? parsed.styles }), formatSections, canWrite)
         }}
         controls={wordWorkflow?.key === aiPanelKey ? wordWorkflow.controls : undefined} onBusy={setWordWorkflowBusy} />
 
@@ -8179,22 +8222,6 @@ export function App() {
                   showToast(error instanceof Error ? error.message : String(error), 'error')
                   return false
                 }
-              }}
-              prepareChatPrompt={({ text, requestId, steering, quoted }) => {
-                const draft = aiPreset?.wordFormat
-                const [command, ...instructions] = text.trim().split('\n')
-                if (!draft || draft.panelKey !== aiPanelKey || draft.command !== command?.trim()) return
-                if (steering || quoted) throw new Error('请结束当前任务并取消引用后，再发送全文排版指令。')
-                if (trackChanges || trackChangesForced || isProtected || !editor.isEditable)
-                  throw new Error('全文排版需要可编辑的文档，并关闭修订。')
-                const rules = draft.template.rules
-                const requirement = instructions.join('\n').trim()
-                if (requirement.length > 500) throw new Error('排版补充要求最多 500 字。')
-                const intent = { id: requestId, template: 'custom' as const,
-                  modules: formatModules(rules), rules, requirement, chatPrompt: text }
-                beginFormatTask(editor, intent, false, true, draft.template)
-                return { prompt: formatTaskPrompt(intent),
-                  onStartError: () => endFormatTask(editor, undefined, requestId) }
               }}
               selection={chatSelection}
               onDismissSelection={() => setChatSelection(null)}
@@ -8519,7 +8546,11 @@ export function App() {
                     )}
                   </div>
                 ) : (
-                  <div className="start-screen start-booting">{t('appStartOpening')}</div>
+                  <div className="start-screen start-booting">
+                    {docLoading || docPwdPrompt?.busy
+                      ? t('appStartOpening')
+                      : status || (bootHandledRef.current ? t('appReady') : t('appStartOpening'))}
+                  </div>
                 )}
               </main>
               {doc && splitView && (
@@ -8689,19 +8720,28 @@ export function App() {
                   </button>
                 </div>
               )}
-              <button className="zoom-btn" onClick={() => setZoom((z) => stepDocsZoom(z, -1))}>
+              <button
+                className="zoom-btn"
+                aria-label={t('ribbonZoomOut')}
+                onClick={() => setZoom((z) => stepDocsZoom(z, -1))}
+              >
                 −
               </button>
               <input
                 className="zoom-slider"
                 type="range"
+                aria-label={t('ribbonZoomDialog')}
                 min={DOCS_ZOOM_MIN}
                 max={DOCS_ZOOM_MAX}
                 step={10}
                 value={Math.round(zoom)}
                 onChange={(e) => setZoom(Number(e.target.value))}
               />
-              <button className="zoom-btn" onClick={() => setZoom((z) => stepDocsZoom(z, 1))}>
+              <button
+                className="zoom-btn"
+                aria-label={t('ribbonZoomIn')}
+                onClick={() => setZoom((z) => stepDocsZoom(z, 1))}
+              >
                 +
               </button>
               <button

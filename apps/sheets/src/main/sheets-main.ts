@@ -1,4 +1,4 @@
-import { loadElectronAiSettings, updateElectronAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
+import { loadElectronAiSettings, loadElectronAiSettingsAsync, updateElectronAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
 import { RendererSaveQueue } from '../../../../packages/electron-utils/src/renderer-save-queue'
 import { createQuitCoordinator } from '../../../../packages/electron-utils/src/confirmed-quit'
 import { registerRetiredAgentIpc, rejectLegacyChatWrite } from '@neuprose/electron-utils'
@@ -4205,9 +4205,9 @@ export function registerSheetsAiIpc(): void {
   setRescueFetch((url, init) => net.fetch(url, init))
   setAiUserAgent(`Neuprose/${app.getVersion()}`)
 
-  ipcMain.handle(IPC_CHANNELS.aiGetSettings, (event): AiSettings => {
+  ipcMain.handle(IPC_CHANNELS.aiGetSettings, async (event): Promise<AiSettings> => {
     sessionFor(event)
-    const settings = loadElectronAiSettings(SETTINGS_PATH())
+    const settings = await loadElectronAiSettingsAsync(SETTINGS_PATH())
 
     settings.provider = activeProvider(settings)
     return settings
@@ -4216,7 +4216,7 @@ export function registerSheetsAiIpc(): void {
   ipcMain.handle(IPC_CHANNELS.aiSetSettings, async (event, input: unknown) => {
     sessionFor(event)
     const settings = aiSettingsInputSchema.parse(input)
-    updateElectronAiSettings(SETTINGS_PATH(), () => settings)
+    await updateElectronAiSettings(SETTINGS_PATH(), () => settings)
     for (const wc of webContents.getAllWebContents())
       if (!wc.isDestroyed()) wc.send(IPC_CHANNELS.aiSettingsChanged)
   })

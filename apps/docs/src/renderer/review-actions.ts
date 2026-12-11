@@ -428,14 +428,14 @@ export function clearInks(ctx: ReviewContext): void {
 
 export async function compareWithFile(ctx: ReviewContext): Promise<void> {
   if (!ctx.doc) return
-  const other = await window.desktop.openDocx()
-  if (!other) return
-
-  if ('needsPassword' in other) {
-    ctx.setStatus(t('appCompareFailed', { error: t('appDocPwdTitle') }))
-    return
-  }
   try {
+    const other = await window.desktop.openDocx('compare')
+    if (!other) return
+
+    if ('needsPassword' in other) {
+      ctx.setStatus(t('appCompareFailed', { error: t('appDocPwdTitle') }))
+      return
+    }
     const otherParsed = await parseDocx(await fetchDocBytes(other.dataUrl))
     const entries = compareParagraphs(
       ctx.editor

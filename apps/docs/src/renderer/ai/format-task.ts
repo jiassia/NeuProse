@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
+import { closeHistory } from '@tiptap/pm/history'
 import {
   CONTINUOUS_LINE_NUMBERING_XML,
   lineNumberingOf,
@@ -10,7 +11,7 @@ import {
   type ResolveCtx,
 } from '@neuprose/docx-engine'
 import { AgentWorkspaceAuthorityError } from '../../../../../packages/electron-utils/src/agent-workspace-wire'
-import { FORMAT_TEMPLATES, type FormatRules, type FormatTaskIntent } from '../../shared/format-task'
+import { FORMAT_TEMPLATES, formatModules, formatTaskPrompt, type FormatRules, type FormatTaskIntent } from '../../shared/format-task'
 import { docsAuthoredJson } from './selection-fence'
 import { adjacentCaptionCandidate, formatBlockRole, inlineFigureParagraph, paginationHeading } from './format-block-role'
 import type { WordTemplate } from '../../shared/word-templates'
@@ -171,9 +172,15 @@ export function undoFormatTask(editor: Editor, runId?: string) {
     access.write(before)
   }
   if (task.deferAutoSave) needsManualSave.add(editor)
-  if (tr.docChanged)
-    editor.view.dispatch(tr.setMeta('docsAgentRunId', task.runId ?? task.intent.id).setMeta(DOCS_FORMAT_MOTION, true))
+  dispatchFormatTransaction(editor, tr, task.runId ?? task.intent.id)
   tasks.delete(editor)
+}
+
+// 排版任务同时拥有段落属性和 Word 分节设置。
+// 若只记录 ProseMirror 步骤，常规撤销/重做只会还原一半操作。
+function dispatchFormatTransaction(editor: Editor, tr: Transaction, runId?: string) {
+  editor.view.dispatch(closeHistory(tr).setMeta('addToHistory', false)
+    .setMeta('docsAgentRunId', runId).setMeta(DOCS_FORMAT_MOTION, true))
 }
 
 const paragraph = (node: PmNode) => ['docParagraph', 'docHeading'].includes(node.type.name)
@@ -369,6 +376,46 @@ export function applyLocalFormatTemplate(editor: Editor, taskId: string, ctx: Re
     commitSync: (action) => action(),
   }).applyTemplateLocally(taskId, sections)
 }
+
+/** 模板库点击拥有绑定当前文档的独立回执，不经过对话输入框。 */
+export function applyGalleryTemplate(editor: Editor, template: WordTemplate, chatPrompt: string, ctx: ResolveCtx,
+  sections: FormatSectionAccess, canWrite: () => boolean) {
+  if (!canWrite()) throw new Error('当前文档未就绪，或不允许排版。')
+  const intent: FormatTaskIntent = { id: crypto.randomUUID(), template: 'custom', modules: formatModules(template.rules),
+    rules: template.rules, requirement: '', chatPrompt }
+  if (!intent.modules.length) throw new Error('这份模板没有可执行的 Word 规则。')
+  beginFormatTask(editor, intent, false, true, template)
+  const task = tasks.get(editor)!
+  let result: ReturnType<typeof applyLocalFormatTemplate>
+  try {
+    result = applyLocalFormatTemplate(editor, intent.id, ctx, false, sections)
+  } finally {
+    endFormatTask(editor, undefined, intent.id)
+  }
+  // 无变更时恢复上一条撤销记录；若主动请求视觉复核，可复用该准备好的任务，
+  // 使其修复项与本机改动合并为同一次撤销操作。
+  const idle = tasks.get(editor)
+  const canUndo = () => {
+    const current = tasks.get(editor)
+    return canWrite() && (current === task || current === idle) && !current?.active && hasChanges(current)
+  }
+  return { ...result, canUndo,
+    undoName: () => tasks.get(editor)?.template?.name,
+    undo() {
+      if (!canUndo()) throw new Error('这项排版已不可撤销。')
+      undoFormatTask(editor)
+    },
+    prepareReview() {
+      if (!canWrite() || tasks.get(editor) !== idle || task.active || task.preparedDoc !== editor.state.doc)
+        throw new Error('文档或任务已变化，请重新套用模板后再复核。')
+      task.active = true
+      tasks.set(editor, task)
+      return { prompt: formatTaskPrompt(intent), requestId: intent.id }
+    },
+    endReview: () => endFormatTask(editor, undefined, intent.id),
+  }
+}
+export type GalleryFormatReceipt = ReturnType<typeof applyGalleryTemplate>
 
 export function createFormatNativeTools(deps: {
   editor: Editor
@@ -676,11 +723,12 @@ export function createFormatNativeTools(deps: {
         if (task.deferAutoSave) needsManualSave.add(editor)
         task.previous = undefined
         task.inspected.clear()
+        dispatchFormatTransaction(editor, tr, runId)
       }
-      if (tr.docChanged) {
-        editor.view.dispatch(tr.setMeta('docsAgentRunId', runId).setMeta(DOCS_FORMAT_MOTION, true))
+      if (changes.length) {
+        const existing = task.changes.length ? new Map(task.changes.map(change => [change.index, change])) : undefined
         for (const change of changes) {
-          const prior = task.changes.find((item) => item.index === change.index)
+          const prior = existing?.get(change.index)
           if (prior) {
             for (const [key, value] of Object.entries(change.before)) {
               if (!Object.hasOwn(prior.before, key)) prior.before[key] = value
@@ -727,7 +775,7 @@ export function createFormatNativeTools(deps: {
         let uncertain = 0
         let placementReview = 0
         for (let index = first; index <= last; index++) {
-          if (Object.keys(basePatch(doc, index, task, ctx)).length) indexes.push(index)
+          indexes.push(index) // 共享计划会统一计算并校验实际补丁一次。
           if (eligible(doc.child(index)) && taskRole(doc, index, task, ctx) === 'uncertain') uncertain++
           if (captionPlacementNeedsReview(doc, index, task, ctx)) placementReview++
         }

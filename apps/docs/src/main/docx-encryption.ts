@@ -145,9 +145,9 @@ export async function decryptRecoveryCopy(
   wcId: number,
   filePath: string,
   bytes: Buffer,
+  password = docPasswordFor(wcId, filePath),
 ): Promise<Buffer> {
   if (!isEncryptedDocx(bytes)) return bytes
-  const password = docPasswordFor(wcId, filePath)
   if (!password) {
     throw new DocxDecryptError('unsupported', 'missing password for encrypted recovery copy')
   }

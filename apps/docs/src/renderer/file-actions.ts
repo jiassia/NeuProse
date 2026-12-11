@@ -99,7 +99,7 @@ import {
   setBalancedSpaceWidening,
   setLatinViaEastAsiaSlot,
 } from './line-metrics'
-import { adoptEmbeddedFonts } from './embedded-fonts'
+import { prepareEmbeddedFonts } from './embedded-fonts'
 import { prefetchFaces } from './font-resolve'
 import { defaultEastAsiaFontFor } from './font-list'
 import { clearPrintZoom, setPrintZoom } from './print-zoom'
@@ -429,13 +429,10 @@ export async function loadFile(
     return 'password'
   }
   const generation = ++openGeneration
+  let bound = false
   try {
     const bytes = await fetchDocBytes(result.dataUrl)
-
-    const parsed = await parseDocxOffThread(
-      bytes.byteLength === 0 ? await blankDocxBytes() : bytes,
-      { owned: true },
-    )
+    const parsed = await parseDocxOffThread(bytes, { owned: true })
     if (generation !== openGeneration) return 'superseded'
     const tier = openTierFor(docWeight(parsed.blocks))
     if (tier === 'refuse') {
@@ -449,11 +446,9 @@ export async function loadFile(
 
       return 'failed'
     }
-    setLazyMediaHashes(parsed.extras.lazyMediaHashes)
-
-    const adopted = await adoptEmbeddedFonts(parsed.embeddedFonts)
-    if (!adopted || generation !== openGeneration) return 'superseded'
-    setDocFontTable(parsed.fontTable)
+    const content = blocksToPmDoc(parsed.blocks, readSections(parsed), pmDocOptions(parsed))
+    const applyEmbeddedFonts = await prepareEmbeddedFonts(parsed.embeddedFonts)
+    if (generation !== openGeneration) return 'superseded'
 
     void loadSystemFontFamilies()
 
@@ -462,14 +457,18 @@ export async function loadFile(
     await prefetchFaces(declaredFonts)
     await loadBundledStandIns(declaredFonts)
     if (generation !== openGeneration) return 'superseded'
+    if (!(await window.desktop.confirmDocumentReplace(result.dataUrl))) return 'canceled'
+    if (generation !== openGeneration) return 'superseded'
+    bound = window.desktop.finishDocxOpen(result.dataUrl, true)
+    if (!bound) return 'superseded'
+    applyEmbeddedFonts()
+    setDocFontTable(parsed.fontTable)
+    setLazyMediaHashes(parsed.extras.lazyMediaHashes)
     ctx.editor.storage.listNumbering.styles = parsed.styles
     ctx.editor.storage.listNumbering.docDefaults = parsed.docDefaults
     ctx.editor.storage.listNumbering.defs = parsed.numbering
     applyDocLayoutSettings(ctx.editor, parsed)
-    setContentPhased(
-      phasedHostFor(ctx),
-      blocksToPmDoc(parsed.blocks, readSections(parsed), pmDocOptions(parsed)),
-    )
+    setContentPhased(phasedHostFor(ctx), content)
     resetEditorHistory(ctx.editor)
     if (tier !== 'readOnly') focusDocumentStart(ctx.editor)
     noteDocumentSwapped()
@@ -576,9 +575,12 @@ export async function loadFile(
   } catch (err) {
     if (generation !== openGeneration) return 'superseded'
 
-    ctx.setStatus(t('appOpenFailed', { error: String(err) }))
-    showToast(t('appOpenFailed', { error: String(err) }), 'error')
+    const msg = t('appOpenFailed', { error: `${result.name} — ${String(err)}` })
+    ctx.setStatus(msg)
+    showToast(msg, 'error')
     return 'failed'
+  } finally {
+    if (!bound) window.desktop.finishDocxOpen(result.dataUrl, false)
   }
 }
 
@@ -604,10 +606,8 @@ export async function newFile(ctx: FileActionContext): Promise<boolean | undefin
     const bytes = await blankDocxBytes()
     const parsed = await parseDocx(bytes)
     if (generation !== openGeneration) return
-    setLazyMediaHashes([])
-    const adopted = await adoptEmbeddedFonts(parsed.embeddedFonts)
-    if (!adopted || generation !== openGeneration) return
-    setDocFontTable(parsed.fontTable)
+    const applyEmbeddedFonts = await prepareEmbeddedFonts(parsed.embeddedFonts)
+    if (generation !== openGeneration) return
 
     void loadSystemFontFamilies()
 
@@ -622,6 +622,9 @@ export async function newFile(ctx: FileActionContext): Promise<boolean | undefin
     applyDocLayoutSettings(ctx.editor, parsed)
 
     if (!window.desktop.bindBlankSaveContext()) return false
+    applyEmbeddedFonts()
+    setDocFontTable(parsed.fontTable)
+    setLazyMediaHashes([])
     cancelPhasedContent()
     ctx.editor.commands.setContent(
       blocksToPmDoc(parsed.blocks, readSections(parsed), pmDocOptions(parsed)) as never,

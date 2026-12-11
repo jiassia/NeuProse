@@ -122,8 +122,9 @@ export function parseAgentExtensionCommand(value: unknown): AgentExtensionComman
         throw new Error('EXTENSION_COMMAND_INVALID')
       break
     case 'list':
-      exact(value, ['type', 'offset', 'limit', 'query'])
+      exact(value, ['type', 'scope', 'offset', 'limit', 'query'])
       if (
+        (value.scope !== undefined && value.scope !== 'tools' && value.scope !== 'skills' && value.scope !== 'mcp') ||
         (value.offset !== undefined &&
           (!Number.isSafeInteger(value.offset) || (value.offset as number) < 0)) ||
         (value.limit !== undefined &&
@@ -433,22 +434,20 @@ export function installAgentExtensionIpc(options: AgentExtensionServiceOptions) 
         }
         case 'list': {
           const listDiagnostics: string[] = []
-          const tools = listTools(options.userData, {
+          const page = {
             includeDisabled: true,
             offset: command.offset,
             limit: command.limit,
             query: command.query,
-            diagnostics: listDiagnostics,
-          })
+          }
+          // An unscoped request retains the original combined reply for older callers.
+          const { scope } = command
           value = {
-            tools,
-            skills: skills.list({
-              includeDisabled: true,
-              offset: command.offset,
-              limit: command.limit,
-              query: command.query,
-            }),
-            mcp: mcp
+            tools: !scope || scope === 'tools'
+              ? listTools(options.userData, { ...page, diagnostics: listDiagnostics })
+              : [],
+            skills: !scope || scope === 'skills' ? skills.list(page) : [],
+            mcp: !scope || scope === 'mcp' ? mcp
               .list()
               .filter((status) => saved.has(status.extensionId))
               .map((status) => ({
@@ -459,7 +458,7 @@ export function installAgentExtensionIpc(options: AgentExtensionServiceOptions) 
                         options.httpCredentials?.has(status.extensionId) ?? false,
                     }
                   : {}),
-              })),
+              })) : [],
             diagnostics: [...new Set([...diagnostics, ...listDiagnostics])],
           }
           break
@@ -492,10 +491,7 @@ export function installAgentExtensionIpc(options: AgentExtensionServiceOptions) 
           if (!options.chooseSkillSource) throw new Error('SKILL_IMPORT_PICKER_UNAVAILABLE')
           const path = await options.chooseSkillSource(command.sourceKind, event)
           reauthorize()
-          if (!path) {
-            value = { cancelled: true }
-            break
-          }
+          if (!path) return { ok: true, value: { cancelled: true } }
           const imported =
             command.sourceKind === 'folder'
               ? importSkillDir(path, options.userData)

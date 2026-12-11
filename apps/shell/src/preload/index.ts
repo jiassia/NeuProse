@@ -474,19 +474,8 @@ const homeApi: HomeApi = {
   async patchAiSettings(operations, sourceId) {
     await ipcRenderer.invoke('ai:patch-settings', operations, sourceId)
   },
-  patchAiSettingsSync(operations, sourceId) {
-    try {
-      const result: unknown = ipcRenderer.sendSync('ai:patch-settings-sync', operations, sourceId)
-      if (result && typeof result === 'object' && 'ok' in result) {
-        if (result.ok === true) return { ok: true }
-        if (result.ok === false && 'error' in result && typeof result.error === 'string') {
-          return { ok: false, error: result.error }
-        }
-      }
-      return { ok: false, error: 'Invalid AI settings patch response' }
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) }
-    }
+  queueAiSettingsOnUnload(operations, sourceId) {
+    return ipcRenderer.sendSync('ai:queue-settings-on-unload', operations, sourceId) === true
   },
   getAiProviders() {
     return AI_PROVIDERS.map((meta) => {

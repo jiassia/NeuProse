@@ -487,6 +487,8 @@ const NODE_MODULES_DEV_ONLY = [
   '!**/*.pdb',
   '!**/{CHANGELOG,HISTORY}{,.*}',
   '!**/{test,tests,__tests__,benchmark,benchmarks,.github}/**',
+  '!**/*.{test,spec}.{js,cjs,mjs,ts,tsx,cts,mts}',
+  '!**/json-schema-traverse/spec/**',
 ]
 
 const MODULES = ['docs', 'sheets', 'slides', 'pdf', 'markdown', 'latex']
@@ -679,7 +681,7 @@ const config = {
         to: 'image2ppt-runtime',
         filter: [
           '**/*', '!**/.build/**', '!**/__pycache__/**', '!**/*.pyc',
-          '!python/Lib/site-packages/numpy/**/tests/**',
+          '!python/Lib/site-packages/**/{tests,__tests__}/**',
         ],
       },
       {

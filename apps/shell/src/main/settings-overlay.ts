@@ -17,6 +17,30 @@ export function isSettingsOverlay(contents: WebContents): boolean {
   return [...overlays.values()].some(({ view }) => view.webContents === contents)
 }
 
+/** Hand off the last edits while the parent window can still host beforeunload. */
+export async function finishSettingsOverlayClose(host: BrowserWindow): Promise<void> {
+  const overlay = overlays.get(host)
+  const contents = overlay?.view.webContents
+  if (!overlay?.ready || !contents || contents.isDestroyed()) return
+  const closed = await new Promise<boolean>(done => {
+    const onClosed = () => {
+      clearTimeout(timer)
+      done(true)
+    }
+    const timer = setTimeout(() => {
+      contents.off('destroyed', onClosed)
+      done(false)
+    }, 750)
+    contents.once('destroyed', onClosed)
+    try { contents.close({ waitForBeforeUnload: true }) } catch {
+      clearTimeout(timer)
+      contents.off('destroyed', onClosed)
+      done(false)
+    }
+  })
+  if (closed) overlay.dismiss()
+}
+
 export function focusSettingsOverlay(host: BrowserWindow): boolean {
   const overlay = overlays.get(host)
   if (!overlay?.ready || overlay.view.webContents.isDestroyed()) return false
@@ -106,11 +130,12 @@ export function showSettingsOverlay(
   layout()
 
   const devUrl = process.env.ELECTRON_RENDERER_URL
+  const extensions = section === 'extensions'
+  const file = extensions ? 'extensions-overlay.html' : 'index.html'
   const loaded = devUrl
-    ? view.webContents.loadURL(`${devUrl}/?settingsOverlay=1`)
-    : view.webContents.loadFile(join(__dirname, '../renderer/index.html'), {
-        query: { settingsOverlay: '1' },
-      })
+    ? view.webContents.loadURL(extensions ? `${devUrl}/${file}` : `${devUrl}/?settingsOverlay=1`)
+    : view.webContents.loadFile(join(__dirname, '../renderer', file),
+        extensions ? undefined : { query: { settingsOverlay: '1' } })
   void loaded.then(() => {
     if (overlays.get(host) !== overlay) return
     overlay.ready = true

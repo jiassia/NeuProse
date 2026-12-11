@@ -388,9 +388,10 @@ export interface DesktopApi {
   zoteroCommand(command: ZoteroCommand): Promise<ZoteroCommandResult>
   onZoteroRequest(handler: (request: ZoteroRendererRequest) => void): () => void
   respondToZotero(response: ZoteroRendererResponse): void
-  openDocx(): Promise<OpenDocxResult>
+  openDocx(purpose?: 'compare'): Promise<OpenDocxResult>
   openDocxPath(path: string): Promise<OpenDocxResult>
-  confirmDocumentReplace(): Promise<boolean>
+  finishDocxOpen(dataUrl: string, accept: boolean): boolean
+  confirmDocumentReplace(dataUrl?: string): Promise<boolean>
   bindBlankSaveContext(): boolean
 
   openDocxDecrypt(path: string, password: string): Promise<DecryptOpenResult>

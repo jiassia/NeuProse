@@ -13,7 +13,7 @@ import type { LatexCompilerStatus, LatexSaveRequest, LatexZipResult } from '../s
 import { ProjectAuthority } from './project-authority'
 import { askLatexModel, validateLatexChatRequest } from './latex-agent'
 import { completeText } from '@neuprose/ai-provider'
-import { completionError, completionStatus, readCompletionSettings, runCompletionTest, validateCompletionRequest } from './latex-completion'
+import { completionError, completionStatus, readCompletionSettings, readCompletionSettingsAsync, runCompletionTest, validateCompletionRequest } from './latex-completion'
 import { CompileService } from './build/compile-service'
 import { ToolchainManager } from './build/toolchain'
 import { CompilerSetup } from './build/compiler-setup'
@@ -540,10 +540,8 @@ export function registerLatexIpc(): void {
       if (chats.get(id) === active) chats.delete(id)
     }
   })
-  ipcMain.handle(LATEX_CHANNELS.completionStatus, async (event) => {
-    await authorized(event)
-    return completionStatus(readCompletionSettings())
-  })
+  ipcMain.handle(LATEX_CHANNELS.completionStatus, event =>
+    withCurrentProject(event, async () => completionStatus(await readCompletionSettingsAsync())))
   ipcMain.handle(LATEX_CHANNELS.completionRequest, async (event, input: unknown) => {
     const binding = projects.get(event.sender.id)
     await authorized(event)

@@ -37,6 +37,7 @@ import {
 } from '../../shared/word-templates'
 import { useI18n } from '../i18n/locale'
 import { galleryZh, galleryEn, galleryTw } from '../i18n/format-task/gallery'
+import type { GalleryFormatReceipt } from './format-task'
 import { featuredWordJournals, wordJournalCatalog } from '../../shared/word-journal-catalog'
 import './format-gallery.css'
 
@@ -44,6 +45,10 @@ const storageKey = 'neuprose.word.templates.v1'
 const storageEvent = 'neuprose-word-templates'
 const activeTask = (task?: AgentTaskProjection) =>
   !task || ['queued', 'running', 'waiting', 'fencing'].includes(task.status)
+const verifiedReview = (task?: AgentTaskProjection) => {
+  const pages = task?.wordReview
+  return task?.status === 'completed' && pages?.nativeAuditPassed && pages.total > 0 && pages.reviewed === pages.total
+}
 const isBuiltin = (template: WordTemplate) => template.origin === 'builtin' || template.origin === 'manuweave'
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 type Labels = typeof galleryZh
@@ -52,6 +57,7 @@ type Workflow = {
   name: string
   run?: BackgroundDocumentWorkflow
   task?: AgentTaskProjection
+  review?: GalleryFormatReceipt
 }
 const workflowTimeoutMs = 120_000
 
@@ -279,7 +285,7 @@ export function WordFormatGallery({
   slot,
   revealProgress,
   requestedDraft,
-  onSelectTemplate,
+  onApplyTemplate,
   onBusy,
 }: {
   editable: boolean
@@ -288,7 +294,7 @@ export function WordFormatGallery({
   slot: HTMLElement | null
   revealProgress(): void
   requestedDraft?: WordTemplate | undefined
-  onSelectTemplate(template: WordTemplate, command: string, instructions: string): void
+  onApplyTemplate(template: WordTemplate, chatPrompt: string): GalleryFormatReceipt
   onBusy(active: boolean): void
 }) {
   const { lang } = useI18n()
@@ -314,6 +320,7 @@ export function WordFormatGallery({
   const dialogRef = useRef(dialog)
   dialogRef.current = dialog
   const [workflow, setWorkflow] = useState<Workflow>()
+  const [applied, setApplied] = useState<{ name: string; receipt: GalleryFormatReceipt }>()
   const inFlight = useRef(false)
   const generation = useRef(0)
   const lastChatDraft = useRef<string | undefined>(undefined)
@@ -364,16 +371,19 @@ export function WordFormatGallery({
   )
 
   const run = workflow?.run
+  const review = workflow?.review
+  const canUndo = !busy && applied?.receipt.canUndo()
   const read = controls?.read
   const stopRun = controls?.stop
   useEffect(() => {
     if (!run || !busy || !stopRun) return
     const timer = setTimeout(() => {
-      setDialogError(labels.reviewTimeout)
+      if (review) setNotice(labels.reviewTimeout)
+      else setDialogError(labels.reviewTimeout)
       void stopRun(run).catch(error => setNotice(errorText(error)))
     }, workflowTimeoutMs)
     return () => clearTimeout(timer)
-  }, [busy, labels.reviewTimeout, run, stopRun])
+  }, [busy, labels.reviewTimeout, review, run, stopRun])
   useEffect(() => {
     if (!run || !read || !busy) return
     let closed = false
@@ -385,6 +395,12 @@ export function WordFormatGallery({
         if (task) setWorkflow(current => current?.run?.runId === run!.runId ? { ...current, task } : current)
         if (!activeTask(task)) {
           inFlight.current = false
+          if (review) {
+            review.endReview()
+            setNotice(verifiedReview(task) ? labels.completed : task?.status === 'stopped' ? labels.stopped :
+              task?.status === 'completed' ? labels.partial : task?.detail || task?.error || labels.partial)
+            return
+          }
           const result = parseTemplateDraftResult(task?.detail)
           if (result && !formatModules(result.rules).length) {
             const gaps = [labels.noExecutableRules, ...result.notes].join(' · ')
@@ -411,7 +427,7 @@ export function WordFormatGallery({
       closed = true
       clearTimeout(timer)
     }
-  }, [run, read, busy, labels.noDraft, labels.noExecutableRules])
+  }, [run, read, busy, review, labels])
 
   const builtins: WordTemplate[] = (['official', 'research'] as const).map((id) => ({
     schemaVersion: 1,
@@ -437,12 +453,40 @@ export function WordFormatGallery({
   }
 
   function apply(template: WordTemplate) {
-    if (!editable || tracked || busy || !formatModules(template.rules).length) return
-    dismiss()
+    if (!editable || tracked || busy || inFlight.current || !formatModules(template.rules).length) return
     const name = template.journal && template.variant
       ? template.journal + ' · ' + template.variant : template.name
-    onSelectTemplate(template, labels.agentFormatCommand.replace('{template}', () => name),
-      labels.agentFormatInstructions)
+    try {
+      const command = labels.agentFormatCommand.replace('{template}', () => name)
+      const receipt = onApplyTemplate(template, command + '\n' + labels.agentFormatInstructions)
+      dismiss()
+      setWorkflow(undefined)
+      setNotice('')
+      setApplied({ name, receipt })
+    } catch (error) {
+      setNotice(errorText(error))
+      setDialogError(errorText(error))
+    }
+  }
+
+  async function reviewPages() {
+    if (!applied || !editable || tracked || inFlight.current || !controls?.ready || !controls.documentId) return
+    const { receipt, name } = applied
+    const ticket = generation.current
+    try {
+      const { prompt, requestId } = receipt.prepareReview()
+      inFlight.current = true
+      setNotice('')
+      setWorkflow({ name, review: receipt })
+      const run = await controls.start(prompt, requestId, name)
+      if (generation.current === ticket) setWorkflow({ name, review: receipt, run })
+    } catch (error) {
+      receipt.endReview()
+      if (ticket !== generation.current) return
+      inFlight.current = false
+      setWorkflow(undefined)
+      setNotice(errorText(error))
+    }
   }
 
   async function generate(input: TemplateDraftInput) {
@@ -742,11 +786,36 @@ export function WordFormatGallery({
               </button>
             </div>
             <div className="ribbon-group-label">{labels.format}</div>
-            <span className="sr-only" role="status">{notice}</span>
             <span id="word-format-privacy" hidden>{formatNotice}</span>
           </section>,
           slot,
         )}
+      {(applied || notice) && (
+        <div className="word-format-status" data-testid="word-format-status">
+          {applied && <strong>{applied.name}</strong>}
+          <div className="word-format-status-row">
+            <span role="status" data-word-state={!review ? 'local' : workflow?.task?.status === 'completed' && !verifiedReview(workflow.task) ? 'partial' : workflow?.task?.status ?? 'running'}>
+              {applied && labels.nativeApplied.replace('{paragraphs}', String(applied.receipt.changed))
+                .replace('{sections}', String(applied.receipt.numberedSections))}
+              {applied?.receipt.uncertain ? ' · ' + labels.uncertainCaptions + ': ' + applied.receipt.uncertain : ''}
+              {applied?.receipt.placementReview ? ' · ' + labels.placementReview + ': ' + applied.receipt.placementReview : ''}
+              {' '}{notice || (review && busy ? labels.reviewing : applied ? labels.notReviewed : '')}
+            </span>
+            {applied && canUndo && <button type="button" aria-describedby="word-format-undo-scope" onClick={() => {
+              try { applied.receipt.undo(); setApplied(undefined); setWorkflow(undefined); setNotice(labels.undone) }
+              catch (error) { setNotice(errorText(error)) }
+            }}>{labels.undo}{!applied.receipt.changed && !applied.receipt.numberedSections && applied.receipt.undoName() ? ' · ' + applied.receipt.undoName() : ''}</button>}
+            {canUndo && <small id="word-format-undo-scope">{labels.undoScope}</small>}
+            {applied && !review && !busy && <>
+              <button type="button" disabled={!editable || tracked || !controls?.ready || !controls.documentId}
+                onClick={() => void reviewPages()}>{labels.reviewAction}</button>
+              <small>{controls?.ready && controls.documentId ? labels.reviewDisclosure : labels.reviewUnavailable}</small>
+            </>}
+            {review && busy && <button type="button" disabled={!run} onClick={() => void stop()}>{labels.stop}</button>}
+            {!applied && !busy && <button type="button" onClick={() => setNotice('')}>{labels.dismiss}</button>}
+          </div>
+        </div>
+      )}
       {menu &&
         createPortal(
           <MenuPopover

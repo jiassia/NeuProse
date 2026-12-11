@@ -288,6 +288,57 @@ html.settings-overlay,
   max-width: 100%;
 }
 
+.set-key-field {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 240px;
+  max-width: 100%;
+}
+
+.set-key-field .set-key-input {
+  width: 100%;
+  padding-inline-end: 32px;
+  box-sizing: border-box;
+}
+
+.set-key-input::-ms-reveal,
+.set-key-input::-ms-clear {
+  display: none;
+}
+
+.set-key-toggle {
+  position: absolute;
+  inset-inline-end: var(--as-space-xs);
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--as-radius-compact);
+  background: transparent;
+  color: var(--as-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--as-motion-fast) var(--as-ease-exit),
+    color var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.set-key-toggle:hover {
+  background: var(--hover);
+  color: var(--as-text);
+}
+
+.set-key-toggle:focus-visible {
+  outline: 2px solid var(--as-focus);
+  outline-offset: 1px;
+  color: var(--as-text);
+}
+
 .set-input-multiline {
   width: 100%;
   min-height: 76px;
@@ -699,7 +750,8 @@ details[open] > .set-disclosure-summary .set-disclosure-chevron {
   .set-theme-card,
   .set-nav-item > svg,
   .set-disclosure-summary,
-  .set-disclosure-chevron {
+  .set-disclosure-chevron,
+  .set-key-toggle {
     transition: none;
   }
 

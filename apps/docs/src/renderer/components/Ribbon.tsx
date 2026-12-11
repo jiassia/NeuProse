@@ -3978,6 +3978,7 @@ function RibbonInner({
                       className="rb-icon"
                       disabled={!canEdit}
                       data-tip={t('ribbonChangeCase')}
+                      aria-label={t('ribbonChangeCase')}
                       onClick={() => setDropdown((v) => (v === 'case' ? null : 'case'))}
                     >
                       <IconChangeCase />
@@ -4028,6 +4029,7 @@ function RibbonInner({
                     className={`rb-icon ${fs.vertAlign === 'subscript' ? 'active' : ''}`}
                     disabled={!canEdit}
                     data-tip={t('ribbonSubscript')}
+                    aria-label={t('ribbonSubscript')}
                     onClick={() => toggleVertAlign('subscript')}
                   >
                     <IconSubscript />
@@ -4036,6 +4038,7 @@ function RibbonInner({
                     className={`rb-icon ${fs.vertAlign === 'superscript' ? 'active' : ''}`}
                     disabled={!canEdit}
                     data-tip={t('ribbonSuperscript')}
+                    aria-label={t('ribbonSuperscript')}
                     onClick={() => toggleVertAlign('superscript')}
                   >
                     <IconSuperscript />
@@ -4110,6 +4113,7 @@ function RibbonInner({
                       className="rb-icon rb-color-btn"
                       disabled={!canEdit}
                       data-tip={t('ribbonFontColor')}
+                      aria-label={t('ribbonFontColor')}
                       onClick={() => setTextStyle({ color: penColor })}
                     >
                       <span className="rb-color-glyph rb-color-glyph-svg">

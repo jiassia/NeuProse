@@ -84,9 +84,11 @@ const api: DesktopApi = {
     return () => ipcRenderer.removeListener('zotero:request', listener)
   },
   respondToZotero: (response) => ipcRenderer.send('zotero:response', response),
-  openDocx: () => ipcRenderer.invoke('docs:open'),
+  openDocx: (purpose) => ipcRenderer.invoke('docs:open', purpose),
   openDocxPath: (path: string) => ipcRenderer.invoke('docs:open-path', path),
-  confirmDocumentReplace: () => ipcRenderer.invoke('docs:confirm-document-replace'),
+  finishDocxOpen: (dataUrl: string, accept: boolean) =>
+    ipcRenderer.sendSync('docs:finish-open', dataUrl, accept) === true,
+  confirmDocumentReplace: (dataUrl) => ipcRenderer.invoke('docs:confirm-document-replace', dataUrl),
   bindBlankSaveContext: () => ipcRenderer.sendSync('docs:bind-blank-save-context') === true,
   convertAltChunkHtml: (html: string) => ipcRenderer.invoke('docs:altchunk-html-to-docx', html),
   openDocxDecrypt: (path: string, password: string) =>

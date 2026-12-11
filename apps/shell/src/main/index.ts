@@ -16,6 +16,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { appendFile, copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { rendererUrl } from '@neuprose/electron-utils/renderer-scheme'
+import { drainElectronAiSettingsWrites } from '@neuprose/electron-utils/ai-settings-main'
 import {
   BrowserWindow,
   Menu,
@@ -189,6 +190,7 @@ import {
   setDocsFileSavedHook,
   setDocsSaveAsCopyHook,
   setDocsFileOpenedHook,
+  docsFilePath,
   setSessionPathResolver,
   defaultSaveDir,
   uniquePathIn,
@@ -4223,7 +4225,6 @@ function routeDocumentPath(filePath: string): boolean {
   if (focusDetachedByPath(filePath)) return true
   if (!tabManager) return false
   if (DOCX_RE.test(filePath)) {
-    recordRecentFile(filePath)
     const existing = tabManager.findDocsTabByPath(filePath)
     if (existing) tabManager.activateTab(existing)
     else tabManager.openDocsTab(filePath)
@@ -6428,6 +6429,7 @@ app.whenReady().then(async () => {
         stableCreationKey: `latex-directory:${createHash('sha256').update(root).digest('hex')}`,
       }
     }
+    if (description.kind === 'docs') return { ...description, kind: 'docs' as const, filePath: docsFilePath(wc.id) }
     if (description.kind === 'sheets') return { ...description, kind: 'sheets' as const, filePath: sheetsFilePath(wc.id, description.filePath) }
     return { ...description, kind: description.kind as AgentDocumentKind }
   }
@@ -7377,12 +7379,12 @@ app.once('will-quit', () => {
 
 app.on('will-quit', (event) => {
 
-  if (!agentShutdownComplete && documentAgentRuntime) {
+  if (!agentShutdownComplete) {
     event.preventDefault()
     if (!agentShutdownStarted) {
       agentShutdownStarted = true
       void (async () => {
-        await Promise.allSettled([documentAgentRuntime!.close()])
+        await Promise.allSettled([documentAgentRuntime?.close(), drainElectronAiSettingsWrites()])
         await Promise.allSettled([
           agentPresentationService?.close(),
           agentExtensionService?.dispose(),

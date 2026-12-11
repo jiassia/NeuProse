@@ -1,4 +1,4 @@
-import { loadElectronAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
+import { loadElectronAiSettings, loadElectronAiSettingsAsync } from '../../../../packages/electron-utils/src/ai-settings-main'
 import { app } from 'electron'
 import { createHmac, randomBytes } from 'node:crypto'
 import { join } from 'node:path'
@@ -11,8 +11,12 @@ import type { LatexCompletionRequest, LatexCompletionStatus } from '../shared/ip
 
 const keySecret = randomBytes(32)
 
+const settingsPath = () => join(app.getPath('userData'), 'ai-settings.json')
 export function readCompletionSettings(): AiSettings {
-  return loadElectronAiSettings(join(app.getPath('userData'), 'ai-settings.json'))
+  return loadElectronAiSettings(settingsPath())
+}
+export function readCompletionSettingsAsync(): Promise<AiSettings> {
+  return loadElectronAiSettingsAsync(settingsPath())
 }
 
 export function completionStatus(settings: AiSettings): LatexCompletionStatus {

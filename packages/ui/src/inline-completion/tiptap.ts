@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/core'
+import { Mark } from '@tiptap/pm/model'
 import type { EditorState, Transaction } from '@tiptap/pm/state'
 import { createInlineCompletionController, type InlineCompletionHandle, type InlineCompletionOptions,
   type InlineCompletionSnapshot } from './controller'
@@ -56,7 +57,13 @@ export function attachTiptapInlineCompletion(options: TiptapInlineCompletionOpti
     if (!current(snapshot)) return null
     try {
       const coords = view.coordsAtPos(snapshot.pos)
-      const at = view.domAtPos(snapshot.pos).node
+      // 在 mark 边界处，仅当相邻文本节点的 marks 与实际插入 marks 一致时才偏向该侧，否则保持中性位置。
+      const state = editor.state, $from = state.selection.$from
+      const marks = state.storedMarks ?? $from.marks()
+      const before = $from.nodeBefore, after = $from.nodeAfter
+      const side = before?.isText && Mark.sameSet(before.marks, marks) ? -1
+        : after?.isText && Mark.sameSet(after.marks, marks) ? 1 : undefined
+      const at = (side === undefined ? view.domAtPos(snapshot.pos) : view.domAtPos(snapshot.pos, side)).node
       const element = at.nodeType === 1 ? at as Element : at.parentElement
       if (!element) return null
       let clip = visibleClip(element)
@@ -96,7 +103,7 @@ export function attachTiptapInlineCompletion(options: TiptapInlineCompletionOpti
   const surface = bindTypingSurface(view.dom, controller, () => view.composing || composing, () => applying)
   const transaction = ({ transaction: tr }: { transaction: Transaction }) => {
     if (applying) return
-    if (tr.docChanged) controller.interrupt()
+    if (tr.docChanged || tr.storedMarksSet) controller.interrupt()
     else if (tr.selectionSet) controller.check()
   }
   // Track composition explicitly because ProseMirror can finish its internal

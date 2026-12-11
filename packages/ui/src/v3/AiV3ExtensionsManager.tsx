@@ -1,4 +1,3 @@
-import { onExtensionChanges } from './extension-changes'
 import { createPortal } from 'react-dom'
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
@@ -15,6 +14,7 @@ import {
   X,
 } from 'lucide-react'
 import type {
+  AgentExtensionCatalogScope,
   AgentExtensionCommand,
   AgentExtensionReply,
   AgentMcpConfiguration,
@@ -23,7 +23,9 @@ import type {
   AgentUserToolCreateInput,
 } from '../../../agent-runtime/src/extension-contracts'
 import { Dropdown } from '../dropdown'
-import { normalizeLang, type Lang } from '@neuprose/i18n'
+import { SwitchToggle } from '../settings-controls'
+import { format, htmlDir, normalizeLang, type Lang } from '@neuprose/i18n'
+import { extensionManagerLabels, type AiV3ExtensionsLabels } from '../i18n/strings-extension-manager'
 import { marketplaceLabels } from '../i18n/strings-extension-marketplace'
 import { AiV3Marketplace } from './AiV3Marketplace'
 import './extensions-manager.css'
@@ -75,146 +77,13 @@ function ExtIcon({
 
 export interface AgentExtensionsUiBridge {
   invoke(command: AgentExtensionCommand): Promise<AgentExtensionReply>
+  onChanged?(listener: () => void): () => void
 }
 
-const DEFAULT_LABELS = {
-  title: '扩展管理',
-  tools: '工具',
-  skills: '全局 Skills',
-  mcp: 'MCP 连接',
-  close: '关闭扩展管理',
-  refresh: '刷新',
-  search: '搜索 Skills',
-  searchPlaceholder: '按名称或描述搜索',
-  searchTools: '搜索工具',
-  searchToolsPlaceholder: '按工具名、标识或描述搜索',
-  createTool: '新建工具',
-  noTools: '没有匹配的工具。',
-  noUserToolsHint: '暂无自建工具，可点击“新建工具”创建声明式宏或脚本工具。',
-  builtinToolsGroup: '内置工具',
-  appToolsGroup: '当前模块',
-  userToolsGroup: '我的自建工具',
-  kindNative: '原生',
-  kindMacro: '宏工具',
-  kindScript: '脚本工具',
-  effectRead: '只读',
-  effectWrite: '写入',
-  details: '详情',
-  delete: '删除',
-  confirmDeleteTitle: '确认删除',
-  confirmDeleteTool: '确定删除自建工具“{name}”？该工具目录与源码将被永久移除。',
-  confirmDeleteSkill: '确定删除已导入的 Skill“{name}”？本地技能目录将被移除。',
-  confirmDeleteMcp: '确定删除 MCP 连接“{name}”？将断开连接、移除配置并清除关联认证令牌。',
-  builtinToolCannotDelete: '内置或模块工具不可删除，仅可停用。',
-  builtinSkillCannotDelete: '内置 Skill 不可删除，仅可停用。',
-  deletedNotice: '扩展已删除。',
-  toolSavedNotice: '自建工具已保存。',
-  toolDetailTitle: '工具详情',
-  toolSchemaLabel: '输入参数 Schema',
-  toolDefinitionLabel: '宏步骤 / 定义预览',
-  toolScriptLabel: '脚本源码（只读）',
-  toolScopeLabel: '作用域',
-  toolKindLabel: '类型',
-  toolEffectLabel: '权限影响',
-  toolIdentifier: '工具标识',
-  toolName: '工具名称',
-  toolDescription: '功能说明',
-  toolKindMacro: '声明式宏工具',
-  toolKindScript: '受限脚本工具',
-  toolEffect: '操作类型',
-  toolInputSchema: '输入参数 Schema (JSON)',
-  toolSteps: '执行步骤编排',
-  toolAddStep: '添加步骤',
-  toolRemoveStep: '移除步骤',
-  toolStepName: '调用工具名',
-  toolStepInput: '步骤参数模板 (JSON)',
-  toolStepsPreview: '步骤编排预览',
-  toolRuntime: '脚本运行时',
-  toolRuntimeNode: 'Node.js (run.mjs)',
-  toolRuntimePython: 'Python (run.py)',
-  toolScriptCode: '脚本源码',
-  toolScriptNotice: '保存脚本工具前将弹出宿主原生审批确认，并强制环境变量隔离与 60 秒超时限制。',
-  saveTool: '保存工具',
-  approveAndSaveTool: '批准并保存',
-  invalidToolId: '工具标识须以小写字母开头，仅含小写字母、数字和下划线（2-64 位）。',
-  requiredToolName: '请填写工具名称。',
-  invalidToolSchema: '输入参数 Schema 必须是合法的 JSON 对象。',
-  invalidToolSteps: '宏工具至少需要 1 个有效步骤，且参数模板必须是合法 JSON 对象。',
-  requiredScriptCode: '请填写脚本文本源码。',
-  importFolder: '导入文件夹',
-  importMarkdown: '导入 Markdown',
-  importZip: '导入 ZIP',
-  more: '加载更多 Skills',
-  loading: '正在读取扩展状态…',
-  working: '正在处理扩展操作…',
-  noSkills: '没有匹配的 Skill。',
-  noMcp: '尚未配置 MCP 连接。',
-  enable: '启用',
-  disable: '停用',
-  enabled: '已启用',
-  disabled: '已停用',
-  missing: '未提供',
-  builtin: '内置',
-  imported: '导入',
-  userScoped: '自建',
-  appScoped: '模块',
-  contentOnly: '内容 Skill',
-  source: '来源',
-  version: '版本',
-  permission: '权限模式',
-  qualifiedId: '完整标识',
-  configuration: '新增 MCP 配置',
-  identifier: '连接标识',
-  transport: '连接方式',
-  http: 'HTTP 服务',
-  stdio: '本地程序',
-  url: '服务地址',
-  command: '程序路径',
-  args: '启动参数',
-  argsHint: '每行填写一个参数，按原样传给程序。',
-  cwd: '工作目录',
-  environment: '环境变量',
-  environmentHint: '可选，填写名称和值均为字符串的 JSON 对象。',
-  enableConfiguration: '启用此配置',
-  save: '保存配置',
-  cancel: '取消',
-  saveHint: '保存配置后，点击“连接”启动服务。',
-  connect: '连接',
-  disconnect: '断开',
-  localPermission: '连接后，程序使用当前本机账户权限。',
-  externalPermission: '外部服务权限',
-  health: '检查状态',
-  toolCount: '工具',
-  pendingCalls: '进行中的调用',
-  disconnected: '未连接',
-  connecting: '正在连接',
-  connected: '已连接',
-  error: '连接异常',
-  unavailable: '当前窗口未提供扩展管理接口。',
-  invalidReply: '扩展状态数据无法读取。',
-  operationFailed: '扩展操作未完成，请重试。',
-  importedNotice: 'Skill 已导入。',
-  importCancelled: '已取消导入。',
-  savedNotice: 'MCP 配置已保存，尚未连接。',
-  changedNotice: '扩展状态已更新。',
-  conflictNotice: '存在同名 Skill，请使用完整标识选择。',
-  invalidIdentifier: '连接标识须以字母或数字开头，仅含字母、数字、点、下划线或短横线。',
-  requiredVersion: '请填写配置对应的版本。',
-  invalidUrl: '请填写有效的 HTTP 或 HTTPS 地址。',
-  requiredCommand: '请填写程序路径和工作目录。',
-  invalidEnvironment: '环境变量须为字符串名称和值组成的 JSON 对象。',
-  httpAuthentication: 'HTTP 认证',
-  httpToken: '认证令牌',
-  saveAuthentication: '保存认证',
-  clearAuthentication: '清除认证',
-  authenticationConfigured: '已配置认证',
-  authenticationMissing: '未配置认证',
-  credentialUpdatedNotice: 'HTTP 认证已更新，请点击“连接”重新连接。',
-}
-
-export type AiV3ExtensionsLabels = { [Key in keyof typeof DEFAULT_LABELS]: string }
+export type { AiV3ExtensionsLabels } from '../i18n/strings-extension-manager'
 export interface AiV3ExtensionsManagerProps {
   onClose(): void
+  /** 仅在旧版自定义桥接不提供变更订阅时通知父级刷新 */
   onChanged?(): void
   documentKind?: string
   lang?: Lang
@@ -249,6 +118,18 @@ interface Catalog {
   skills: SkillRow[]
   mcp: McpRow[]
   diagnostics: string[]
+}
+
+const EMPTY_CATALOG: Catalog = { tools: [], skills: [], mcp: [], diagnostics: [] }
+
+type CatalogRequest = { scope: AgentExtensionCatalogScope; query: string }
+interface CatalogPage extends CatalogRequest {
+  catalog: Catalog
+  nextOffset: number | null
+}
+
+function mergePage<T>(previous: T[], current: T[], id: (item: T) => string): T[] {
+  return [...new Map([...previous, ...current].map((item) => [id(item), item])).values()]
 }
 
 type DeleteTarget =
@@ -368,43 +249,6 @@ function readCatalog(value: unknown): Catalog {
   }
 }
 
-function CapsuleSwitch({
-  checked,
-  disabled,
-  ariaLabel,
-  onClick,
-  missingText,
-  enableText,
-  disableText,
-}: {
-  checked: boolean | undefined
-  disabled: boolean
-  ariaLabel: string
-  onClick(): void
-  missingText: string
-  enableText: string
-  disableText: string
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      className={`ai-v3-ext-switch${checked ? ' is-checked' : ''}`}
-      aria-checked={checked === true}
-      disabled={disabled}
-      aria-label={ariaLabel}
-      onClick={onClick}
-    >
-      <span className="ai-v3-ext-switch-track" aria-hidden="true">
-        <span className="ai-v3-ext-switch-thumb" />
-      </span>
-      <span className="ai-v3-ext-sr-only">
-        {checked === undefined ? missingText : checked ? disableText : enableText}
-      </span>
-    </button>
-  )
-}
-
 function HttpMcpCredentials({
   extensionId,
   configured,
@@ -422,7 +266,7 @@ function HttpMcpCredentials({
   return (
     <form
       className="ai-v3-extensions-config"
-      aria-label={`${l.httpAuthentication} ${extensionId}`}
+      aria-label={format(l.itemAction, { action: l.httpAuthentication, target: extensionId })}
       onSubmit={(event) => {
         event.preventDefault()
         const bearerToken = token.trim()
@@ -473,32 +317,30 @@ export function AiV3ExtensionsManager({
   bridge: suppliedBridge,
   labels,
 }: AiV3ExtensionsManagerProps): React.JSX.Element {
-  const l: AiV3ExtensionsLabels = { ...DEFAULT_LABELS, ...labels }
-  const marketLang = lang ?? normalizeLang(typeof document === 'undefined' ? null : document.documentElement.lang)
+  const activeLang = lang ?? normalizeLang(typeof document === 'undefined' ? 'zh' : document.documentElement.lang || 'zh')
+  const l: AiV3ExtensionsLabels = { ...extensionManagerLabels(activeLang), ...labels }
+  const itemName = (kind: string, name: string) => format(l.itemName, { kind, name })
+  const itemAction = (action: string, target: string) => format(l.itemAction, { action, target })
+  // 中文界面保留全角冒号，英文及其他语言使用半角冒号与空格
+  const metaColon = activeLang === 'zh' || activeLang === 'zh-TW' ? '：' : ': '
   const bridge =
     suppliedBridge ??
     (typeof window === 'undefined'
       ? undefined
       : (window as Window & { agentExtensions?: AgentExtensionsUiBridge }).agentExtensions)
   const [tab, setTab] = useState(initialTab)
-  const [catalog, setCatalog] = useState<Catalog>({
-    tools: [],
-    skills: [],
-    mcp: [],
-    diagnostics: [],
-  })
+  const [page, setPage] = useState<CatalogPage | null>(null)
   const [loading, setLoading] = useState(false)
-  const [loaded, setLoaded] = useState(false)
   const [pending, setPending] = useState(false)
   const [errorCode, setErrorCode] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<keyof AiV3ExtensionsLabels | null>(null)
   const [search, setSearch] = useState('')
+  const [skillQuery, setSkillQuery] = useState('')
   const [toolSearch, setToolSearch] = useState('')
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
   const [recentToolId, setRecentToolId] = useState<string | null>(null)
   const [detailTool, setDetailTool] = useState<AgentToolCatalogEntry | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
-  const [hasMore, setHasMore] = useState(false)
 
   const [formOpen, setFormOpen] = useState(false)
   const [extensionId, setExtensionId] = useState('')
@@ -530,14 +372,24 @@ export function AiV3ExtensionsManager({
   const mounted = useRef(false)
   const generation = useRef(0)
   const mutationPending = useRef(false)
-  const query = useRef('')
-  const offset = useRef(0)
+  const activeRequest = useRef<CatalogRequest | null>(null)
+  const readTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const dialog = useRef<HTMLElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
   const id = useId()
 
+  const activeQuery = tab === 'skills' ? skillQuery.trim() : tab === 'tools' ? toolSearch.trim() : ''
+  const desired = useMemo<CatalogRequest | null>(
+    () => (tab === 'marketplace' ? null : { scope: tab, query: activeQuery }),
+    [tab, activeQuery],
+  )
+  const activePage = page && page.scope === tab && page.query === activeQuery ? page : null
+  const loaded = activePage !== null
+  const catalog = activePage ? activePage.catalog : EMPTY_CATALOG
+  const nextOffset = activePage ? activePage.nextOffset : null
+
   const load = useCallback(
-    async (text: string, pageOffset = 0, append = false) => {
+    async ({ scope, query }: CatalogRequest, offset = 0) => {
       if (!bridge) return
       const request = ++generation.current
       setLoading(true)
@@ -545,9 +397,9 @@ export function AiV3ExtensionsManager({
       try {
         const reply = await bridge.invoke({
           type: 'list',
-          offset: pageOffset,
-          limit: PAGE_SIZE,
-          ...(text ? { query: text } : {}),
+          scope,
+          ...(scope === 'mcp' ? {} : { offset, limit: PAGE_SIZE + 1 }),
+          ...(query ? { query } : {}),
         })
         if (!mounted.current || request !== generation.current) return
         if (!reply.ok) {
@@ -555,19 +407,28 @@ export function AiV3ExtensionsManager({
           return
         }
         const next = readCatalog(reply.value)
-        setLoaded(true)
-        setCatalog((old) => ({
-          ...next,
-          skills: append
-            ? [
-                ...new Map(
-                  [...old.skills, ...next.skills].map((skill) => [skill.skillId, skill]),
-                ).values(),
-              ]
-            : next.skills,
-        }))
-        offset.current = pageOffset + next.skills.length
-        setHasMore(next.skills.length === PAGE_SIZE)
+        setPage((old) => {
+          const prior =
+            offset > 0 && old?.scope === scope && old.query === query ? old.catalog : EMPTY_CATALOG
+          return {
+            scope,
+            query,
+            nextOffset:
+              scope !== 'mcp' && next[scope].length > PAGE_SIZE ? offset + PAGE_SIZE : null,
+            catalog: {
+              diagnostics: next.diagnostics,
+              tools:
+                scope === 'tools'
+                  ? mergePage(prior.tools, next.tools.slice(0, PAGE_SIZE), (row) => row.toolId)
+                  : [],
+              skills:
+                scope === 'skills'
+                  ? mergePage(prior.skills, next.skills.slice(0, PAGE_SIZE), (row) => row.skillId)
+                  : [],
+              mcp: scope === 'mcp' ? next.mcp : [],
+            },
+          }
+        })
       } catch (error) {
         if (mounted.current && request === generation.current)
           setErrorCode(
@@ -582,23 +443,57 @@ export function AiV3ExtensionsManager({
     [bridge],
   )
 
+  const cancelScheduledRead = useCallback(() => {
+    if (readTimer.current !== null) clearTimeout(readTimer.current)
+    readTimer.current = null
+  }, [])
+
+  const refresh = useCallback(() => {
+    cancelScheduledRead()
+    const request = activeRequest.current
+    return request ? load(request) : undefined
+  }, [cancelScheduledRead, load])
+
   useEffect(() => {
     mounted.current = true
-    setLoaded(false)
-    setCatalog({ tools: [], skills: [], mcp: [], diagnostics: [] })
+    setPage(null)
     const previous = document.activeElement
     closeButton.current?.focus()
-    const off = onExtensionChanges(() => void load(query.current))
-    void load('')
+    const off = bridge?.onChanged?.(() => void refresh())
     return () => {
       off?.()
       mounted.current = false
-
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-      generation.current++
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus()
     }
-  }, [load])
+  }, [bridge, refresh])
+
+  useEffect(() => {
+    const previous = activeRequest.current
+    activeRequest.current = desired
+    if (!desired || !bridge) {
+      setLoading(false)
+    } else if (
+      desired.scope === 'tools' &&
+      previous?.scope === 'tools' &&
+      previous.query !== desired.query
+    ) {
+      // 工具搜索在输入停顿后再向宿主查询，避免逐字触发请求
+      setLoading(true)
+      readTimer.current = setTimeout(() => void refresh(), 140)
+    } else {
+      void refresh()
+    }
+    return () => {
+      cancelScheduledRead()
+      // 丢弃旧标签页、旧搜索词、旧桥接或已卸载实例的延迟返回
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      generation.current++
+    }
+  }, [bridge, cancelScheduledRead, desired, refresh])
+
+  function loadMore() {
+    if (desired && nextOffset !== null) void load(desired, nextOffset)
+  }
 
   const operate = async (
     input: AgentExtensionCommand,
@@ -618,9 +513,15 @@ export function AiV3ExtensionsManager({
       }
       const cancelled = object(reply.value) && reply.value.cancelled === true
       setNotice(cancelled ? 'importCancelled' : success)
-      if (!cancelled) onChanged?.()
-      await load(query.current)
-      return !cancelled
+      if (cancelled) return false
+      // 宿主在变更提交后会主动广播变更事件；存在订阅时避免重复拉取列表
+      if (input.type === 'mcp-health') {
+        if (activeRequest.current?.scope === 'mcp') await refresh()
+      } else if (!bridge.onChanged) {
+        onChanged?.()
+        await refresh()
+      }
+      return true
     } catch {
       if (mounted.current) setErrorCode('EXTENSION_OPERATION_FAILED')
       return false
@@ -812,36 +713,26 @@ export function AiV3ExtensionsManager({
     }
   }
 
-  const filteredTools = useMemo(() => {
-    const q = toolSearch.trim().toLocaleLowerCase()
-    if (!q) return catalog.tools
-    return catalog.tools.filter((tool) =>
-      `${tool.toolId}\n${tool.name}\n${tool.description}\n${tool.sourceLabel ?? ''}`
-        .toLocaleLowerCase()
-        .includes(q),
-    )
-  }, [catalog.tools, toolSearch])
-
   const toolGroups = useMemo(
     () =>
       [
         {
           key: 'builtin' as const,
           title: l.builtinToolsGroup,
-          items: filteredTools.filter((item) => item.scope === 'builtin'),
+          items: catalog.tools.filter((item) => item.scope === 'builtin'),
         },
         {
           key: 'app' as const,
           title: l.appToolsGroup,
-          items: filteredTools.filter((item) => item.scope === 'app'),
+          items: catalog.tools.filter((item) => item.scope === 'app'),
         },
         {
           key: 'user' as const,
           title: l.userToolsGroup,
-          items: filteredTools.filter((item) => item.scope === 'user'),
+          items: catalog.tools.filter((item) => item.scope === 'user'),
         },
       ] as const,
-    [filteredTools, l.appToolsGroup, l.builtinToolsGroup, l.userToolsGroup],
+    [catalog.tools, l.appToolsGroup, l.builtinToolsGroup, l.userToolsGroup],
   )
 
   const busy = pending || loading
@@ -863,7 +754,22 @@ export function AiV3ExtensionsManager({
     toolKind === 'macro' ? l.kindMacro : toolKind === 'script' ? l.kindScript : l.kindNative
   const toolScopeLabel = (scope: AgentToolCatalogEntry['scope']) =>
     scope === 'user' ? l.userScoped : scope === 'app' ? l.appScoped : l.builtin
-  const errorText = errorCode === 'EXTENSION_REPLY_INVALID' ? l.invalidReply : l.operationFailed
+  const toolSourceLabel = (tool: AgentToolCatalogEntry) => {
+    if (!tool.sourceLabel) return toolScopeLabel(tool.scope)
+    if (
+      (tool.scope === 'builtin' && tool.sourceLabel === '内置') ||
+      (tool.scope === 'user' && tool.sourceLabel === '自建')
+    ) {
+      return toolScopeLabel(tool.scope)
+    }
+    return tool.sourceLabel
+  }
+  const errorText =
+    errorCode === 'EXTENSION_REPLY_INVALID'
+      ? l.invalidReply
+      : errorCode === 'SKILL_NAME_CONFLICT_USE_QUALIFIED_ID'
+        ? l.conflictNotice
+        : l.operationFailed
 
   return createPortal(
     <div
@@ -877,6 +783,7 @@ export function AiV3ExtensionsManager({
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${id}-title`}
+        dir={htmlDir(activeLang)}
         ref={dialog}
         data-testid="agent-extensions-manager"
         onKeyDown={(event) => {
@@ -952,7 +859,7 @@ export function AiV3ExtensionsManager({
                   }
                 }}
               >
-                {value === 'marketplace' ? marketplaceLabels[marketLang].title : l[value]}
+                {value === 'marketplace' ? marketplaceLabels[activeLang].title : l[value]}
               </button>
             ))}
           </div>
@@ -960,7 +867,7 @@ export function AiV3ExtensionsManager({
             type="button"
             className="ai-v3-extensions-refresh"
             disabled={busy || !bridge}
-            onClick={() => void load(query.current)}
+            onClick={() => void refresh()}
           >
             {l.refresh}
           </button>}
@@ -971,14 +878,14 @@ export function AiV3ExtensionsManager({
             <p role="alert" className="ai-v3-extensions-error">
               <ExtIcon name="error" size={16} />
               <span>
-                {errorText} <code>{errorCode}</code>
+                {errorText} <code dir="ltr">{errorCode}</code>
               </span>
             </p>
           )}
           {notice && (
             <p role="status" className="ai-v3-extensions-notice">
               <ExtIcon name="info" size={14} />
-              <span>{l[notice as keyof AiV3ExtensionsLabels]}</span>
+              <span>{l[notice]}</span>
             </p>
           )}
           {loading && <p role="status">{l.loading}</p>}
@@ -986,21 +893,26 @@ export function AiV3ExtensionsManager({
           {catalog.diagnostics.map((code) => (
             <p key={code} role="status" className="ai-v3-extensions-error">
               <ExtIcon name="warning" size={14} />
-              <code>{code}</code>
+              <span>
+                {code === 'SKILL_NAME_CONFLICT_USE_QUALIFIED_ID'
+                  ? l.conflictNotice
+                  : l.catalogWarning}{' '}
+                <code dir="ltr">{code}</code>
+              </span>
             </p>
           ))}
 
           {tab === 'marketplace' ? (
             <AiV3Marketplace
               bridge={bridge}
-              lang={marketLang}
+              lang={activeLang}
               busy={busy}
               panelId={`${id}-marketplace`}
               onInstall={({ id, revision }) => operate({ type: 'marketplace-install', id, revision })}
               onManage={(kind) => {
                 if (kind === 'skill') {
                   setSearch('')
-                  void load('')
+                  setSkillQuery('')
                 }
                 setTab(kind === 'skill' ? 'skills' : 'mcp')
               }}
@@ -1028,7 +940,7 @@ export function AiV3ExtensionsManager({
                   {l.createTool}
                 </button>
               </div>
-              {loaded && !loading && filteredTools.length === 0 && <p>{l.noTools}</p>}
+              {loaded && !loading && catalog.tools.length === 0 && <p>{l.noTools}</p>}
               {toolGroups.map((group) => {
                 if (group.key !== 'user' && group.items.length === 0) return null
                 const collapsed = collapsedGroups[group.key] === true
@@ -1087,25 +999,23 @@ export function AiV3ExtensionsManager({
                                     )}
                                   </div>
                                   <div className="ai-v3-extensions-actions">
-                                    <CapsuleSwitch
+                                    <SwitchToggle
                                       checked={tool.enabled}
                                       disabled={busy || !bridge}
-                                      ariaLabel={`${tool.enabled ? l.disable : l.enable} Tool ${tool.name}`}
-                                      missingText={l.missing}
-                                      enableText={l.enable}
-                                      disableText={l.disable}
-                                      onClick={() =>
+                                      ariaLabel={itemName(l.toolItem, tool.name)}
+                                      title={tool.enabled ? l.disable : l.enable}
+                                      onChange={(nextEnabled) =>
                                         void operate({
                                           type: 'tool-enable',
                                           toolId: tool.toolId,
-                                          enabled: !tool.enabled,
+                                          enabled: nextEnabled,
                                         })
                                       }
                                     />
                                     <button
                                       type="button"
                                       disabled={busy}
-                                      aria-label={`${l.details} ${tool.name}`}
+                                      aria-label={itemAction(l.details, itemName(l.toolItem, tool.name))}
                                       onClick={() => setDetailTool(tool)}
                                     >
                                       <ExtIcon name="info" size={14} />
@@ -1116,7 +1026,7 @@ export function AiV3ExtensionsManager({
                                       className="ai-v3-extensions-danger-ghost"
                                       disabled={busy || !bridge || !canDelete}
                                       title={canDelete ? l.delete : l.builtinToolCannotDelete}
-                                      aria-label={`${l.delete} ${tool.name}`}
+                                      aria-label={itemAction(l.delete, itemName(l.toolItem, tool.name))}
                                       onClick={() =>
                                         setDeleteTarget({
                                           kind: 'tool',
@@ -1134,8 +1044,8 @@ export function AiV3ExtensionsManager({
                                   <p className="ai-v3-extensions-desc">{tool.description}</p>
                                 )}
                                 <p className="ai-v3-extensions-meta">
-                                  <code>{tool.toolId}</code> · {l.source}：
-                                  {tool.sourceLabel ?? toolScopeLabel(tool.scope)} · {l.version}：
+                                  <code>{tool.toolId}</code> · {l.source}{metaColon}
+                                  {toolSourceLabel(tool)} · {l.version}{metaColon}
                                   {tool.version ?? l.missing} ·{' '}
                                   {tool.enabled ? l.enabled : l.disabled}
                                 </p>
@@ -1152,6 +1062,11 @@ export function AiV3ExtensionsManager({
                   </section>
                 )
               })}
+              {nextOffset !== null && (
+                <button type="button" disabled={busy || !bridge} onClick={loadMore}>
+                  {l.more}
+                </button>
+              )}
             </div>
           ) : tab === 'skills' ? (
             <div role="tabpanel" id={`${id}-skills`} aria-labelledby={`${id}-skills-tab`}>
@@ -1159,8 +1074,9 @@ export function AiV3ExtensionsManager({
                 className="ai-v3-extensions-toolbar"
                 onSubmit={(event) => {
                   event.preventDefault()
-                  query.current = search.trim()
-                  void load(query.current)
+                  const next = search.trim()
+                  if (next === skillQuery) void refresh()
+                  else setSkillQuery(next)
                 }}
               >
                 <input
@@ -1196,23 +1112,29 @@ export function AiV3ExtensionsManager({
                   const isImported =
                     skill.source === 'imported' || skill.skillId.startsWith('imported:')
                   const isBuiltin = skill.source === 'builtin' || skill.skillId.startsWith('builtin:')
+                  const diagnostics = skill.diagnostic?.split(/;\s*/).filter(Boolean) ?? []
+                  const conflict = 'SKILL_NAME_CONFLICT_USE_QUALIFIED_ID'
                   return (
                     <li key={skill.skillId}>
                       <div className="ai-v3-extensions-row">
                         <h3>{skill.name}</h3>
                         <div className="ai-v3-extensions-actions">
-                          <CapsuleSwitch
-                            checked={skill.enabled}
+                          <SwitchToggle
+                            checked={skill.enabled === true}
                             disabled={busy || !bridge || skill.enabled === undefined}
-                            ariaLabel={`${skill.enabled ? l.disable : l.enable} Skill ${skill.name}`}
-                            missingText={l.missing}
-                            enableText={l.enable}
-                            disableText={l.disable}
-                            onClick={() =>
+                            ariaLabel={itemName(l.skillItem, skill.name)}
+                            title={
+                              skill.enabled === undefined
+                                ? l.missing
+                                : skill.enabled
+                                  ? l.disable
+                                  : l.enable
+                            }
+                            onChange={(nextEnabled) =>
                               void operate({
                                 type: 'skill-enable',
                                 skillId: skill.skillId,
-                                enabled: !skill.enabled,
+                                enabled: nextEnabled,
                               })
                             }
                           />
@@ -1221,7 +1143,7 @@ export function AiV3ExtensionsManager({
                             className="ai-v3-extensions-danger-ghost"
                             disabled={busy || !bridge || !isImported}
                             title={isBuiltin ? l.builtinSkillCannotDelete : l.delete}
-                            aria-label={`${l.delete} Skill ${skill.name}`}
+                            aria-label={itemAction(l.delete, itemName(l.skillItem, skill.name))}
                             onClick={() =>
                               setDeleteTarget({
                                 kind: 'skill',
@@ -1239,11 +1161,11 @@ export function AiV3ExtensionsManager({
                         <p className="ai-v3-extensions-desc">{skill.description}</p>
                       )}
                       <p className="ai-v3-extensions-meta">
-                        {l.source}：{sourceLabel(skill.source)} · {l.version}：
+                        {l.source}{metaColon}{sourceLabel(skill.source)} · {l.version}{metaColon}
                         {skill.version && skill.version !== 'unversioned'
                           ? skill.version
                           : l.missing}{' '}
-                        · {l.permission}：
+                        · {l.permission}{metaColon}
                         {skill.trust === 'content-only' ? l.contentOnly : l.missing} ·{' '}
                         {skill.enabled === undefined
                           ? l.missing
@@ -1254,28 +1176,22 @@ export function AiV3ExtensionsManager({
                       {isBuiltin && (
                         <p className="ai-v3-extensions-hint">{l.builtinSkillCannotDelete}</p>
                       )}
-                      {skill.diagnostic && (
-                        <p className="ai-v3-extensions-error">
-                          {skill.diagnostic === 'SKILL_NAME_CONFLICT_USE_QUALIFIED_ID'
-                            ? l.conflictNotice
-                            : skill.diagnostic}
+                      {[...new Set(diagnostics)].map((code) => (
+                        <p key={code} className="ai-v3-extensions-error">
+                          {code === conflict ? l.conflictNotice : <>{l.catalogWarning} <code dir="ltr">{code}</code></>}
                         </p>
-                      )}
-                      {skill.diagnostic === 'SKILL_NAME_CONFLICT_USE_QUALIFIED_ID' && (
+                      ))}
+                      {diagnostics.includes(conflict) && (
                         <p className="ai-v3-extensions-meta">
-                          {l.qualifiedId}：<code>{skill.skillId}</code>
+                          {l.qualifiedId}{metaColon}<code>{skill.skillId}</code>
                         </p>
                       )}
                     </li>
                   )
                 })}
               </ul>
-              {hasMore && (
-                <button
-                  type="button"
-                  disabled={busy || !bridge}
-                  onClick={() => void load(query.current, offset.current, true)}
-                >
+              {nextOffset !== null && (
+                <button type="button" disabled={busy || !bridge} onClick={loadMore}>
                   {l.more}
                 </button>
               )}
@@ -1438,18 +1354,22 @@ export function AiV3ExtensionsManager({
                         </span>
                       </div>
                       <div className="ai-v3-extensions-actions">
-                        <CapsuleSwitch
-                          checked={connection.enabled}
+                        <SwitchToggle
+                          checked={connection.enabled === true}
                           disabled={busy || !bridge || connection.enabled === undefined}
-                          ariaLabel={`${connection.enabled ? l.disable : l.enable} MCP ${connection.extensionId}`}
-                          missingText={l.missing}
-                          enableText={l.enable}
-                          disableText={l.disable}
-                          onClick={() =>
+                          ariaLabel={itemName(l.mcpItem, connection.extensionId)}
+                          title={
+                            connection.enabled === undefined
+                              ? l.missing
+                              : connection.enabled
+                                ? l.disable
+                                : l.enable
+                          }
+                          onChange={(nextEnabled) =>
                             void operate({
                               type: 'mcp-enable',
                               extensionId: connection.extensionId,
-                              enabled: !connection.enabled,
+                              enabled: nextEnabled,
                             })
                           }
                         />
@@ -1457,7 +1377,7 @@ export function AiV3ExtensionsManager({
                           type="button"
                           className="ai-v3-extensions-danger-ghost"
                           disabled={busy || !bridge}
-                          aria-label={`${l.delete} MCP ${connection.extensionId}`}
+                          aria-label={itemAction(l.delete, itemName(l.mcpItem, connection.extensionId))}
                           onClick={() =>
                             setDeleteTarget({
                               kind: 'mcp',
@@ -1472,15 +1392,17 @@ export function AiV3ExtensionsManager({
                       </div>
                     </div>
                     <p className="ai-v3-extensions-meta">
-                      {l.version}：{connection.version ?? l.missing} · {l.toolCount}：
-                      {connection.toolCount ?? l.missing} · {l.pendingCalls}：
-                      {connection.pendingCalls ?? l.missing} · {l.permission}：
+                      {l.version}{metaColon}{connection.version ?? l.missing} · {l.toolCount}{metaColon}
+                      {connection.toolCount ?? l.missing} · {l.pendingCalls}{metaColon}
+                      {connection.pendingCalls ?? l.missing} · {l.permission}{metaColon}
                       {connection.isolation === 'external-service-permissions'
                         ? l.externalPermission
                         : l.missing}
                     </p>
                     {connection.lastErrorCode && (
-                      <p className="ai-v3-extensions-error">{connection.lastErrorCode}</p>
+                      <p className="ai-v3-extensions-error">
+                        {l.error} <code dir="ltr">{connection.lastErrorCode}</code>
+                      </p>
                     )}
                     {connection.httpCredentialConfigured !== undefined && (
                       <HttpMcpCredentials
@@ -1565,11 +1487,11 @@ export function AiV3ExtensionsManager({
                 </button>
               </div>
               <p className="ai-v3-extensions-meta">
-                <code>{detailTool.toolId}</code> · {l.toolScopeLabel}：
-                {toolScopeLabel(detailTool.scope)} · {l.toolKindLabel}：
+                <code>{detailTool.toolId}</code> · {l.toolScopeLabel}{metaColon}
+                {toolScopeLabel(detailTool.scope)} · {l.toolKindLabel}{metaColon}
                 {toolKindLabel(detailTool.kind)}
                 {detailTool.effect
-                  ? ` · ${l.toolEffectLabel}：${
+                  ? ` · ${l.toolEffectLabel}${metaColon}${
                       detailTool.effect === 'write' ? l.effectWrite : l.effectRead
                     }`
                   : ''}
@@ -1844,12 +1766,14 @@ export function AiV3ExtensionsManager({
                 <h3>{l.confirmDeleteTitle}</h3>
               </div>
               <p>
-                {(deleteTarget.kind === 'tool'
-                  ? l.confirmDeleteTool
-                  : deleteTarget.kind === 'skill'
-                    ? l.confirmDeleteSkill
-                    : l.confirmDeleteMcp
-                ).replace('{name}', deleteTarget.name)}
+                {format(
+                  deleteTarget.kind === 'tool'
+                    ? l.confirmDeleteTool
+                    : deleteTarget.kind === 'skill'
+                      ? l.confirmDeleteSkill
+                      : l.confirmDeleteMcp,
+                  { name: deleteTarget.name },
+                )}
               </p>
               <div className="ai-v3-extensions-sheet-footer">
                 <button type="button" disabled={pending} onClick={() => setDeleteTarget(null)}>

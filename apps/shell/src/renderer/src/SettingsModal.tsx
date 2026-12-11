@@ -73,6 +73,7 @@ import type { StringKey, TFunc } from './locale'
 import { ProviderLogo } from './provider-logos'
 import { useAiSettingsAutosave } from './use-ai-settings-autosave'
 import { FoundSkills } from './FoundSkills'
+import { ApiKeyInput } from './ApiKeyInput'
 import { CompletionSettings } from './CompletionSettings'
 import { ZhihuKnowledgeSettings } from './ZhihuKnowledgeSettings'
 import { zhihuSettingsLabels } from './i18n/strings-zhihu-settings'
@@ -1155,15 +1156,12 @@ function AiModelPane({
               }
               description={t('setAiKeyHint')}
               control={
-                <input
+                <ApiKeyInput
+                  key={meta?.needsBaseUrl ? `${provider}:${endpoint?.id ?? currentEndpoint}` : provider}
                   id="set-ai-key"
-                  className="as-v2-input as-v2-input--compact set-input"
-                  type="password"
                   value={config.apiKey}
                   placeholder={meta?.keyPlaceholder ?? 'API Key'}
-                  spellCheck={false}
-                  autoComplete="off"
-                  onChange={(e) => updateConfig({ apiKey: e.target.value.trim() })}
+                  onChange={(value) => updateConfig({ apiKey: value.trim() })}
                 />
               }
             />
@@ -1238,7 +1236,7 @@ function AiModelPane({
 
 type Capability = 'image' | 'analysis' | 'search'
 export interface SettingsTarget {
-  section: SectionId
+  section: SectionId | 'extensions'
   block?: Capability
 }
 type TestResult = { ok: boolean; error?: string }
@@ -1663,6 +1661,7 @@ function AiServicesPane({
     onChange: (v: string) => void,
     label = t('setAiApiKey'),
     labelLink?: React.ReactNode,
+    resetKey?: string,
   ) => (
     <InsetRow
       className="set-field"
@@ -1675,16 +1674,13 @@ function AiServicesPane({
       }
       description={t('setAiKeyHint')}
       control={
-        <input
+        <ApiKeyInput
+          key={resetKey ?? id}
           id={id}
-          aria-label={labelLink ? label : undefined}
-          className="as-v2-input as-v2-input--compact set-input"
-          type="password"
+          ariaLabel={labelLink ? label : undefined}
           value={value}
           placeholder={placeholder}
-          spellCheck={false}
-          autoComplete="off"
-          onChange={(e) => onChange(e.target.value.trim())}
+          onChange={(next) => onChange(next.trim())}
         />
       }
     />
@@ -1782,8 +1778,14 @@ function AiServicesPane({
                   ),
               )}
               {!reused && !native &&
-                keyRow(`set-ai-${cap}-key`, config.apiKey, meta.keyPlaceholder, (value) =>
-                  updateMediaConfig(meta.id, { apiKey: value }),
+                keyRow(
+                  `set-ai-${cap}-key`,
+                  config.apiKey,
+                  meta.keyPlaceholder,
+                  (value) => updateMediaConfig(meta.id, { apiKey: value }),
+                  t('setAiApiKey'),
+                  undefined,
+                  `${section}:${cap}:${meta.id}`,
                 )}
               {!reused && !native &&
                 baseUrlRow(`set-ai-${cap}-base-url`, meta, config.baseUrl ?? '', (value) =>
@@ -1847,6 +1849,7 @@ function AiServicesPane({
                 {t('setAiPaddleOcrToken')}
                 <V2Icon name="external-link" size={13} />
               </a>,
+              `${section}:paddle-ocr`,
             )}
           </InsetSection>
         </>
@@ -1908,6 +1911,8 @@ function AiServicesPane({
               search.reuseAiModel && reuseProvider === 'codex'
                 ? (zh ? '图片搜索 API Key（不用于 Codex 联网搜索）' : 'Image search API key (not used by Codex web search)')
                 : search.reuseAiModel ? t('setAiImageSearchApiKey') : t('setAiApiKey'),
+              undefined,
+              `${section}:search:${search.provider}`,
             )}
           </InsetGroup>
           <p className="as-v2-inset-footer">{t('setAiSearchTestHint')}</p>
@@ -1993,10 +1998,15 @@ function SettingsScrollPane({ section, children }: { section: SectionId; childre
   )
 }
 
+const IDLE_CLOSE = Symbol('idle-close')
+
 export interface SettingsModalProps {
   onClose: () => void
 
   target?: SettingsTarget | null
+
+  /** 校验捕获到的目标对象是否仍为当前有效请求，用于在 IPC 入口即拦截过期的关闭操作。 */
+  isTargetCurrent?: (target: SettingsTarget | null | undefined) => boolean
 
   /** Replays the first-run tour; only Home can host it, so the About row appears only when set. */
   onReplayTour?: () => void
@@ -2005,6 +2015,7 @@ export interface SettingsModalProps {
 export function SettingsModal({
   onClose,
   target,
+  isTargetCurrent,
   onReplayTour,
 }: SettingsModalProps) {
   const { lang, setLang, t } = useI18n()
@@ -2012,18 +2023,79 @@ export function SettingsModal({
     settings: aiSettings,
     update: updateAiSettings,
     flush: flushAiSettings,
+    retry: retryAiSettings,
+    discardPending: discardAiSettings,
     error: aiSaveError,
   } = useAiSettingsAutosave()
-  const closeSettings = useCallback(() => {
-    void flushAiSettings().then((saved) => {
-      if (saved) onClose()
-    })
-  }, [flushAiSettings, onClose])
-  const [section, setSection] = useState<SectionId>(target?.section ?? 'aiModel')
-  const [marketplaceOpen, setMarketplaceOpen] = useState(false)
-  useEffect(() => {
-    if (target) setSection(target.section)
+  const aiFailureBar = useRef<HTMLDivElement>(null)
+  const focusFailurePending = useRef(false)
+  const mountedRef = useRef(true)
+  const currentTargetRef = useRef(target)
+  const closingTargetRef = useRef<SettingsTarget | null | undefined | typeof IDLE_CLOSE>(IDLE_CLOSE)
+  const [section, setSection] = useState<SectionId>(
+    target && target.section !== 'extensions' ? target.section : 'aiModel',
+  )
+  const [marketplaceOpen, setMarketplaceOpen] = useState<false | 'marketplace' | 'extensions'>(
+    target?.section === 'extensions' ? 'extensions' : false,
+  )
+  useLayoutEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+  useLayoutEffect(() => {
+    currentTargetRef.current = target
   }, [target])
+  useEffect(() => {
+    if (!target) return
+    focusFailurePending.current = false
+    if (target.section === 'extensions') {
+      setMarketplaceOpen('extensions')
+      return
+    }
+    setMarketplaceOpen(false)
+    setSection(target.section)
+  }, [target])
+  useEffect(() => {
+    if (!focusFailurePending.current || marketplaceOpen || !aiFailureBar.current) return
+    focusFailurePending.current = false
+    aiFailureBar.current.focus()
+  }, [marketplaceOpen, aiSaveError])
+  const isCloseTargetCurrent = useCallback(
+    (capturedTarget: SettingsTarget | null | undefined) => {
+      if (!mountedRef.current) return false
+      if (isTargetCurrent) return isTargetCurrent(capturedTarget)
+      return Object.is(currentTargetRef.current, capturedTarget)
+    },
+    [isTargetCurrent],
+  )
+  const revealFailureBar = useCallback(() => {
+    setMarketplaceOpen(false)
+    if (aiFailureBar.current) {
+      aiFailureBar.current.focus()
+      return
+    }
+    focusFailurePending.current = true
+  }, [])
+  const closeSettings = useCallback(() => {
+    const capturedTarget = target
+    if (!isCloseTargetCurrent(capturedTarget)) return
+    if (aiSaveError === 'write' || aiSaveError === 'invalid-url') {
+      revealFailureBar()
+      return
+    }
+    if (Object.is(closingTargetRef.current, capturedTarget)) return
+    closingTargetRef.current = capturedTarget
+    void flushAiSettings().then((saved) => {
+      if (Object.is(closingTargetRef.current, capturedTarget)) {
+        closingTargetRef.current = IDLE_CLOSE
+      }
+      if (!isCloseTargetCurrent(capturedTarget)) return
+      if (saved) onClose()
+      else revealFailureBar()
+    })
+  }, [aiSaveError, flushAiSettings, isCloseTargetCurrent, onClose, revealFailureBar, target])
   const [theme, setTheme] = useState<UiTheme>('system')
   const [docTheme, setDocTheme] = useState<DocTheme>('follow')
   const [csvLimitMb, setCsvLimitMb] = useState(CSV_IMPORT_DEFAULT_LIMIT_MB)
@@ -2154,7 +2226,16 @@ export function SettingsModal({
     entry.id === 'zhihuKnowledge' ? zhihuSettingsLabels[lang].section : t(entry.labelKey)
 
   if (marketplaceOpen) {
-    return <AiV3ExtensionsManager lang={lang} initialTab="marketplace" onClose={() => setMarketplaceOpen(false)} />
+    return marketplaceOpen === 'marketplace' ? (
+      <AiV3ExtensionsManager
+        key="marketplace"
+        lang={lang}
+        initialTab="marketplace"
+        onClose={() => setMarketplaceOpen(false)}
+      />
+    ) : (
+      <AiV3ExtensionsManager key="extensions" lang={lang} onClose={closeSettings} />
+    )
   }
 
   return (
@@ -2197,7 +2278,7 @@ export function SettingsModal({
           <button
             type="button"
             className="as-v2-nav-item set-nav-item"
-            onClick={() => setMarketplaceOpen(true)}
+            onClick={() => setMarketplaceOpen('marketplace')}
           >
             <V2Icon name="skill" size={16} />
             <span className="set-nav-label">{marketplaceLabels[lang].title}</span>
@@ -2209,13 +2290,25 @@ export function SettingsModal({
           </header>
 
           {aiSaveError && (
-            <div className="as-v2-error-strip set-intg-warn" role="alert">
+            <div className="as-v2-error-strip set-intg-warn" role="alert" tabIndex={-1} ref={aiFailureBar}>
               <V2Icon name="warning" size={15} />
               <span>
-                {aiSaveError.kind === 'invalid-url'
-                  ? t('setAiAutoSaveInvalidUrl')
-                  : t('setAiAutoSaveFailed', { message: aiSaveError.message })}
+                {aiSaveError === 'invalid-url' ? t('setAiAutoSaveInvalidUrl') :
+                  aiSaveError === 'read' ? t('setAiReadFailed') : t('setAiAutoSaveFailed')}
               </span>
+              {aiSaveError !== 'invalid-url' && (
+                <button type="button" className="as-v2-btn as-v2-btn--sm" onClick={() => void retryAiSettings()}>
+                  {t('setAiSettingsRetry')}
+                </button>
+              )}
+              {aiSaveError !== 'read' && (
+                <button type="button" className="as-v2-btn as-v2-btn--sm" onClick={() => {
+                  if (!isCloseTargetCurrent(target)) return
+                  if (discardAiSettings()) onClose()
+                }}>
+                  {t('setAiDiscardAndClose')}
+                </button>
+              )}
             </div>
           )}
 

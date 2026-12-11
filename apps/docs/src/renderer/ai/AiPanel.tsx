@@ -37,7 +37,6 @@ interface AiPanelProps {
   onBackgroundWorkflow?: (controls: BackgroundWorkflowControls) => void
   backgroundWorkflowActive?: boolean
   renderDocumentWorkflow?: () => React.ReactNode
-  prepareChatPrompt?: AiV3RuntimePanelProps['prepareChatPrompt']
   undoDocumentRun?: AiV3RuntimePanelProps['undoDocumentRun']
   renderWordTemplateResult?: AiV3RuntimePanelProps['renderWordTemplateResult']
   selection: { text: string; focusToken: string; preview: React.ReactNode } | null

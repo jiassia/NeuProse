@@ -3,6 +3,7 @@ import { Dropdown, InsetGroup, InsetRow, SwitchToggle } from '@neuprose/ui'
 import { completionCapability, customEndpointLabel, COMPLETION_SERVICES, completionService, isProviderConfigured, normalizeCompletionSettings, resolveCompletionTarget } from '@neuprose/ai-provider/browser'
 import type { AiCompletionSettings, AiSettings } from '@neuprose/ai-provider'
 import { useI18n } from './locale'
+import { ApiKeyInput } from './ApiKeyInput'
 
 export function CompletionSettings({ settings, setSettings }: {
   settings: AiSettings
@@ -119,9 +120,12 @@ export function CompletionSettings({ settings, setSettings }: {
             }} />
         } />
         {service && <InsetRow className="set-field" label={t('setAiApiKey')} description={service.endpoint} control={
-          <input className="as-v2-input as-v2-input--compact set-input" type="password" autoComplete="off" spellCheck={false}
-            aria-label={service.label + ' API Key'} value={selection.apiKeys?.[service.id] ?? ''}
-            onChange={event => update({ apiKeys: { ...selection.apiKeys, [service.id]: event.target.value } })} />
+          <ApiKeyInput
+            key={service.id}
+            ariaLabel={service.label + ' API Key'}
+            value={selection.apiKeys?.[service.id] ?? ''}
+            onChange={value => update({ apiKeys: { ...selection.apiKeys, [service.id]: value } })}
+          />
         } />}
         {selection.provider && service?.id !== 'sapling' && <InsetRow className="set-field" label={label('模型', 'Model')} control={
           <input className="as-v2-input as-v2-input--compact set-input" aria-label={label('补全模型', 'Completion model')} list="completion-model-options"

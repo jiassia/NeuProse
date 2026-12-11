@@ -16,6 +16,7 @@ import { AiV3Composer } from './AiV3Composer'
 import { AgentAttachmentRail } from './AgentAttachmentRail'
 import { AiV3GlobalSkillsList } from './AiV3GlobalSkillsList'
 import { AiV3ExtensionsManager } from './AiV3ExtensionsManager'
+import { extensionManagerTitle } from '../i18n/strings-extension-manager'
 import { Boxes, Settings } from 'lucide-react'
 import {
   AgentDockContext,
@@ -278,15 +279,14 @@ export function AiV3Panel({
     }
     extensionsRequest.current = true
     try {
-      if (await bridge.openManager()) onExtensionsChanged?.()
-      else setExtensionsOpen(true)
+      if (!(await bridge.openManager())) setExtensionsOpen(true)
     } catch {
       // Standalone editors do not have a shell-level overlay.
       setExtensionsOpen(true)
     } finally {
       extensionsRequest.current = false
     }
-  }, [onExtensionsChanged])
+  }, [])
   const [selectedTranscriptChild, setSelectedTranscriptChild] = useState<SubagentTask | null>(null)
   const panelRef = useRef<HTMLElement>(null)
   function suggestPrompt(text: string) {
@@ -296,6 +296,7 @@ export function AiV3Panel({
   }
   const dock = useContext(AgentDockContext)
   const resolvedLang = resolvePanelLang(propLang)
+  const extensionsLabel = extensionManagerTitle(resolvedLang)
   const folder = workspaceNavigation?.view === 'workspace'
     ? workspaceNavigation.workspaces.find(item => item.projectWorkspaceId === workspaceNavigation.projectWorkspaceId) : undefined
   const fileNavigator = navs?.find(item => item.scheme === FILE_NAV_SCHEME)
@@ -403,8 +404,8 @@ export function AiV3Panel({
                 type="button"
                 className="ai-v3-icon-btn ai-v3-header-icon-only asp-bar-btn"
                 onClick={() => void openExtensions()}
-                title={resolvedLang === 'zh' ? '工具、技能与扩展' : 'Tools, skills and extensions'}
-                aria-label={resolvedLang === 'zh' ? '工具、技能与扩展' : 'Tools, skills and extensions'}
+                title={extensionsLabel}
+                aria-label={extensionsLabel}
                 aria-haspopup="dialog"
                 data-testid="agent-extensions"
               >

@@ -3,7 +3,7 @@ import type { AiSettings } from '@neuprose/ai-provider'
 import type { AiSettingsPatchOperation } from '../../shared/home-api'
 
 type Update = AiSettings | ((current: AiSettings) => AiSettings)
-type SaveError = { kind: 'invalid-url' } | { kind: 'write'; message: string }
+type SaveError = 'invalid-url' | 'read' | 'write'
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
@@ -43,37 +43,52 @@ function validUrls(settings: AiSettings): boolean {
 export function useAiSettingsAutosave() {
   const [settings, setSettingsState] = useState<AiSettings | null>(null)
   const [error, setError] = useState<SaveError | null>(null)
+  const failure = useRef<SaveError | null>(null)
   const current = useRef<AiSettings | null>(null)
   const pending = useRef<AiSettingsPatchOperation[]>([])
   const writing = useRef<Promise<boolean> | null>(null)
-  const currentBatch = useRef<AiSettingsPatchOperation[] | null>(null)
-  const syncedBatches = useRef(new WeakSet<AiSettingsPatchOperation[]>())
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const refreshAfterWrite = useRef(false)
   const alive = useRef(false)
   const revision = useRef(0)
+  const readGeneration = useRef(0)
   const sourceId = useRef(`settings-${crypto.randomUUID()}`)
 
+  const report = useCallback((reason: SaveError | null) => {
+    failure.current = reason
+    if (alive.current) setError(reason)
+  }, [])
+
   const load = useCallback(async () => {
-    if (!window.aiOffice.getAiSettings) return
+    const generation = ++readGeneration.current
     const atStart = revision.current
     try {
-      const next = await window.aiOffice.getAiSettings()
-      if (!alive.current || !next) return
+      const next = await window.aiOffice.getAiSettings?.()
+      if (!alive.current || generation !== readGeneration.current) return
+      if (!next) throw new Error('AI settings are unavailable')
       if (atStart !== revision.current || pending.current.length || writing.current) {
         refreshAfterWrite.current = true
         return
       }
       current.current = next
       setSettingsState(next)
-    } catch (reason) {
-      if (alive.current)
-        setError({
-          kind: 'write',
-          message: reason instanceof Error ? reason.message : String(reason),
-        })
+      report(null)
+    } catch {
+      // 读取失败时不重置已保存的文件，也不覆盖更新的未保存输入。
+      if (
+        !alive.current ||
+        generation !== readGeneration.current ||
+        atStart !== revision.current ||
+        pending.current.length ||
+        writing.current
+      ) {
+        return
+      }
+      current.current = null
+      setSettingsState(null)
+      report('read')
     }
-  }, [])
+  }, [report])
 
   const flush = useCallback(async (): Promise<boolean> => {
     if (timer.current) clearTimeout(timer.current)
@@ -90,40 +105,33 @@ export function useAiSettingsAutosave() {
       return true
     }
     if (current.current && !validUrls(current.current)) {
-      if (alive.current) setError({ kind: 'invalid-url' })
+      report('invalid-url')
       return false
     }
     const batch = pending.current.splice(0)
-    currentBatch.current = batch
-    const writePromise = window.aiOffice.patchAiSettings
-      ? window.aiOffice.patchAiSettings(batch, sourceId.current)
-      : current.current && window.aiOffice.setAiSettings
-        ? window.aiOffice.setAiSettings(current.current)
-        : Promise.resolve()
-    const task = writePromise.then(
+    report(null)
+    const task = (async () => {
+      if (window.aiOffice.patchAiSettings) return window.aiOffice.patchAiSettings(batch, sourceId.current)
+      if (current.current && window.aiOffice.setAiSettings) return window.aiOffice.setAiSettings(current.current)
+      throw new Error('AI settings could not be saved')
+    })().then(
       () => true,
-      (reason: unknown) => {
-        if (syncedBatches.current.has(batch)) return true
+      () => {
         pending.current.unshift(...batch)
-        if (alive.current)
-          setError({
-            kind: 'write',
-            message: reason instanceof Error ? reason.message : String(reason),
-          })
+        report('write')
         return false
       },
     )
     writing.current = task
     const ok = await task
     if (writing.current === task) writing.current = null
-    if (currentBatch.current === batch) currentBatch.current = null
     if (!ok) {
-      if (alive.current && !timer.current) timer.current = setTimeout(() => void flush(), 2000)
+      if (timer.current) clearTimeout(timer.current)
+      timer.current = null
       return false
     }
-    if (alive.current) setError(null)
     return flush()
-  }, [load])
+  }, [load, report])
 
   const update = useCallback(
     (value: Update) => {
@@ -136,12 +144,25 @@ export function useAiSettingsAutosave() {
       revision.current += 1
       pending.current.push(...operations)
       setSettingsState(next)
-      setError(null)
+      // 写入失败后继续保留新输入，但不再静默重放旧改动，由用户显式重试。
+      if (failure.current === 'write') return
+      report(null)
       if (timer.current) clearTimeout(timer.current)
       timer.current = setTimeout(() => void flush(), 350)
     },
-    [flush],
+    [flush, report],
   )
+
+  const retry = useCallback(() => (failure.current === 'read' ? load() : flush()), [flush, load])
+  const discardPending = useCallback(() => {
+    if (writing.current) return false
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+    pending.current = []
+    refreshAfterWrite.current = false
+    revision.current++
+    return true
+  }, [])
 
   useEffect(() => {
     alive.current = true
@@ -152,36 +173,32 @@ export function useAiSettingsAutosave() {
         if (pending.current.length || writing.current) refreshAfterWrite.current = true
         else void load()
       }) ?? (() => {})
-    const beforeUnload = (event: BeforeUnloadEvent) => {
-      const batch = currentBatch.current
-      const operations = [...(batch ?? []), ...pending.current]
-      if (!operations.length) return
-      if (current.current && !validUrls(current.current)) {
-        setError({ kind: 'invalid-url' })
-        event.preventDefault()
-        event.returnValue = ''
-        return
+    const beforeUnload = () => {
+      // AI 设置可能不可用；尽力排队不能阻止应用退出，也不应在每次关闭时重试已失败的存储。
+      if (failure.current) return
+      // 进行中的写入已交由主进程处理，此处仅排队防抖尚未提交的尾部，避免乱序或重复投递。
+      const operations = pending.current
+      if (!operations.length || (current.current && !validUrls(current.current))) return
+      if (timer.current) clearTimeout(timer.current)
+      timer.current = null
+      try {
+        if (window.aiOffice.queueAiSettingsOnUnload?.(operations, sourceId.current)) pending.current = []
+        else report('write')
+      } catch {
+        report('write')
       }
-      const result = window.aiOffice.patchAiSettingsSync?.(operations, sourceId.current) ?? {
-        ok: true as const,
-      }
-      if (!result.ok) {
-        setError({ kind: 'write', message: result.error })
-        event.preventDefault()
-        event.returnValue = ''
-        return
-      }
-      if (batch) syncedBatches.current.add(batch)
-      pending.current = []
     }
     window.addEventListener('beforeunload', beforeUnload)
     return () => {
       alive.current = false
+      readGeneration.current += 1
       off()
       window.removeEventListener('beforeunload', beforeUnload)
-      void flush()
+      if (timer.current) clearTimeout(timer.current)
+      timer.current = null
+      if (!failure.current) void flush()
     }
-  }, [flush, load])
+  }, [flush, load, report])
 
-  return { settings, update, flush, error }
+  return { settings, update, flush, retry, discardPending, error }
 }

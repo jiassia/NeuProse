@@ -88,7 +88,7 @@ export function checkDocument(doc: OpenDocument): IssueDraft[] {
       message: `${revisions.length} tracked change(s) pending (${[...kinds].map(([k, n]) => `${k} ${n}`).join(', ')}); \`neuprose docs read --revisions\` lists them`,
     })
   }
-  const open = listComments(doc).filter((c) => !c.done)
+  const open = listComments(doc).filter((c) => c.parentId === undefined && !c.done)
   if (open.length) {
     const first = open.find((c) => c.blockIndex !== undefined)
     issues.push({

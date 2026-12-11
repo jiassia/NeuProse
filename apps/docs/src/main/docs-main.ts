@@ -1,4 +1,4 @@
-import { loadElectronAiSettings, updateElectronAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
+import { canQueueElectronAiSettingsWrite, loadElectronAiSettings, loadElectronAiSettingsAsync, updateElectronAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
 import { RendererSaveQueue } from '../../../../packages/electron-utils/src/renderer-save-queue'
 import { grantInlineCompletion, invalidateInlineCompletions, revokeInlineCompletion } from '../../../../packages/electron-utils/src/inline-completion-main'
 import { registerRetiredAgentIpc, rejectLegacyChatWrite } from '@neuprose/electron-utils'
@@ -15,7 +15,6 @@ import { renderNativeWordPreview } from './word-native-preview'
 import {
   registerAgentWorkspaceIpc,
   fenceAgentWorkspaceAuthority,
-  requireAgentWorkspaceFence,
 } from '../../../../packages/electron-utils/src/agent-workspace-main'
 import {
   appendFileSync,
@@ -103,6 +102,7 @@ import type {
   OpenDialogOptions,
   SaveDialogOptions,
   WebContents,
+  WebFrameMain,
 } from 'electron'
 import { parseFileToText } from '@neuprose/file-parse'
 import { convertLegacyDocToDocx } from '../../../../packages/doc2docx/src'
@@ -163,14 +163,15 @@ import {
   docImportKindForPath,
   findOpenableDocPath,
   isOpenableDocPath,
+  type DocImportKind,
 } from '../shared/open-file'
 import { atomicWriteFile, createDocxNoReplace } from './atomic-write'
 import {
-  adoptLazyMediaHashes,
   forgetLazyMediaOwner,
   materializeLazyDocx,
   moveLazyMediaSource,
-  openLazyDocx,
+  prepareLazyDocx,
+  prepareLazyMediaAdoption,
   pointLazyMediaAt,
   readLazyMedia,
   registerLazyMediaProtocol,
@@ -3607,15 +3608,6 @@ export function uniquePathIn(dir: string, fileName: string): string {
   return candidate
 }
 
-async function opensAsPasswordPrompt(filePath: string, wcId: number): Promise<boolean> {
-  if (docPasswordFor(wcId, filePath)) return false
-  try {
-    return isEncryptedDocx(await readFile(filePath))
-  } catch {
-    return false
-  }
-}
-
 export function openExternalDocx(filePath: string | null): void {
   if (!filePath) return
 
@@ -3629,13 +3621,6 @@ export function openExternalDocx(filePath: string | null): void {
     const wcId = win.webContents.id
     const prepared = await prepareDocumentForOpen(filePath, win)
     if (!prepared) return null
-    if (
-      rendererReady &&
-      !(await opensAsPasswordPrompt(prepared, wcId)) &&
-      !(await requestDocsClose(win.webContents, win))
-    ) {
-      return
-    }
     return loadDocx(prepared, wcId)
   })()
     .then((result) => {
@@ -3803,6 +3788,13 @@ const docWritablePaths = new Map<number, Set<string>>()
 const pdfWritablePaths = new Map<number, Set<string>>()
 const tornDownWcIds = new Set<number>()
 
+// A renderer can only adopt the latest native open from its own main frame.
+interface PendingDocOpen {
+  frame: WebFrameMain
+  ready?: { dataUrl: string; confirmed: boolean; commit(): void }
+}
+const pendingDocOpen = new Map<number, PendingDocOpen>()
+
 const openDocByWc = new Map<number, string>()
 const openDocEpochByWc = new Map<number, number>()
 let nextOpenDocEpoch = 0
@@ -3870,6 +3862,7 @@ function releaseSpellIgnores(wcId: number): void {
 
 function dropDocWriter(wcId: number): void {
   releaseSpellIgnores(wcId)
+  pendingDocOpen.delete(wcId)
   docWritablePaths.delete(wcId)
   pdfWritablePaths.delete(wcId)
   openDocByWc.delete(wcId)
@@ -4091,6 +4084,7 @@ function enforceWordPasswordSnapshot(
 export function teardownDocsRenderer(contents: WebContents): void {
   revokeInlineCompletion(contents)
   teardownZoteroIpc(contents)
+  pendingDocOpen.delete(contents.id)
   tornDownWcIds.add(contents.id)
   releaseSpellIgnores(contents.id)
   forgetLazyMediaOwner(contents.id)
@@ -4173,6 +4167,16 @@ async function showOpenError(wcId: number, detail: string): Promise<void> {
   else await dialog.showMessageBox(options)
 }
 
+async function convertDocumentForOpen(filePath: string, kind: DocImportKind): Promise<Buffer> {
+  const source = new Uint8Array(await readFile(filePath))
+  const result = kind === 'word97'
+    ? await convertLegacyDocToDocx(source)
+    : kind === 'hwp'
+      ? await convertHwpToDocx(source)
+      : await convertOdtToDocx(source)
+  return Buffer.from(result.docx)
+}
+
 async function prepareDocumentForOpen(
   filePath: string,
   parent?: BrowserWindow | undefined,
@@ -4222,13 +4226,7 @@ async function prepareDocumentForOpen(
   )
   if (picked.canceled || !picked.filePath) return null
   try {
-    const source = new Uint8Array(await readFile(filePath))
-    const result = word97
-      ? await convertLegacyDocToDocx(source)
-      : isHwp
-        ? await convertHwpToDocx(source)
-        : await convertOdtToDocx(source)
-    await atomicWriteFile(picked.filePath, Buffer.from(result.docx))
+    await atomicWriteFile(picked.filePath, await convertDocumentForOpen(filePath, importKind))
   } catch {
     if (parent && !parent.isDestroyed()) {
       await dialog.showMessageBox(parent, {
@@ -4245,59 +4243,86 @@ async function prepareDocumentForOpen(
 async function loadDocx(
   filePath: string,
   wcId: number,
-  password?: string,
+  options: { password?: string; compare?: boolean } = {},
 ): Promise<OpenDocxResult> {
-  if (typeof filePath !== 'string' || !/\.docx$/i.test(filePath)) return null
-  if (!existsSync(filePath)) return null
-  const previousAuthority = webContents.fromId(wcId)
-  if (previousAuthority && !previousAuthority.isDestroyed())
-    await requireAgentWorkspaceFence(previousAuthority)
-  const size = (await stat(filePath)).size
-  const lazy = await openLazyDocx(filePath, wcId)
+  if (typeof filePath !== 'string') return null
+  const importKind = options.compare ? docImportKindForPath(filePath) : null
+  if (!importKind && !/\.docx$/i.test(filePath)) return null
+  const sender = webContents.fromId(wcId)
+  if (!sender || sender.isDestroyed() || tornDownWcIds.has(wcId)) return null
+  const candidate: PendingDocOpen | undefined = options.compare ? undefined : { frame: sender.mainFrame }
+  if (candidate) pendingDocOpen.set(wcId, candidate)
+  const name = basename(filePath)
+  const cannotRead = () => new Error(`${name}: ${tm('errUnreadable')}`)
+  const info = await stat(filePath).catch(() => null)
+  if (!info?.isFile()) throw cannotRead()
+  const { size, mtimeMs } = info
+  // Comparing does not adopt lazy-media ownership or create an on-disk conversion.
+  const lazy = options.compare ? null : await prepareLazyDocx(filePath)
   if ((lazy?.bytes.length ?? size) > MAX_OPEN_BYTES) {
     const mb = MAX_OPEN_BYTES / 1024 / 1024
-    await showOpenError(wcId, `${basename(filePath)}: ${tm('errTooLarge', { mb })}`)
+    await showOpenError(wcId, `${name}: ${tm('errTooLarge', { mb })}`)
     return null
   }
-  const original = lazy?.bytes ?? (await readFile(filePath))
-
-  let plainBytes: Buffer = original
-  const encrypted = isEncryptedDocx(original)
-  if (encrypted) {
-    const pwd = password ?? docPasswordFor(wcId, filePath)
-    if (!pwd) return { needsPassword: true, path: filePath, name: basename(filePath) }
-    plainBytes = await decryptDocx(original, pwd)
-    rememberDocPassword(wcId, filePath, pwd)
-  } else {
-    rememberDocPassword(wcId, filePath, null)
+  const original = lazy?.bytes ?? await (
+    importKind ? convertDocumentForOpen(filePath, importKind) : readFile(filePath)
+  ).catch(() => { throw cannotRead() })
+  if (importKind && original.length > MAX_OPEN_BYTES) {
+    const mb = MAX_OPEN_BYTES / 1024 / 1024
+    await showOpenError(wcId, `${name}: ${tm('errTooLarge', { mb })}`)
+    return null
   }
 
+  const encrypted = isEncryptedDocx(original)
+  const diskPassword = encrypted ? options.password ?? docPasswordFor(wcId, filePath) : null
+  if (encrypted && !diskPassword) {
+    if (candidate && pendingDocOpen.get(wcId) !== candidate) return null
+    return { needsPassword: true, path: filePath, name }
+  }
+  const plainBytes = diskPassword ? await decryptDocx(original, diskPassword) : original
+
   const hash = lazy?.hash ?? sha256Hex(original)
+  if (options.compare) {
+    return { path: filePath, name, dataUrl: handOffBytes(plainBytes), hash, encrypted }
+  }
   await archiveOriginal(filePath, hash, size)
   const recovery = await maybeRecoverDocBytes(filePath, plainBytes)
   let bytes = recovery.bytes
   let recovered = recovery.recovered
 
-  if (encrypted && isEncryptedDocx(bytes)) {
+  if (diskPassword) {
     try {
-      bytes = await decryptRecoveryCopy(wcId, filePath, bytes)
+      bytes = await decryptRecoveryCopy(wcId, filePath, bytes, diskPassword)
     } catch {
       bytes = plainBytes
       recovered = false
     }
   }
-  if (recovered) await adoptLazyMediaHashes(bytes, filePath, wcId)
-  pushRecent(filePath)
-  allowDocWrite(wcId, filePath)
-  rememberOpenDoc(wcId, filePath)
-  if (fileOpenedHook) fileOpenedHook(wcId, filePath)
-  markDiskEncrypted(wcId, filePath, encrypted)
-
-  await rememberDiskState(wcId, filePath, hash)
+  const adoptMedia = recovered ? await prepareLazyMediaAdoption(bytes, filePath) : lazy?.adopt
+  if (!candidate || pendingDocOpen.get(wcId) !== candidate || sender.isDestroyed() || sender.mainFrame !== candidate.frame) return null
+  const dataUrl = handOffBytes(bytes)
+  candidate.ready = {
+    dataUrl,
+    confirmed: false,
+    commit() {
+      adoptMedia?.(wcId)
+      rememberDocPassword(wcId, filePath, diskPassword)
+      allowDocWrite(wcId, filePath)
+      rememberOpenDoc(wcId, filePath)
+      markDiskEncrypted(wcId, filePath, encrypted)
+      setDocDiskState(wcId, filePath, { size, mtimeMs, hash })
+      const epoch = openDocEpochByWc.get(wcId)
+      setImmediate(() => {
+        if (sender.isDestroyed() || sender.mainFrame !== candidate.frame || openDocEpochByWc.get(wcId) !== epoch) return
+        pushRecent(filePath)
+        fileOpenedHook?.(wcId, filePath)
+      })
+    },
+  }
   return {
     path: filePath,
-    name: basename(filePath),
-    dataUrl: handOffBytes(bytes),
+    name,
+    dataUrl,
     hash,
     encrypted,
     recovered: recovered || undefined,
@@ -4471,7 +4496,7 @@ function broadcastAiSettingsChanged(sourceId?: string): void {
     }
 }
 
-function persistAiSettingsPatch(operations: unknown, sourceId: unknown): void {
+async function persistAiSettingsPatch(operations: unknown, sourceId: unknown): Promise<void> {
   if (
     sourceId !== undefined &&
     (typeof sourceId !== 'string' || sourceId.length === 0 || sourceId.length > 128)
@@ -4480,7 +4505,7 @@ function persistAiSettingsPatch(operations: unknown, sourceId: unknown): void {
   }
   if (Array.isArray(operations) && operations.length === 0) return
 
-  updateElectronAiSettings(SETTINGS_PATH(), stored => {
+  await updateElectronAiSettings(SETTINGS_PATH(), stored => {
     const latest = resolveAiSettings(stored, defaultAiSettings())
     const updated = applyAiSettingsPatch(latest, operations)
     const sanitized = sanitizeAiSettings(updated)
@@ -4494,36 +4519,34 @@ function persistAiSettingsPatch(operations: unknown, sourceId: unknown): void {
 export function registerAiIpc(): void {
   app.once('will-quit', shutdownCodexAppServers)
   ipcMain.handle('ai:get-settings', async (): Promise<AiSettings> => {
-    const settings = loadElectronAiSettings(SETTINGS_PATH())
+    const settings = await loadElectronAiSettingsAsync(SETTINGS_PATH())
 
     settings.provider = activeProvider(settings)
     return settings
   })
 
-  ipcMain.handle('ai:set-settings', (_event, settings: AiSettings) => {
+  ipcMain.handle('ai:set-settings', async (_event, settings: AiSettings) => {
 
     const sanitized = sanitizeAiSettings(settings)
     if (!sanitized) {
       console.warn('[ai] rejected invalid ai:set-settings payload')
       return
     }
-    updateElectronAiSettings(SETTINGS_PATH(), () => sanitized)
+    await updateElectronAiSettings(SETTINGS_PATH(), () => sanitized)
     broadcastAiSettingsChanged()
   })
 
-  ipcMain.handle('ai:patch-settings', (_event, operations: unknown, sourceId: unknown) => {
-    persistAiSettingsPatch(operations, sourceId)
-  })
+  ipcMain.handle('ai:patch-settings', (_event, operations: unknown, sourceId: unknown) =>
+    persistAiSettingsPatch(operations, sourceId))
 
-  ipcMain.on('ai:patch-settings-sync', (event, operations: unknown, sourceId: unknown) => {
-    try {
-      if (!Array.isArray(operations) || operations.length > 0) {
-        persistAiSettingsPatch(operations, sourceId)
-      }
-      event.returnValue = { ok: true }
-    } catch (error) {
-      event.returnValue = { ok: false, error: error instanceof Error ? error.message : String(error) }
-    }
+  ipcMain.on('ai:queue-settings-on-unload', (event, operations: unknown, sourceId: unknown) => {
+    // Electron needs a handoff before destroying the renderer. This acknowledges
+    // admission only; the same async writer used above still validates and commits.
+    const accepted = canQueueElectronAiSettingsWrite() && Array.isArray(operations) && operations.length > 0
+    if (accepted) void persistAiSettingsPatch(operations, sourceId).catch(() => {
+      console.warn('[ai] the AI settings handoff did not save; the file was not replaced')
+    })
+    event.returnValue = accepted
   })
 
   ipcMain.handle('ai:codex-models', async (_event, cliPath: unknown) => {
@@ -4804,6 +4827,15 @@ const reissuedDoc = (
   plain: Buffer,
 ): { dataUrl?: string } => (encrypted && hashes.size > 0 ? { dataUrl: handOffBytes(plain) } : {})
 
+function matchingDocOpen(event: IpcMainInvokeEvent, dataUrl: unknown): PendingDocOpen['ready'] {
+  const sender = event.sender
+  const candidate = pendingDocOpen.get(sender.id)
+  if (!candidate?.ready || candidate.ready.dataUrl !== dataUrl || sender.isDestroyed() ||
+      event.senderFrame !== candidate.frame || sender.mainFrame !== candidate.frame ||
+      tornDownWcIds.has(sender.id)) return undefined
+  return candidate.ready
+}
+
 export function registerDocsIpc(): void {
   registerAgentWorkspaceIpc()
   registerZoteroIpc()
@@ -4814,9 +4846,16 @@ export function registerDocsIpc(): void {
 
   ipcMain.removeHandler('app:get-language')
   ipcMain.handle('app:get-language', () => getUiLang())
-  ipcMain.handle('docs:confirm-document-replace', async (event) => {
+  ipcMain.handle('docs:confirm-document-replace', async (event, dataUrl: unknown) => {
+    const candidate = dataUrl === undefined ? undefined : matchingDocOpen(event, dataUrl)
+    if (dataUrl !== undefined && !candidate) return false
     if (!(await requestDocsClose(event.sender, dialogParent(event)))) return false
-    return (await fenceAgentWorkspaceAuthority(event.sender)).state === 'revoked'
+    if (candidate && matchingDocOpen(event, dataUrl) !== candidate) return false
+    if ((await fenceAgentWorkspaceAuthority(event.sender)).state !== 'revoked') return false
+    if (!candidate) return true
+    if (matchingDocOpen(event, dataUrl) !== candidate) return false
+    candidate.confirmed = true
+    return true
   })
   ipcMain.handle('docs:system-locale', () => app.getSystemLocale())
 
@@ -4836,16 +4875,18 @@ export function registerDocsIpc(): void {
     return out
   })
 
-  ipcMain.handle('docs:open', async (event) => {
+  ipcMain.handle('docs:open', async (event, purpose: unknown) => {
     const result = await openDialog(event, {
       title: tm('dlgOpenDoc'),
       filters: [{ name: tm('filterWord'), extensions: [...OPENABLE_DOC_EXTENSIONS] }],
       properties: ['openFile'],
     })
     if (result.canceled || result.filePaths.length === 0) return null
-    const prepared = await prepareDocumentForOpen(result.filePaths[0], dialogParent(event))
+    const compare = purpose === 'compare'
+    const path = result.filePaths[0]
+    const prepared = compare ? path : await prepareDocumentForOpen(path, dialogParent(event))
     if (!prepared) return null
-    return loadDocx(prepared, event.sender.id)
+    return loadDocx(prepared, event.sender.id, { compare })
   })
 
   ipcMain.handle('docs:open-path', async (event, filePath: string) => {
@@ -4934,7 +4975,7 @@ export function registerDocsIpc(): void {
         return { ok: false, reason: 'error', error: 'invalid arguments' }
       }
       try {
-        const result = await loadDocx(filePath, event.sender.id, password)
+        const result = await loadDocx(filePath, event.sender.id, { password })
         if (!result) return { ok: false, reason: 'error', error: 'file not found' }
 
         if ('needsPassword' in result) return { ok: false, reason: 'error', error: 'not encrypted' }
@@ -5341,9 +5382,22 @@ export function registerDocsIpc(): void {
     },
   )
 
+  // No I/O or async gap between binding the save context and replacing the editor.
+  ipcMain.on('docs:finish-open', (event, dataUrl: unknown, accept: unknown) => {
+    const candidate = matchingDocOpen(event, dataUrl)
+    if (!candidate || typeof accept !== 'boolean' || (accept && !candidate.confirmed)) {
+      event.returnValue = false
+      return
+    }
+    pendingDocOpen.delete(event.sender.id)
+    if (accept) candidate.commit()
+    event.returnValue = true
+  })
+
   ipcMain.on('docs:bind-blank-save-context', event => {
     try {
       const { wcId } = bindWordDestinationSave(event)
+      pendingDocOpen.delete(wcId)
       openDocByWc.delete(wcId)
       openDocEpochByWc.set(wcId, ++nextOpenDocEpoch)
       docWritablePaths.delete(wcId)
