@@ -1,7 +1,20 @@
 const { Buffer } = require('node:buffer')
 const { execFileSync } = require('node:child_process')
-const { closeSync, existsSync, openSync, readFileSync, readSync, rmSync, statSync } = require('node:fs')
-const { join } = require('node:path')
+const { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync } = require('node:fs')
+const { dirname, join } = require('node:path')
+const { getPath7za } = require('app-builder-lib/out/toolsets/7zip')
+const installerToolDir = join(__dirname, '../../node_modules/.neuprose-installer')
+
+async function prepareWindowsInstallerDecoder() {
+  if (process.platform !== 'win32') throw new Error('Build the Windows installer on a Windows host.')
+  const binary = await getPath7za()
+  mkdirSync(installerToolDir, { recursive: true })
+  copyFileSync(binary, join(installerToolDir, '7za.exe'))
+  for (const name of ['LICENSE.txt', 'COPYING']) {
+    copyFileSync(join(dirname(binary), '..', name), join(installerToolDir, name))
+  }
+  copyFileSync(join(__dirname, 'build/installer-7zip-source.txt'), join(installerToolDir, 'SOURCE.txt'))
+}
 
 const { productVersionOutput, readProductVersion } = require('../../tools/product-version.mjs')
 const { desktopReleaseConfig } = require('./build/product-release-config.cjs')
@@ -671,6 +684,11 @@ const config = {
       (a) => ({ ...a, name: `Neuprose.${a.ext}`, description: a.description || a.name }),
     ),
     extraResources: [
+      {
+        from: installerToolDir,
+        to: 'installer-licenses/7zip',
+        filter: ['LICENSE.txt', 'COPYING', 'SOURCE.txt'],
+      },
 
       {
         from: '../../tools/image2ppt-runtime',
@@ -767,7 +785,10 @@ const config = {
       platformPublish: context.packager.platformSpecificBuildOptions?.publish,
     })
     ensurePlatformHelpers()
-    if (context.electronPlatformName === 'win32') ensureWindowsLatexSandbox()
+    if (context.electronPlatformName === 'win32') {
+      ensureWindowsLatexSandbox()
+      await prepareWindowsInstallerDecoder()
+    }
     assertExtraResourceSources()
     ensureThirdPartyNotices()
     assertModuleTreesPresent()

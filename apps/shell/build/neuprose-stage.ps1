@@ -94,13 +94,8 @@ try {
   } elseif ([IO.Directory]::Exists($target) -and [IO.Directory]::GetFileSystemEntries($target).Length) {
     throw 'Destination is nonempty and is not a registered installation. Select an empty directory.'
   }
-  $windows = [Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)
-  if (!$windows) { throw 'The system Windows directory could not be resolved.' }
-  $tar = Join-Path $windows 'System32\tar.exe'
-  # 32-bit NSIS on a 64-bit OS: prefer the native system binary when redirected.
-  $nativeTar = Join-Path $windows 'Sysnative\tar.exe'
-  if ([IO.File]::Exists($nativeTar)) { $tar = $nativeTar }
-  if (![IO.File]::Exists($tar)) { throw 'The Windows system archive reader is unavailable; old files were not moved.' }
+  $archiveReader = Join-Path $PSScriptRoot 'neuprose-7za.exe'
+  if (![IO.File]::Exists($archiveReader)) { throw 'The bundled archive reader is unavailable; old files were not moved.' }
   $token = [Guid]::NewGuid().ToString('N')
   $session = Join-Path $parent.FullName ('.npu-' + $token)
   $null = New-Item -Path $session -ItemType Directory -ErrorAction Stop
@@ -109,7 +104,7 @@ try {
   $staged = Join-Path $session 'next'
   $previous = Join-Path $session 'previous'
   $null = [IO.Directory]::CreateDirectory($staged)
-  & $tar '-xf' $env:NP_TX_ARCHIVE '-C' $staged
+  & $archiveReader 'x' '-y' '-bd' '-bso0' '-bsp0' ('-o' + $staged) '--' $env:NP_TX_ARCHIVE
   if ($LASTEXITCODE -ne 0) { throw "Extraction failed ($LASTEXITCODE); old files were not moved." }
   if (HasLinks $staged) { throw 'Staged payload contains a linked entry; no switching is allowed.' }
   foreach ($rel in @($env:NP_TX_EXE,'resources\app.asar')) {

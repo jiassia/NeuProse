@@ -1,0 +1,4 @@
+7-Zip standalone console decoder, supplied unmodified by electron-builder.
+7-Zip Copyright (C) 1999-2024 Igor Pavlov. See LICENSE.txt and COPYING.
+Toolset: https://github.com/electron-userland/electron-builder-binaries/releases/tag/7zip%401.0.0
+Corresponding 7-Zip 24.09 source: https://www.7-zip.org/a/7z2409-src.7z

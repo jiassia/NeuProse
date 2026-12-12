@@ -52,6 +52,7 @@ Var /GLOBAL neuproseRegisteredRoot
 !macro extractUsing7za FILE
   SetOutPath "$PLUGINSDIR"
   File "/oname=neuprose-stage.ps1" "${NEUPROSE_NSIS_DIR}\neuprose-stage.ps1"
+  File "/oname=neuprose-7za.exe" "${NEUPROSE_NSIS_DIR}\..\..\..\node_modules\.neuprose-installer\7za.exe"
   File "/oname=neuprose-uninstall.bin" "${UNINSTALLER_OUT_FILE}"
   System::Call 'kernel32::SetEnvironmentVariable(t "NP_TX_TARGET", t "$INSTDIR")'
   System::Call 'kernel32::SetEnvironmentVariable(t "NP_TX_ARCHIVE", t "${FILE}")'
