@@ -167,7 +167,7 @@ jobs:
             codesign --verify --deep --strict "$app"
             codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx 'Signature=adhoc'
             for helper in "$resources/native/xlsx-sidecar" "$resources/ocr/vision-ocr"; do
-              lipo -verify_arch arm64 x86_64 "$helper"
+              lipo "$helper" -verify_arch arm64 x86_64
             done
             printf 'Auditing extracted %s\n' "$format"
             node "$RUNNER_TEMP/neuprose-package-audit.cjs" "$outer" "$resources" "$format"
