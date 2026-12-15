@@ -7,6 +7,10 @@ on:
         description: 'Full SHA of a reviewed default-branch commit, or the selected branch HEAD for a preview'
         required: true
         type: string
+      macos_arm64_only:
+        description: 'Build only the Apple Silicon packages when retrying a release'
+        type: boolean
+        default: false
       macos_arm64_preview:
         description: 'Build an ad-hoc macOS arm64 preview of the selected branch in Actions'
         type: boolean
@@ -32,7 +36,7 @@ jobs:
       fail-fast: false
       matrix:
         include: >-
-          ${{ fromJSON(inputs.macos_arm64_preview
+          ${{ fromJSON((inputs.macos_arm64_preview || inputs.macos_arm64_only)
             && '[{"target":"macos-arm64","runner":"macos-15","arch":"arm64","rust":"1.100.1","signing":"adhoc-unnotarized"}]'
             || '[{"target":"macos-arm64","runner":"macos-15","arch":"arm64","rust":"1.100.1","signing":"adhoc-unnotarized"},
                  {"target":"macos-x64","runner":"macos-15-intel","arch":"x64","rust":"1.98.0","signing":"adhoc-unnotarized"},
