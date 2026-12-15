@@ -241,11 +241,20 @@ async function getPageSizes(pdf: PDFDocumentProxy, cancelled: () => boolean): Pr
 function captureAnchor(root: HTMLElement | null): ScrollAnchor | null {
   if (!root) return null
   const top = root.getBoundingClientRect().top + 8
-  const pages = root.querySelectorAll<HTMLElement>('[data-latex-preview-page]')
-  const element = [...pages].find((page) => page.getBoundingClientRect().bottom > top)
+  // The preview column contains only pages, ordered by increasing bottom edge.
+  const pages = root.querySelector('.latex-preview-pages')?.children
+  if (!pages) return null
+  let start = 0
+  let end = pages.length
+  while (start < end) {
+    const mid = Math.floor((start + end) / 2)
+    if (pages[mid]!.getBoundingClientRect().bottom > top) end = mid
+    else start = mid + 1
+  }
+  const element = pages[start]
   if (!element) return null
   const rect = element.getBoundingClientRect()
-  const page = Number(element.dataset.latexPreviewPage)
+  const page = start + 1
   const availableWidth = Math.max(0, root.scrollWidth - root.clientWidth)
   return {
     page,
@@ -256,11 +265,13 @@ function captureAnchor(root: HTMLElement | null): ScrollAnchor | null {
 
 function restoreAnchor(root: HTMLElement | null, anchor: ScrollAnchor | null): void {
   if (!root || !anchor) return
-  const pages = root.querySelectorAll<HTMLElement>('[data-latex-preview-page]')
+  const pages = root.querySelector('.latex-preview-pages')?.children
+  if (!pages) return
   const element = pages[Math.min(Math.max(anchor.page - 1, 0), pages.length - 1)]
   if (!element) return
-  const top = element.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop
-  root.scrollTop = top + element.getBoundingClientRect().height * anchor.fraction - 8
+  const rect = element.getBoundingClientRect()
+  const top = rect.top - root.getBoundingClientRect().top + root.scrollTop
+  root.scrollTop = top + rect.height * anchor.fraction - 8
   root.scrollLeft = Math.max(0, root.scrollWidth - root.clientWidth) * anchor.horizontal
 }
 
@@ -480,9 +491,13 @@ export function LatexPreview({ document: input, compiling, lang, onExport, onDis
   // 每次同步触发递增序号，确保同一位置连续定位也能重新挂载播放动画
   const markerSeq = useRef(0)
   const [markerSource, setMarkerSource] = useState<MarkerSource | null>(null)
-  const markers = markerSource && markerSource.target === syncTarget
-    ? [markerSource.target, ...(markerSource.target.companions ?? [])].filter(p => p.page === syncTarget.page && p.buildId === syncTarget.buildId)
-      .map(p => syncMarkerFor(rotatedViewport(markerSource.pdfPage, 1, rotation), p)).filter((p): p is SyncMarker => !!p) : []
+  const markers = useMemo(() => {
+    if (!markerSource || !syncTarget || markerSource.target !== syncTarget) return []
+    const viewport = rotatedViewport(markerSource.pdfPage, 1, rotation)
+    return [syncTarget, ...(syncTarget.companions ?? [])]
+      .filter(p => p.page === syncTarget.page && p.buildId === syncTarget.buildId)
+      .map(p => syncMarkerFor(viewport, p)).filter((p): p is SyncMarker => !!p)
+  }, [markerSource, syncTarget, rotation])
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [searchResult, setSearchResult] = useState<SearchResult | null>(null)
@@ -817,9 +832,22 @@ export function LatexPreview({ document: input, compiling, lang, onExport, onDis
     })
   }
 
+  const previewPages = useMemo(() => loaded && sizes.map((size, index) => (
+    <PreviewPage key={`${loaded.buildId}-${index}`} pdf={loaded.pdf} pageNo={index + 1}
+      size={size} scale={scale} rotation={rotation} scrollRef={scrollRef} failureLabel={labels.pageFailed}
+      markers={markers.filter(m => m.target.buildId === loaded.buildId && m.target.page === index + 1)}
+      markerKey={markerSource?.id ?? 0}
+      searchMatch={searchMatch?.page === index + 1 ? searchMatch : undefined}
+      onSearchReveal={revealMatch}
+      onSyncInverse={onSyncInverse && ((page, x, y) => onSyncInverse({ buildId: loaded.buildId, page, x, y }))} />
+  )), [loaded, sizes, scale, rotation, labels.pageFailed, markers, markerSource, searchMatch, revealMatch, onSyncInverse])
+
   return (
     <section className="latex-preview" aria-label={labels.title}>
       <div className="latex-preview-toolbar">
+        {loaded && (
+          <span key={loaded.buildId} className="latex-preview-build-complete" aria-hidden="true" />
+        )}
         <div className="latex-preview-heading">
           {headerControls}<strong>{labels.title}</strong>{layoutAction}
           {(syncStatus || (loaded && onSyncInverse)) && <span className={`latex-preview-sync-hint${syncReady ? ' is-ready' : ''}`}
@@ -892,15 +920,7 @@ export function LatexPreview({ document: input, compiling, lang, onExport, onDis
       <div ref={scrollRef} className="latex-preview-scroll" onScroll={onScroll}>
         {loaded ? (
           <div className="latex-preview-pages">
-            {sizes.map((size, index) => (
-              <PreviewPage key={`${loaded.buildId}-${index}`} pdf={loaded.pdf} pageNo={index + 1}
-                size={size} scale={scale} rotation={rotation} scrollRef={scrollRef} failureLabel={labels.pageFailed}
-                markers={markers.filter(m => m.target.buildId === loaded.buildId && m.target.page === index + 1)}
-                markerKey={markerSource?.id ?? 0}
-                searchMatch={searchMatch?.page === index + 1 ? searchMatch : undefined}
-                onSearchReveal={revealMatch}
-                onSyncInverse={onSyncInverse && ((page, x, y) => onSyncInverse({ buildId: loaded.buildId, page, x, y }))} />
-            ))}
+            {previewPages}
           </div>
         ) : (
           <div className="latex-preview-empty"><V2Icon name="file-pdf" size={26} /><span>{labels.empty}</span></div>

@@ -34,6 +34,7 @@ import {
   configureDocsRuntime,
   createDocsView,
   docsFilePath,
+  docsIdentityEpoch,
   markDocsNewBlank,
   prepareDocsAgentSave,
   registerAiIpc,
@@ -194,6 +195,7 @@ export function installStandaloneAgentRuntime(primaryKind: StandaloneDocumentKin
     return {
       kind,
       title: filePath ? basename(filePath) : wc.getTitle() || `未命名 ${kind}`,
+      ...(kind === 'docs' ? { nativeOpenEpoch: docsIdentityEpoch(wc) } : {}),
       ...(filePath ? { filePath } : {}),
     }
   }
@@ -614,7 +616,7 @@ export function installStandaloneAgentRuntime(primaryKind: StandaloneDocumentKin
     shouldSaveAsCopy: (wc) => runtime.service.hasActiveEditorRun(wc),
     async openCopy(source, path) {
       const target = createDocsWindow(path).webContents
-      await runtime.service.linkSavedCopy(source, target)
+      await runtime.service.linkSavedCopy(source, target, path)
     },
   })
   setDocsFileSavedHook((wc, path) => {
@@ -624,7 +626,8 @@ export function installStandaloneAgentRuntime(primaryKind: StandaloneDocumentKin
   })
   setDocsFileOpenedHook((id, path) => {
     const wc = webContents.fromId(id)
-    if (wc) saved(wc, path)
+    if (wc) void runtime.service.notifyOpened(wc, path)
+      .catch(() => console.warn('[agent] standalone Word open identity requires reconciliation'))
   })
   if (primaryKind === 'latex') {
     setLatexFileSavedHook((wc,path) => { latexPaths.set(wc,path); void runtime.service.notifySaved(wc,path,{preserveConversation:true}).catch(() => console.warn('LaTeX 保存后身份待核对')) })

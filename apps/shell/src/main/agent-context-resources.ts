@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, open, readFile, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { appForPath } from './app-routing'
+import { lstat, mkdir, mkdtemp, open, readFile, stat } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import {
   boundedReadChosenSource,
@@ -8,8 +10,9 @@ import {
   type ChosenSource,
 } from './agent-context-directory'
 import type { WebContents } from 'electron'
+import { createI18n, getUiLang } from '@neuprose/i18n'
 import type { ConversationIndex, ContextReferenceRecord } from '@neuprose/project-store'
-import { parseFileToText, pdfToTextPages } from '@neuprose/file-parse'
+import { parseFileBytes, pdfToTextPages } from '@neuprose/file-parse'
 import {
   activeMediaConfig,
   analyzeMediaWithProvider,
@@ -30,9 +33,49 @@ import {
   type RuntimeToolContext,
   type RuntimeToolDefinition,
 } from '../../../../packages/agent-runtime/src/types'
+import {
+  AGENT_ATTACHMENT_MAX_BYTES,
+  isAgentAttachmentBatch,
+  type AgentAttachmentFile,
+} from '../../../../packages/agent-runtime/src/ui-contracts'
 
-export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024
+export const MAX_ATTACHMENT_BYTES = AGENT_ATTACHMENT_MAX_BYTES
 const MAX_SOURCE_CHARS = 8_000_000
+const attachmentMessage = createI18n({
+  zh: {
+    copy: '副本',
+    pdf: '“{name}”已保留原件，但未提取到 PDF 正文，也未执行 OCR。请先识别文字再重新添加。',
+    empty: '“{name}”已保留原件，但未提取到正文。请添加有文字的版本或直接粘贴正文。',
+    unsupported: '“{name}”已保留原件，但暂不支持读取此格式。请转换格式后重新添加。',
+    failed: '“{name}”已保留原件，但无法解析内容。请检查文件能否正常打开，或另存后重新添加。',
+  },
+  'zh-TW': {
+    copy: '副本',
+    pdf: '「{name}」已保留原檔，但未擷取到 PDF 內文，也未執行 OCR。請先辨識文字再重新加入。',
+    empty: '「{name}」已保留原檔，但未擷取到內文。請加入有文字的版本或直接貼上內文。',
+    unsupported: '「{name}」已保留原檔，但暫不支援讀取此格式。請轉換格式後重新加入。',
+    failed: '「{name}」已保留原檔，但無法解析內容。請檢查檔案能否正常開啟，或另存後重新加入。',
+  },
+  en: {
+    copy: 'copy',
+    pdf: 'Kept “{name}”, but extracted no PDF text. OCR did not run. Run OCR before attaching it again.',
+    empty: 'Kept “{name}”, but extracted no text. Attach a version with text or paste the content.',
+    unsupported: 'Kept “{name}”, but this format is unsupported. Convert the file and attach it again.',
+    failed: 'Kept “{name}”, but could not read its contents. Check that it opens or save a new copy and attach it again.',
+  },
+})
+
+function hasAttachmentText(extension: string, text: string): boolean {
+  const body = text.trim()
+  if (!body) return false
+  // file-parse emits structural headings and a diagnostic for image-only Office files.
+  if (!['.pptx', '.xlsx', '.xlsm'].includes(extension)) return true
+  if (body.startsWith('[No extractable text: none of the ')) return false
+  return extension === '.pptx'
+    ? !/^## Slide \d+(?:\n\n## Slide \d+)*$/.test(body)
+    : !/^# [^\n]*(?:\n\n# [^\n]*)*$/.test(body)
+}
+
 const sha = (data: Uint8Array | string) => createHash('sha256').update(data).digest('hex')
 const scopeKey = (scope: ConversationScope) =>
   JSON.stringify([scope.accountScope, scope.documentId, scope.conversationId, scope.workspaceId])
@@ -89,6 +132,8 @@ export interface AgentContextResourcesOptions {
     ConversationIndex,
     'getDocument' | 'getConversation' | 'attachReference' | 'listReferences'
   >
+  // Interactive clients stage files while a previous model turn may still be running.
+  requireRunBinding?: boolean
   ledger: ContextResourceLedger
 
   pickFiles(
@@ -169,9 +214,14 @@ export function createAgentContextResources(options: AgentContextResourcesOption
     ...(record.width ? { width: record.width } : {}),
     ...(record.height ? { height: record.height } : {}),
   })
+  function isDraft(scope: ConversationScope, ref: ContextReferenceRecord) {
+    return !!options.requireRunBinding && ref.purpose.startsWith('Attachment: ') &&
+      !presentation(scope, ref)?.runId
+  }
   const authorizedReference = (
     scope: ConversationScope,
     referenceId: string,
+    access: 'model' | 'preview' = 'model',
   ): { reference: ContextReferenceRecord; record: ResourceRecord } => {
     authorizeScope(scope)
     const reference = options.index
@@ -179,6 +229,7 @@ export function createAgentContextResources(options: AgentContextResourcesOption
       .find((ref) => ref.referenceId === referenceId)
     if (
       !reference ||
+      (access !== 'preview' && isDraft(scope, reference)) ||
       reference.status !== 'active' ||
       reference.providerDisclosure !== 'allowed-by-task-policy' ||
       !reference.canRead
@@ -206,7 +257,10 @@ export function createAgentContextResources(options: AgentContextResourcesOption
     directory(record)
     return { reference, record }
   }
-  async function verifyOriginal(record: ResourceRecord): Promise<Uint8Array> {
+  function checkRead(signal?: AbortSignal) {
+    if (signal?.aborted) fail('TASK_STOPPING', 'Attachment read was cancelled.')
+  }
+  async function verifyOriginal(record: ResourceRecord, signal?: AbortSignal): Promise<Uint8Array> {
     try {
       const file = join(directory(record), `source${record.extension}`)
       const before = await stat(file)
@@ -216,7 +270,10 @@ export function createAgentContextResources(options: AgentContextResourcesOption
         before.size > MAX_ATTACHMENT_BYTES
       )
         fail('RESOURCE_CORRUPT', 'The immutable attachment copy changed.')
-      const bytes = new Uint8Array(await readFile(file))
+      checkRead(signal)
+      const original = await readFile(file)
+      checkRead(signal)
+      const bytes = new Uint8Array(original)
       if (bytes.byteLength !== record.byteLength || sha(bytes) !== record.sha256)
         fail('RESOURCE_CORRUPT', 'The immutable attachment hash changed.')
       return bytes
@@ -225,15 +282,18 @@ export function createAgentContextResources(options: AgentContextResourcesOption
       fail('RESOURCE_UNAVAILABLE', 'The private attachment copy is unavailable.')
     }
   }
-  async function extractedText(record: ResourceRecord): Promise<string> {
-    await verifyOriginal(record)
+  async function extractedText(record: ResourceRecord, signal?: AbortSignal): Promise<string> {
+    await verifyOriginal(record, signal)
+    checkRead(signal)
     if (!record.textSha256) return ''
     try {
       const textPath = join(directory(record), 'content.utf8')
       const info = await stat(textPath)
       if (!info.isFile() || info.size !== record.textBytes || info.size > MAX_ATTACHMENT_BYTES * 4)
         fail('RESOURCE_CORRUPT', 'The extracted attachment text changed.')
+      checkRead(signal)
       const bytes = await readFile(textPath)
+      checkRead(signal)
       if (sha(bytes) !== record.textSha256)
         fail('RESOURCE_CORRUPT', 'The extracted attachment text hash changed.')
       const text = bytes.toString('utf8')
@@ -297,10 +357,9 @@ export function createAgentContextResources(options: AgentContextResourcesOption
         : (picked as { filePaths: string[] }).filePaths
     if (!Array.isArray(files) || files.some((file) => typeof file !== 'string'))
       fail('INVALID_ARGUMENT', 'Native picker returned an invalid file selection.')
-    if (files.length > (selection === 'directory' ? 1 : 32))
-      fail('ATTACHMENT_LIMIT', 'Select one directory or at most 32 files per action.')
-    const attached: AttachedResourceMetadata[] = [],
-      notices: AttachmentNotice[] = []
+    if (selection === 'directory' && files.length > 1)
+      fail('ATTACHMENT_LIMIT', 'Select one directory per action.')
+    const notices: AttachmentNotice[] = []
     let sources: (ChosenSource | string)[] = files
     if (selection === 'directory' && files.length) {
       try {
@@ -309,7 +368,7 @@ export function createAgentContextResources(options: AgentContextResourcesOption
         notices.push(...snapshot.notices)
       } catch (error) {
         return {
-          attached,
+          attached: [],
           notices: [
             {
               code: error instanceof RuntimeError ? error.code : 'ATTACHMENT_FAILED',
@@ -323,20 +382,40 @@ export function createAgentContextResources(options: AgentContextResourcesOption
         }
       }
     }
+    const inputs = sources.map(candidate => ({
+      name: typeof candidate === 'string' ? basename(candidate).slice(0, 1024) : candidate.name,
+      read: async (remaining: number) => boundedReadChosenSource(
+        typeof candidate === 'string' ? await chosenFile(candidate) : candidate,
+        remaining,
+        MAX_ATTACHMENT_BYTES,
+      ),
+    }))
+    return attach(wc, scope, inputs, selection, notices)
+  }
+
+  async function importFiles(wc: WebContents, scope: ConversationScope, files: AgentAttachmentFile[]) {
+    authorizeScope(scope)
+    if (wc.isDestroyed()) fail('DOCUMENT_CLOSED', 'The attachment target is closed.')
+    if (!isAgentAttachmentBatch(files)) fail('INVALID_ARGUMENT', 'Invalid attachment batch.')
+    // IPC already cloned the bytes. A renderer name never enters the native path reader.
+    return attach(wc, scope, files.map(({ name, bytes }) => ({ name, read: () => bytes })), 'files', [])
+  }
+
+  async function attach(
+    wc: WebContents,
+    scope: ConversationScope,
+    inputs: { name: string; read(remaining: number): Uint8Array | Promise<Uint8Array> }[],
+    selection: AttachmentSelection,
+    notices: AttachmentNotice[],
+  ) {
+    const attached: AttachedResourceMetadata[] = []
     let consumed = 0
     await mkdir(root, { recursive: true, mode: 0o700 })
-    for (const candidate of sources) {
-      const name =
-        typeof candidate === 'string' ? basename(candidate).slice(0, 1024) : candidate.name
+    for (const { name, read } of inputs) {
       try {
         authorizeScope(scope)
-        const source = typeof candidate === 'string' ? await chosenFile(candidate) : candidate
-        const bytes = await boundedReadChosenSource(
-          source,
-          MAX_ATTACHMENT_BYTES - consumed,
-          MAX_ATTACHMENT_BYTES,
-        )
-        consumed += bytes.byteLength
+        const bytes = await read(MAX_ATTACHMENT_BYTES - consumed)
+        if (selection === 'directory') consumed += bytes.byteLength
         const storageId = randomUUID(),
           resourceId = `context-resource:${storageId}`
         const candidateExtension = extname(name).toLowerCase()
@@ -347,7 +426,8 @@ export function createAgentContextResources(options: AgentContextResourcesOption
         await mkdir(target, { mode: 0o700 })
         const copy = join(target, `source${extension}`)
         await persistPrivateFile(copy, bytes)
-        const parsed = await parseFileToText(copy)
+        const hash = sha(bytes)
+        const parsed = await parseFileBytes(copy, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))
         let image: ReturnType<typeof inspectSourceImage> | undefined
         try {
           image = inspectSourceImage(bytes)
@@ -359,33 +439,28 @@ export function createAgentContextResources(options: AgentContextResourcesOption
           : parsed.kind === 'image'
             ? 'unsupported'
             : parsed.kind
+        const text = kind === 'text' && parsed.ok ? (parsed.text ?? '') : ''
         const parseStatus: ResourceRecord['parseStatus'] = image
           ? 'ready'
           : parsed.ok && parsed.kind === 'text'
-            ? parsed.text?.trim()
+            ? hasAttachmentText(extension, text)
               ? 'ready'
               : 'no-text'
             : parsed.kind === 'unsupported'
               ? 'unsupported'
               : 'failed'
-        const text = kind === 'text' && parsed.ok ? (parsed.text ?? '') : ''
         let notice: AttachmentNotice | undefined
-        if (parseStatus === 'no-text')
+        if (parseStatus !== 'ready') {
+          const reason = parseStatus === 'no-text' ? (extension === '.pdf' ? 'pdf' : 'empty') : parseStatus
           notice = {
-            code: extension === '.pdf' ? 'PDF_NO_TEXT_LAYER' : 'ATTACHMENT_NO_TEXT',
-            message:
-              extension === '.pdf'
-                ? 'The PDF has no extracted text layer. OCR did not run.'
-                : 'The attachment contains no extracted text.',
+            code: reason === 'pdf' ? 'PDF_NO_TEXT_LAYER' :
+              reason === 'empty' ? 'ATTACHMENT_NO_TEXT' : 'ATTACHMENT_PARSE_UNAVAILABLE',
+            message: attachmentMessage(getUiLang(), reason, {
+              name: name.replace(/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/gu, ' '),
+            }),
             name,
           }
-        else if (parseStatus === 'unsupported' || parseStatus === 'failed')
-          notice = {
-            code: 'ATTACHMENT_PARSE_UNAVAILABLE',
-            message:
-              'The original file was attached, but this format could not provide verified text or image content.',
-            name,
-          }
+        }
         const textBytes = Buffer.from(text, 'utf8')
         if (textBytes.byteLength > MAX_ATTACHMENT_BYTES * 4)
           fail('ATTACHMENT_LIMIT', 'Extracted text exceeds the private resource budget.')
@@ -400,7 +475,7 @@ export function createAgentContextResources(options: AgentContextResourcesOption
           name,
           kind,
           parseStatus,
-          sha256: sha(bytes),
+          sha256: hash,
           byteLength: bytes.byteLength,
           textLength: text.length,
           createdAt: new Date().toISOString(),
@@ -444,11 +519,46 @@ export function createAgentContextResources(options: AgentContextResourcesOption
     }
     return { attached, notices }
   }
+  // An abandoned RPC can leave its host read running. Share two slots across
+  // workers and both tools, and release only once the actual I/O has settled.
+  let freeReads = 2
+  const waitingReads = new Set<() => void>()
+  async function readSnapshotText(scope: ConversationScope, referenceId: string, context?: RuntimeToolContext) {
+    const signal = context?.signal
+    checkRead(signal)
+    if (freeReads > 0) freeReads--
+    else await new Promise<void>((resolve, reject) => {
+      const resume = () => {
+        signal?.removeEventListener('abort', cancel)
+        resolve()
+      }
+      const cancel = () => {
+        waitingReads.delete(resume)
+        reject(new RuntimeError('TASK_STOPPING', 'Attachment read was cancelled.'))
+      }
+      waitingReads.add(resume)
+      signal?.addEventListener('abort', cancel, { once: true })
+    })
+    try {
+      // A queued read may have lost either its run or its reference grant.
+      if (context) authorizeCall(context, context)
+      const { record } = authorizedReference(scope, referenceId)
+      const text = await extractedText(record, signal)
+      return { record, text }
+    } finally {
+      const next = waitingReads.values().next().value
+      if (next) {
+        waitingReads.delete(next)
+        next()
+      } else freeReads++
+    }
+  }
   async function readResource(
     scope: ConversationScope,
     referenceId: string,
     offset = 0,
     limit = 16000,
+    context?: RuntimeToolContext,
   ): Promise<AttachedResourcePage> {
     if (
       typeof referenceId !== 'string' ||
@@ -460,8 +570,7 @@ export function createAgentContextResources(options: AgentContextResourcesOption
       limit > 32000
     )
       fail('INVALID_ARGUMENT', 'Attachment paging requires a valid reference and UTF-16 range.')
-    const { record } = authorizedReference(scope, referenceId)
-    const text = await extractedText(record)
+    const { record, text } = await readSnapshotText(scope, referenceId, context)
     if (
       offset > text.length ||
       (offset > 0 &&
@@ -494,6 +603,7 @@ export function createAgentContextResources(options: AgentContextResourcesOption
     scope: ConversationScope,
     query: string,
     search: ResourceSearchOptions = {},
+    context?: RuntimeToolContext,
   ): Promise<ResourceSearchResult> {
     const limit = search.limit ?? 50
     if (
@@ -521,7 +631,7 @@ export function createAgentContextResources(options: AgentContextResourcesOption
             .filter(
               (ref) =>
                 ref.status === 'active' &&
-                ref.canRead &&
+                ref.canRead && !isDraft(scope, ref) &&
                 ref.providerDisclosure === 'allowed-by-task-policy' &&
                 ref.source.resourceId.startsWith('context-resource:'),
             )
@@ -565,7 +675,7 @@ export function createAgentContextResources(options: AgentContextResourcesOption
         result.omitted.utf16Units += record.textLength
         continue
       }
-      const text = await extractedText(record)
+      const { text } = await readSnapshotText(scope, referenceId, context)
       authorizedReference(scope, referenceId)
       const end = boundary(
         text,
@@ -626,7 +736,7 @@ export function createAgentContextResources(options: AgentContextResourcesOption
       .listReferences(scope)
       .filter(
         (ref) =>
-          ref.status === 'active' &&
+          ref.status === 'active' && !isDraft(scope, ref) &&
           ref.providerDisclosure === 'allowed-by-task-policy' &&
           ref.source.resourceId.startsWith('context-resource:'),
       )
@@ -665,7 +775,7 @@ export function createAgentContextResources(options: AgentContextResourcesOption
     authorizeScope(scope)
     const eligible = options.index.listReferences(scope)
       .filter(ref => ref.status === 'active' && ref.providerDisclosure === 'allowed-by-task-policy' &&
-        ref.source.version.startsWith('attachment-v1:'))
+        !isDraft(scope, ref) && ref.source.version.startsWith('attachment-v1:'))
       .map(ref => ({ id: ref.referenceId, record: authorizedReference(scope, ref.referenceId).record }))
       .filter(({ record }) => extname(record.name).toLowerCase() === '.pdf')
     if (!eligible.length) return undefined
@@ -763,12 +873,45 @@ export function createAgentContextResources(options: AgentContextResourcesOption
     return publicMetadata(record, reference.referenceId)
   }
 
-  async function readImage(scope: ConversationScope, referenceId: string) {
-    const { record } = authorizedReference(scope, referenceId)
+  // Editors can auto-save. Only hand the shell a separate working copy, never the
+  // private source, an original path, or a path supplied by a renderer.
+  const workingCopies = new Map<string, string>()
+  async function openAttachment(
+    scope: ConversationScope, referenceId: string,
+    openDocument?: (path: string, sourcePreview?: boolean) => boolean | Promise<boolean>,
+  ) {
+    const { record } = authorizedReference(scope, referenceId, 'preview')
+    const title = record.name
+    if (!openDocument || !appForPath(record.extension)) {
+      const text = await extractedText(record)
+      authorizedReference(scope, referenceId, 'preview')
+      return { referenceId, title, text: text.slice(0, 100_000), truncated: text.length > 100_000 }
+    }
+    const bytes = await verifyOriginal(record)
+    const cached = workingCopies.get(record.storageId)
+    const unchanged = cached && await lstat(cached).then(async info =>
+      info.isFile() && info.size === bytes.byteLength && sha(await readFile(cached)) === record.sha256,
+    ).catch(() => false)
+    let file = unchanged ? cached : undefined
+    if (!file) {
+      const dir = await mkdtemp(join(tmpdir(), 'NeuProse-'))
+      const stem = basename(title).slice(0, -record.extension.length)
+        .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').slice(0, 64)
+      file = join(dir, stem + ' (' + attachmentMessage(getUiLang(), 'copy') + ')' + record.extension)
+      await persistPrivateFile(file, bytes)
+      workingCopies.set(record.storageId, file)
+    }
+    authorizedReference(scope, referenceId, 'preview')
+    if (!await openDocument(file, true)) fail('HOST_UNAVAILABLE', 'Could not open the attachment copy.')
+    return undefined
+  }
+
+  async function readImage(scope: ConversationScope, referenceId: string, access: 'model' | 'preview' = 'model') {
+    const { record } = authorizedReference(scope, referenceId, access)
     if (record.kind !== 'image' || !record.mime)
       fail('MODEL_CAPABILITY_MISSING', 'The resource is not a verified image.')
     const bytes = await verifyOriginal(record)
-    authorizedReference(scope, referenceId)
+    authorizedReference(scope, referenceId, access)
     return { ...publicMetadata(record, referenceId), bytes, mime: record.mime }
   }
   function tools(target: ResolvedScope): RuntimeToolDefinition[] {
@@ -806,6 +949,7 @@ export function createAgentContextResources(options: AgentContextResourcesOption
             context.scope,
             input.query as string,
             input as ResourceSearchOptions,
+            context,
           )
           authorizeCall(context, target)
           return result
@@ -839,6 +983,7 @@ export function createAgentContextResources(options: AgentContextResourcesOption
             input.referenceId,
             input.offset as number | undefined,
             input.limit as number | undefined,
+            context,
           )
           authorizeCall(context, target)
           return result
@@ -1026,12 +1171,20 @@ export function createAgentContextResources(options: AgentContextResourcesOption
       record.firstRunId = runId
       options.ledger.putControl('attachment-resources', record.resourceId, record)
     }
-    return { name: record.name, size: record.byteLength, image: record.kind === 'image',
-      ...(record.firstRunId ? { runId: record.firstRunId } : {}) }
+    return {
+      name: record.name,
+      size: record.byteLength,
+      image: record.kind === 'image',
+      parseStatus: record.parseStatus,
+      ...(record.firstRunId ? { runId: record.firstRunId } : {}),
+    }
   }
   return {
     presentation,
+    openAttachment,
+    isDraft,
     pick,
+    importFiles,
     readResource,
     searchResources,
     readAttachedSources,

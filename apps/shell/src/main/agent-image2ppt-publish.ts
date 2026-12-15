@@ -273,9 +273,7 @@ interface VisibleNativeText {
   minFontPt: number
 }
 
-function visibleNativeTexts(opened: OpenedPptx, index: number): VisibleNativeText[] {
-  return collectVisibleNativeTexts(opened, index).texts
-}
+
 
 function collectVisibleNativeTexts(
   opened: OpenedPptx,
@@ -670,6 +668,7 @@ function matchesLedgerText(actual: string, expected: string): boolean {
   if (actual === expected) return true
   const normalize = (value: string) =>
     value
+      // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
       .replace(/([^\x00-\x7F])\s*\r?\n\s*([^\x00-\x7F])/g, '$1$2')
       .replace(/\s*\r?\n\s*/g, ' ')
       .replace(/\s+/g, ' ')

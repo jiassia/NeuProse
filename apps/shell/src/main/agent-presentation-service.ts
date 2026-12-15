@@ -1,5 +1,9 @@
+import { researchPictureAsset } from '../../../slides/src/main/agent-source-assets'
+import { readPdfOcrReviews } from '../../../pdf/src/main/ocr-review-store'
+import { researchSourceRole, type ResearchSourceSelection } from './research-source-roles'
+import { paperCropSchema, readPaperCrop, readResearchFile } from './presentation-paper-crop'
 import { loadElectronAiSettings } from '../../../../packages/electron-utils/src/ai-settings-main'
-import { readSlideSourceExcerpts } from '@neuprose/pipelines/slides'
+import { containsResearchQuote, readSlideSourceExcerpts } from '@neuprose/pipelines/slides'
 import { speakingPlan } from '../../../slides/src/shared/speaking-plan'
 import { createHash, randomUUID } from 'node:crypto'
 import {
@@ -13,13 +17,18 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { webContents } from 'electron'
 import type { AgentRunCallTicket } from './agent-run-failures'
 import {
   openPptx,
+  readTemplateGeometry,
+  reserveTemplateSlides,
+  templateElementBounds,
+  templateSlideElementXml,
+  patchedElementXml,
   savePptx,
   getSlideNotes,
   getSlideAnimations,
@@ -71,15 +80,7 @@ import {
   auditCjkOrphanWraps,
   auditSceneDesign,
   resolvePipelineRoute,
-  initPipelineRun,
-  getPipelineState,
-  advancePipelineStage,
-  stagesForRoute,
-  PipelineStageViolationError,
   PipelineCapabilityError,
-  type PresentationPipelineRoute,
-  type PresentationPipelineStage,
-  type PresentationPipelineState,
   type TrustedLedger,
   type SceneAsset,
   type SceneDataset,
@@ -109,9 +110,7 @@ import {
   SLIDE_LAYOUT_VARIANTS,
   resolveDefaultDesignSpec,
   validateAndResolvePresentationDesign,
-  inferSlideLayoutVariant,
   compileSlideMockupPrompt,
-  recommendStyleDirections,
   resolveNativeSceneTokens,
   describeRequiredElements,
   type RequiredSceneTextCorrection,
@@ -166,13 +165,16 @@ import {
   projectImage2PptStagedParts,
 } from '../../../slides/src/main/progressive-preview'
 import { slidesPublishedGenerationNeedsPipeline } from '../../../slides/src/main/agent-presentation-publication'
-import { createPresentationSavePolicy } from './presentation-save-policy'
+import { isEditorCreation } from './agent-authoring'
+import type { AgentSaveOperation } from './agent-save-service'
+import type { WorkflowRecord } from './agent-workflow-service'
+import { createPresentationSavePolicy, presentationGenerationSaveRequested, presentationSaveExcluded } from './presentation-save-policy'
 import { requestedPresentationPageCount } from './presentation-page-count'
 import {
   requestedPresentationNativeKinds,
   type RequestedPresentationNativeKind,
 } from './presentation-native-kinds'
-import { createImage2PptWorkflow, IMAGE2PPT_MAX_COLLABORATORS, type Image2PptApprovedPreview, type Image2PptPageTrustedContent } from './agent-image2ppt-workflow'
+import { createImage2PptWorkflow, type Image2PptPageTrustedContent } from './agent-image2ppt-workflow'
 import { createImage2PptPublisher, Image2PptPublishError, type Image2PptPublishReceipt } from './agent-image2ppt-publish'
 import {
   PRESENTATION_DRAFT_RECOVERY_PROOFS,
@@ -223,6 +225,7 @@ interface PresentationLedger {
   getInput(scope: ConversationScope, runId: string): { prompt: string }
 }
 export interface PresentationSourceSnapshot {
+  researchSourceSelection?: ResearchSourceSelection
   binding: AgentWorkspaceBinding
   title: string
   revision: string
@@ -245,16 +248,6 @@ export interface PresentationTarget {
   session: Session
   documentId?: string
   conversationId?: string
-}
-export interface PipelineStageEvent {
-  readonly runId: string
-  readonly route: PresentationPipelineRoute
-  readonly stage: PresentationPipelineStage
-  readonly previousStage: PresentationPipelineStage | null
-  readonly degraded: boolean
-  readonly trigger: string
-  readonly timestamp: string
-  readonly metadata?: Readonly<Record<string, unknown>>
 }
 export interface AgentPresentationServiceOptions {
   ledger: PresentationLedger
@@ -315,10 +308,6 @@ export interface AgentPresentationServiceOptions {
 
   image2pptEditAttemptTimeoutMs?: number
   maxRepairRounds?: number
-
-  enforcePipelineStateMachine?: boolean
-
-  onPipelineStageChange?: (event: PipelineStageEvent) => void
 }
 
 export function checkNativeFormulaRendering(
@@ -401,6 +390,8 @@ export function checkNativeFormulaRendering(
   }
 }
 interface SourceRecord {
+  researchTables?: import('./presentation-source-tables').ParsedSourceTable[]
+  researchPassages?: { id: string; text: string; research: import('@neuprose/pipelines/slides').ResearchLocation }[]
   runId: string
   scope: ConversationScope
   source: PresentationSourceSnapshot
@@ -413,6 +404,7 @@ interface SourceRecord {
   destinationPath: string
   lockToken: string
   mode: 'native' | 'image-guided'
+  pageReferencesAvailable?: boolean
   modeReason?: string
   routingHash: string
   originalAssets: OriginalAssetRecord[]
@@ -420,8 +412,10 @@ interface SourceRecord {
 type OriginalAssetRecord = Omit<SourceAssetSnapshot, 'bytesBase64' | 'resourceId'> & {
   resourceId: string
   sourceResourceId: string
+  research?: import('@neuprose/pipelines/slides').ResearchLocation
 }
 interface AssetRecord {
+  research?: import('@neuprose/pipelines/slides').ResearchLocation
   resourceId: string
   runId: string
   path: string
@@ -485,6 +479,8 @@ interface NativeSampleRefinementRound {
 interface NativeSampleRecord {
   sampleSlideId?: string
   sampleSlideSemanticHash?: string
+  templateSha256?: string
+  templatePageIndex?: number
   sampleId: string
   runId: string
   planId: string
@@ -728,13 +724,13 @@ function exact(value: Record<string, unknown>, allowed: string[], path = '$') {
     )
 }
 
-const SCENE_AUTHORING_RULES = [
-  'KPI / metric cards (Slide 2 etc.) MUST use 3 equal-width horizontal cards side by side (gap>=18pt, compact card height 200-270pt, vertically centered in content zone) — NEVER copy the cover layout (left title + right stacked horizontal pills), NEVER copy the cover title onto Slide 2, NEVER nest tightly stacked boxes touching an outer border, and NEVER make 380pt+ hollow cards. Match the approved sample\'s card/caption rhythm (keep captions cleanly below shorter cards if the sample does, or stack compactly inside). Inside each card stack TWO type:"text" elements (paddingPt: 0..4): bold 44-50pt figure on top (free-form ID, box.height>=64pt) + 12-16pt gap + 13-15pt full exact-text fact:... label below.',
-  'Native tables (type:"table") on 960x540 pt canvas (keep every element within x>=28, x+width<=932, y>=24, y+height<=516 — NEVER place footer text at y>516 such as y=660): every row must have identical cell count equal to columnWidthsPt.length, sum(columnWidthsPt)===box.width, headerRows<=rows.length (only set headerFill/headerColor when headerRows>=1). Place required fact:... type:"text" elements cleanly ABOVE or BELOW the table at readable fontSizePt >= 11 (NEVER 1pt hidden text). Zero-duplication comparison tables: when separate fact:... requirements exist for dimensions or compared subjects, NEVER repeat isolated fact:... labels outside the table — put left-aligned dimension fact:... text boxes to the left of the table aligned with each row (native table holds only the 2 comparison columns without repeating column 1 dimensions), and place the 2 compared-subject fact:... text boxes as column header banners flush above those 2 columns (with table headerRows: 0 or short sub-headers only).',
-  'Explicit contrast & no placeholders: text on light backgrounds/cards (#FFFFFF/#F8FAFC/#F1F5F9/#E6FFFA) MUST use dark ink (#0F172A/#0F766E, NEVER #FFFFFF); set containerId for text inside colored shapes; never put internal IDs or placeholders like "card1", "rect1", or "TBD" inside decorative shapes.',
-  'Patch/Finalize order: omit draftId in draft_put_json({ kind: "scene-patch" }); pass baseSceneResourceId ONLY before first compilation and omit it once compiled; ALWAYS run whole-deck ppt_check(scope="deck") to obtain a current attestationId BEFORE calling ppt_finalize, then save with office_save. Stop-loss rule: once all slides pass visual-review (passed: true, no major defects) and deterministic checks succeed, if only advisory minor suggestions remain, proceed directly to ppt_check(scope="deck") -> ppt_publish_draft -> ppt_finalize -> office_save (or if host requires a targeted comparison, adjust only the specific minor point — NEVER redraw or overwrite passing slides).',
-] as const
+function excludesImageGeneration(prompt: string): boolean {
+  return /(?:不要|无需|不需要|不用|禁止|不调用|不使用)\s*(?:调用|使用)?\s*(?:生图|绘图|图像生成|图片生成|生成图片|生成图像|image\s+generation)|(?:do not|don't|never|no)\s+(?:use\s+)?(?:image generation|generate images?)/i.test(prompt)
+}
 
+function requestsSampleApproval(prompt: string): boolean {
+  return /(?:样张|樣張|样稿|樣稿|样例|預覽|预览).{0,20}(?:我确认|我確認|我审核|我審核|确认后|確認後|确认再|確認再)|(?:让我|讓我|等我|待我|给我|給我).{0,10}(?:确认|確認|审核|審核).{0,10}(?:样张|樣張|样稿|樣稿|预览|預覽)|\b(?:approve|confirm|review)\b.{0,25}\b(?:sample|preview)\b|\b(?:sample|preview)\b.{0,25}\b(?:my approval|my confirmation)\b/iu.test(prompt)
+}
 const proposalIdentifier = {
   type: 'string',
   minLength: 1,
@@ -753,6 +749,10 @@ const planProposalSchema = {
   $id: 'urn:neuprose:ppt-plan-proposal:1',
   type: 'object',
   properties: {
+    pageReferences: {
+      type: 'boolean',
+      description: 'Set true when this plan needs generated full-page visual references. Independent illustrations do not need this. Requires image generation and vision.',
+    },
     title: proposalText(512),
     slides: {
       type: 'array',
@@ -787,7 +787,7 @@ const planProposalSchema = {
             ...proposalText(64),
             enum: Object.values(SLIDE_LAYOUT_VARIANTS).flat(),
             description:
-              'Optional layout template (e.g. cover_magazine, three_column_cards, left_text_right_image, hero_big_number, chart_with_insight, bento_metrics_grid, two_column_comparison, timeline_horizontal, closing_summary_takeaways). Avoid consecutive duplicate layout variants on content slides.',
+              'Optional layout template (e.g. cover_magazine, three_column_cards, left_text_right_image, hero_big_number, chart_with_insight, bento_metrics_grid, two_column_comparison, timeline_horizontal, closing_summary_takeaways).',
           },
           visualIntent: {
             ...proposalText(500),
@@ -1164,12 +1164,14 @@ export function verifyGroundedPresentationPlan(
   record: Pick<
     SourceRecord,
     'prompt' | 'promptResourceId' | 'sourceResourceId' | 'source' | 'mode' | 'runId'
-  > & { originalAssets?: OriginalAssetRecord[] },
+  > & Pick<SourceRecord, 'researchPassages' | 'researchTables'> & { originalAssets?: OriginalAssetRecord[] },
   proposal: PresentationJson,
   policyOptions: { designQuality?: boolean; nativeVisualReview?: boolean } = {},
 ): VerifiedPresentationPlan {
   const input = object(proposal)
   exact(input, Object.keys(planProposalSchema.properties))
+  if (input.pageReferences !== undefined && typeof input.pageReferences !== 'boolean')
+    fail('DATA_INVALID', 'pageReferences must be a boolean')
   const title = string(input.title, planProposalSchema.properties.title.maxLength)
   if (
     !Array.isArray(input.slides) ||
@@ -1189,11 +1191,13 @@ export function verifyGroundedPresentationPlan(
   const sourceText = new Map([
     [record.promptResourceId, record.prompt],
     [record.sourceResourceId, record.source.text],
+    ...(record.researchPassages ?? []).map(p => [p.id, p.text] as [string, string]),
   ])
   const normalizedSourceText = new Map(
     [...sourceText].map(([sourceId, text]) => [sourceId, normalize(text)]),
   )
   const parsedTables = [
+    ...(record.researchTables ?? []),
     ...parsePresentationSourceTables(record.prompt, record.promptResourceId),
     ...(record.source.complete === true
       ? parsePresentationSourceTables(record.source.text, record.sourceResourceId)
@@ -1243,7 +1247,9 @@ export function verifyGroundedPresentationPlan(
           text = canonical.text
       }
     }
-    if (!(normalizedSourceText.get(sourceId) ?? '').includes(normalize(text))) {
+    if (record.researchPassages?.some(p => p.id === sourceId)
+        ? !containsResearchQuote(sourceText.get(sourceId)!, text)
+        : !(normalizedSourceText.get(sourceId) ?? '').includes(normalize(text))) {
       addClaimDiagnostic(`Claim ${claimId} is not an exact admitted source excerpt`)
       return null
     }
@@ -1346,14 +1352,21 @@ export function verifyGroundedPresentationPlan(
     /(?:使用|采用|保留|原样|复用|插入|嵌入|放入|use|preserve|keep).{0,24}(?:原图|原始图片|原始图像|原始logo|original\s+(?:image|logo|figure))|(?:原图|原始图片|原始图像|原始logo|original\s+(?:image|logo|figure)).{0,12}(?:保留|原样|嵌入|放入|使用)/i.test(
       promptWithoutOriginalExclusion,
     )
-  if (originalRequested && record.source.assetCoverage?.complete !== true)
+  // A named, individually verified figure can be reused without claiming that every
+  // image in every document has been discovered. An unqualified preserve-all request
+  // still needs whole-source coverage.
+  const namedOriginals = sourceAssets.filter(a => a.research && [a.research.anchor === 'image' ? basename(a.research.sourcePath) : undefined,
+    a.research.label && /(?:fig(?:ure)?\.?|图|圖|表|table)\s*[A-Z\d一二三四五六七八九十]/iu.test(a.research.label) ? a.research.label : undefined]
+    .some(label => label && label.length > 1 && record.prompt.includes(label)))
+  const onlyNamed = namedOriginals.length > 0 && !/(?:全部|所有|每[张幅張]|\b(?:all|every)\b)/i.test(record.prompt)
+  if (originalRequested && !onlyNamed && record.source.assetCoverage?.complete !== true)
     fail(
       'SOURCE_ASSET_REQUIRED',
       'Original image discovery is incomplete or unknown; inspect host asset omissions before continuing',
     )
   if (
     originalRequested &&
-    (!sourceAssets.length || sourceAssets.some((asset) => !assetIds.includes(asset.resourceId)))
+    (!sourceAssets.length || (onlyNamed ? namedOriginals : sourceAssets).some((asset) => !assetIds.includes(asset.resourceId)))
   )
     fail('SOURCE_ASSET_REQUIRED', 'The human task requires the admitted original source images')
   const slides = input.slides.map((raw: unknown, index: number) => {
@@ -1538,6 +1551,9 @@ export function verifyGroundedPresentationPlan(
         locator: record.sourceResourceId,
         snapshotRevision: record.source.revision,
       },
+      ...(record.researchPassages ?? []).map(p => ({ id: p.id, kind: 'document' as const,
+        label: basename(p.research.sourcePath) + ' (' + researchSourceRole(p.research.sourcePath, record.source.researchSourceSelection) + ')',
+        locator: p.research.sourcePath + ' · ' + p.research.anchor, snapshotRevision: p.research.sha256 })),
     ],
     claims,
     datasets,
@@ -1571,28 +1587,13 @@ export function verifyGroundedPresentationPlan(
   if (designValidation.errors.length) {
     fail('DATA_INVALID', designValidation.errors.join('; '))
   }
-  let previousBodyLayout: string | undefined
-  const resolvedSlides = slides.map((slide, index) => {
-    const resolvedVariant = inferSlideLayoutVariant(slide, index, slides.length, previousBodyLayout)
-    const isCoverOrClosing =
-      slide.pageType === 'cover' ||
-      slide.pageType === 'closing' ||
-      resolvedVariant.startsWith('cover_') ||
-      resolvedVariant.startsWith('closing_')
-    if (!isCoverOrClosing) previousBodyLayout = resolvedVariant
-    return {
-      ...slide,
-      layoutVariant: resolvedVariant,
-    }
-  })
   return {
     plan: {
       title,
       canvas,
       mode: record.mode,
-      slides: resolvedSlides,
-      designSpec: designValidation.designSpec,
-      ...(designValidation.warnings.length ? { designWarnings: designValidation.warnings } : {}),
+      slides,
+      ...(input.designSpec ? { designSpec: designValidation.designSpec } : {}),
       assets: sceneAssets,
       requiredNativeKinds: requestedPresentationNativeKinds(record.prompt),
     } as unknown as PresentationJson,
@@ -1665,8 +1666,13 @@ export function createAgentPresentationService(options: AgentPresentationService
   const store = createLedgerPresentationControlStore(options.ledger)
   const savePolicy = createPresentationSavePolicy({
     ledger: options.ledger,
+    currentUntitled(scope) {
+      const target = options.resolveCurrentTarget?.(scope)
+      return target?.workspaceId === scope.workspaceId && target.session.path === ''
+    },
     pipelineRecords: (runId) =>
-      ['plans', 'drafts', 'native-artifacts'].some((collection) =>
+      Boolean(store.get('native-samples', runId) || store.get('image-previews', runId)) ||
+      ['drafts', 'native-artifacts'].some((collection) =>
         store
           .list<{ rootTaskId?: string }>(collection)
           .some((record) => record.rootTaskId === runId),
@@ -1842,15 +1848,21 @@ export function createAgentPresentationService(options: AgentPresentationService
   const runAbort = new Map<string, AbortController>()
   const toolSignals = new Map<string, AbortSignal>()
 
-  const pipelineStageQueues = new Map<string, Promise<void>>()
-  const acquirePipelineStage = async (runId: string, signal: AbortSignal): Promise<() => void> => {
-    const previous = pipelineStageQueues.get(runId) ?? Promise.resolve()
+  const revisionBoundTools = new Set([
+    'ppt_register_plan', 'ppt_review_outline', 'ppt_create_draft', 'ppt_validate_scene',
+    'ppt_compile_scene', 'ppt_measure_layout', 'ppt_render', 'ppt_check', 'ppt_patch_scene',
+    'ppt_read_notes', 'ppt_publish_draft', 'ppt_finalize', 'office_save',
+    'ppt_prepare_native_sample', 'ppt_show_image_preview', 'ppt_assemble_scene_pages',
+  ])
+  const revisionQueues = new Map<string, Promise<void>>()
+  const acquireRevisionLock = async (runId: string, signal: AbortSignal): Promise<() => void> => {
+    const previous = revisionQueues.get(runId) ?? Promise.resolve()
     let release!: () => void
     const gate = new Promise<void>((resolve) => { release = resolve })
     const tail = previous.then(() => gate)
-    pipelineStageQueues.set(runId, tail)
+    revisionQueues.set(runId, tail)
     void tail.then(() => {
-      if (pipelineStageQueues.get(runId) === tail) pipelineStageQueues.delete(runId)
+      if (revisionQueues.get(runId) === tail) revisionQueues.delete(runId)
     })
     let onAbort: (() => void) | undefined
     try {
@@ -2067,12 +2079,12 @@ export function createAgentPresentationService(options: AgentPresentationService
     if (!direct && !referenced) fail('CAPABILITY_DENIED', 'Source authority binding mismatch')
     const prompt = options.ledger.getInput(runtime.scope, runtime.runId).prompt
     const config = settings(options.userData)
-    const explicitlyNoImage = /(?:不要|无需|不需要|不用|禁止|不调用|不使用)\s*(?:调用|使用)?\s*(?:生图|绘图|图像生成|图片生成|生成图片|生成图像|image\s+generation)/i.test(prompt)
+    const explicitlyNoImage = excludesImageGeneration(prompt)
     const requestedMode = runtime.options?.presentationMode ?? 'auto'
     let decision: ReturnType<typeof resolvePipelineRoute>
     try {
       decision = resolvePipelineRoute(
-        requestedMode === 'auto' && explicitlyNoImage ? 'native' : requestedMode,
+        explicitlyNoImage ? 'native' : requestedMode,
         {
           text: true,
           tools: true,
@@ -2089,7 +2101,7 @@ export function createAgentPresentationService(options: AgentPresentationService
     }
     const mode = {
       mode: decision.route,
-      ...(decision.degraded || requestedMode === 'auto' ? { reason: decision.reason } : {}),
+      ...(decision.degraded ? { reason: decision.reason } : {}),
     }
     const directory = resolve(options.projectDirectory?.(runtime.scope) ?? (
       typeof options.defaultSaveDirectory === 'function'
@@ -2162,29 +2174,13 @@ export function createAgentPresentationService(options: AgentPresentationService
       destinationPath,
       lockToken,
       mode: mode.mode,
+      pageReferencesAvailable: requestedMode === 'auto' && !explicitlyNoImage &&
+        imageGenerationAvailable(config) && mediaAnalysisAvailable(config),
       ...(mode.reason ? { modeReason: mode.reason } : {}),
       routingHash: routingHash(config),
       originalAssets,
     }
     options.ledger.putControl('presentation-sources', runtime.runId, record)
-    const existed = getPipelineState(store, runtime.runId)
-    const pipelineState = initPipelineRun(store, {
-      runId: runtime.runId,
-      route: decision.route,
-      degraded: decision.degraded,
-      routeReason: decision.reason,
-    })
-    if (!existed) {
-      options.onPipelineStageChange?.({
-        runId: runtime.runId,
-        route: pipelineState.route,
-        stage: pipelineState.currentStage,
-        previousStage: null,
-        degraded: pipelineState.degraded,
-        trigger: 'intake',
-        timestamp: pipelineState.updatedAt,
-      })
-    }
     return record
   }
   const sourceRecord = (runtime: RuntimeToolContext): Promise<SourceRecord> => {
@@ -2200,105 +2196,34 @@ export function createAgentPresentationService(options: AgentPresentationService
     }
     return load
   }
+  type LabTemplate = { artifact: string; sha256: string; sourcePath: string; widthPt: number; heightPt: number }
+  const templateDetails = async (runId: string, pageCount: number) => {
+    const pinned = store.get<LabTemplate>('lab-templates', runId)
+    if (!pinned) return {}
+    const bytes = readFileSync(pinned.artifact)
+    if (sha(bytes) !== pinned.sha256) fail('QA_STALE', 'The pinned lab template changed')
+    return { template: { sourcePath: pinned.sourcePath, sha256: pinned.sha256, ...readTemplateGeometry(await openPptx(bytes), pageCount) } }
+  }
+  const templateDeps = (runId: string) => {
+    const resolveDatasetSource = (id: string) => store.get<import('@neuprose/pipelines/slides').ResearchLocation>('dataset-evidence', runId + ':' + id)
+
+    const resolveWordEquation = (page: string, element: string) => store.get<{ omml: string; research: import('@neuprose/pipelines/slides').ResearchLocation }>(
+      'word-equations', JSON.stringify([runId, page, element]))
+    const pageSources = store.get<Record<string, import('@neuprose/pipelines/slides').SlideSourceExcerpt[]>>('research-page-sources', runId) ?? {}
+    const pinned = store.get<LabTemplate>('lab-templates', runId)
+    const source = options.ledger.getControl<SourceRecord>('presentation-sources', runId)
+    const resolveClaimSource = (id: string) => source?.researchPassages?.find(p => p.id === id)?.research
+    const academicNotes = !!pinned || !!source?.researchPassages?.length || Object.keys(pageSources).length > 0 || !!source?.originalAssets.some(a => a.research) ||
+      !!source?.source.datasets?.some(d => resolveDatasetSource(d.id))
+    if (!pinned) return { resolveDatasetSource, resolveWordEquation, resolveClaimSource, pageSources, academicNotes }
+    const bytes = readFileSync(pinned.artifact)
+    if (sha(bytes) !== pinned.sha256) fail('QA_STALE', 'The pinned lab template changed')
+    return { templateBytes: bytes, resolveDatasetSource, resolveWordEquation, resolveClaimSource, pageSources, academicNotes }
+  }
   const sourceFor = (runId: string) => {
     const record = options.ledger.getControl<SourceRecord>('presentation-sources', runId)
     if (!record) fail('UNKNOWN_RESOURCE', 'No source snapshot is pinned for this run')
     return record
-  }
-  const ensurePipelineState = (runId: string): PresentationPipelineState => {
-    const existing = getPipelineState(store, runId)
-    if (existing) return existing
-    const src = sourceFor(runId)
-    return initPipelineRun(store, {
-      runId,
-      route: src.mode,
-      degraded: src.mode === 'native' && Boolean(src.modeReason),
-      routeReason: src.modeReason ?? `Initialized ${src.mode} pipeline`,
-    })
-  }
-  const syncPipelineStage = (
-    runId: string,
-    targetStage: PresentationPipelineStage,
-    trigger: string,
-    stageOpts: { allowSkipOptional?: boolean; metadata?: Record<string, unknown>; validateOnly?: boolean } = {},
-  ): PresentationPipelineState => {
-    const before = ensurePipelineState(runId)
-    const transitionStore = stageOpts.validateOnly
-      ? { get: store.get.bind(store), put: () => {} }
-      : store
-    const emitIfChanged = (after: PresentationPipelineState) => {
-      if (!stageOpts.validateOnly && after.currentStage !== before.currentStage) {
-        options.onPipelineStageChange?.({
-          runId,
-          route: after.route,
-          stage: after.currentStage,
-          previousStage: before.currentStage,
-          degraded: after.degraded,
-          trigger,
-          timestamp: after.updatedAt,
-          ...(stageOpts.metadata ? { metadata: stageOpts.metadata } : {}),
-        })
-      }
-      return after
-    }
-    if (options.enforcePipelineStateMachine === true) {
-      try {
-        return emitIfChanged(
-          advancePipelineStage(transitionStore, runId, targetStage, {
-            trigger,
-            allowSkipOptional: stageOpts.allowSkipOptional,
-            metadata: stageOpts.metadata,
-          }),
-        )
-      } catch (error) {
-        if (error instanceof PipelineStageViolationError) {
-          throw Object.assign(
-            new RuntimeError('PIPELINE_STAGE_VIOLATION', error.message, 'none'),
-            {
-              currentStage: error.currentStage,
-              expectedNextStages: error.expectedNextStages,
-              requestedStage: error.requestedStage,
-              route: error.route,
-              detail: error.detail,
-            },
-          )
-        }
-        throw error
-      }
-    }
-
-    try {
-      return emitIfChanged(
-        advancePipelineStage(transitionStore, runId, targetStage, {
-          trigger,
-          allowSkipOptional: true,
-          metadata: stageOpts.metadata,
-        }),
-      )
-    } catch (error) {
-      if (!(error instanceof PipelineStageViolationError)) throw error
-      const ordered = stagesForRoute(before.route)
-      const currentIdx = ordered.indexOf(before.currentStage)
-      const targetIdx = ordered.indexOf(targetStage)
-      if (targetIdx > currentIdx) {
-        let cursor = before
-        for (let idx = currentIdx + 1; idx <= targetIdx; idx++) {
-          const stepStage = ordered[idx]!
-          try {
-            cursor = advancePipelineStage(transitionStore, runId, stepStage, {
-              trigger: idx === targetIdx ? trigger : `${trigger}:auto-track`,
-              allowSkipOptional: true,
-              ...(idx === targetIdx && stageOpts.metadata ? { metadata: stageOpts.metadata } : {}),
-            })
-          } catch {
-
-            break
-          }
-        }
-        return emitIfChanged(cursor)
-      }
-      return before
-    }
   }
   const targetFor = (runId: string, workspaceId: string) => {
     let target = targetByRun.get(runId)?.get(workspaceId)
@@ -2354,16 +2279,15 @@ export function createAgentPresentationService(options: AgentPresentationService
       return { state: 'conflict', code: 'REVISION_CONFLICT', detail: 'The live sample workspace changed after the current draft revision' }
     return { state: 'current', draft }
   }
-  const approvedCoverGuidance = 'For the cover Scene, faithfully preserve the approved live sample’s main title font size and scale, right-side focal panel proportion, and accent rule. Do not shrink the title or omit the rule.'
-  const sampleDraftNext = (progress: ReturnType<typeof sampleDraftProgress>) => {
+  const sampleDraftStatus = (progress: ReturnType<typeof sampleDraftProgress>) => {
     if (progress.state === 'current')
       return {
         draftId: progress.draft.draftId,
         draftRevision: String(progress.draft.revision),
-        next: 'The full-deck draft already exists. Continue this draft and its current revision; do not create another draft.',
+        next: 'Repeated requests for this approved sample reuse the current draft and do not create another draft.',
       }
     if (progress.state === 'conflict') fail(progress.code, progress.detail)
-    return { next: 'This sample is already approved. Call ppt_create_draft with mode="new" and this planId. ' + approvedCoverGuidance }
+    return {}
   }
   const outlineSlides = (plan: RegisteredPresentationPlan): OutlineRevisionSlide[] => {
     const slides = (object(plan.plan).slides ?? []) as OutlineRevisionSlide[]
@@ -3037,12 +2961,10 @@ export function createAgentPresentationService(options: AgentPresentationService
       if (currentDraft.mode === 'new' && !validRefinementSubject)
         fail('QA_STALE', 'The native refinement state is invalid for this draft')
       const sample = approvedSampleReference(context.runId)
-      const skipSample = /(?:不要|无需|不需要|不用|跳过)\s*(?:再)?\s*(?:样张|样例|预览|确认)/i.test(source.prompt)
-      const sampleExpected = !!sample || (options.requireCreationReview === true && currentDraft?.mode === 'new' && !skipSample)
       const sampleReference = sample?.state === 'available' && sample.currentPlanId === currentDraft?.planId
         ? { bytes: sample.bytes, mime: 'image/png', identityHash: sample.identityHash, slideId: sample.slideId,
             strictSamePage: sample.approvedPlanId === currentDraft.planId }
-        : sampleExpected ? null : undefined
+        : sample ? null : undefined
       const signal = signalFor(context.runId, toolSignals.get(`${context.runId}:${context.operationKey}`))
       const assertCurrent = () => {
         active(context.runId)
@@ -3182,7 +3104,6 @@ export function createAgentPresentationService(options: AgentPresentationService
           pages: reviewedPages,
           ...(refinement ? { refinements: refinement.decisions.filter((item) => item.needsRefinement) } : {}),
           ...(!routeMatches ? { unavailableReason: 'model-route-changed' } : {}),
-          instruction: 'For every failed page, repair the actual editable Scene using the original visual findings, then recompile, render and review. A changed image alone does not prove improvement: the host compares before and after against the original advice. If the comparison limit is reached, ask the user for direction rather than repeatedly retrying. A missing baseline or unavailable comparison is not a pass.',
         }),
       })
     } else if (source.mode === 'image-guided' && finalPageImages?.length) {
@@ -3358,6 +3279,7 @@ export function createAgentPresentationService(options: AgentPresentationService
           imageHealthy: imageReady,
           visionHealthy: visionReady,
           route: record.mode,
+          pageReferencesAvailable: record.mode === 'image-guided' || !!record.pageReferencesAvailable,
           degraded: record.mode === 'native' && Boolean(record.modeReason),
           stylePresetCount: SLIDE_STYLE_PRESET_IDS.length,
           mode: record.mode,
@@ -3395,42 +3317,17 @@ export function createAgentPresentationService(options: AgentPresentationService
           sourceDocumentId: record.source.binding.documentId,
           sourceRevision: record.source.revision,
           sourceReferenceId: record.source.sourceReferenceId,
+          authoringContracts: {
+            tool: 'ppt_get_contract',
+            kinds: [
+              { kind: 'plan-proposal', version: '1.0' },
+              { kind: 'scene', version: '2.0' },
+              { kind: 'scene-patch', version: '1.0' },
+            ],
+          },
           mode: record.mode,
           modeReason: record.modeReason,
-          pipelineState: getPipelineState(store, call.runId),
-          recommendedStyleDirections: recommendStyleDirections(record.prompt, 3),
           ...(saveMode ? { saveMode } : {}),
-          ...(saveMode === 'current-native'
-            ? {
-                nativeEditWorkflow: [
-                  'Edit or append slides directly in the current presentation using slides_read and slides_apply_txn.',
-                  'Call office_save with {} when done. Do NOT call draft_put_json, ppt_register_plan, or other ppt_* pipeline tools because this task uses direct current-native saving ({}).',
-                ],
-              }
-            : options.requireCreationReview
-              ? {
-                  creationWorkflow:
-                    record.mode === 'image-guided'
-                      ? [
-                          'Register a grounded plan with non-repeating adjacent body layouts. Default to the first fitting recommendedStyleDirections preset; confirm style on visible images, not in a text-only poll.',
-                          'Do not load the Scene contract, native-layout.md or qa-repair.md before preview approval.',
-                          'Immediately generate 1-2 representative mockups in parallel with image_generate(specification.auditMockup=true); the host describes each as it finishes. Repair explicit audit failures before preview.',
-                          'For 3+ slide decks, call ppt_show_image_preview with stage="style-sample" and ppt_review_image_preview to lock visual style with the user before generating remaining slides.',
-                          'Generate all remaining slides in one parallel turn with specification.auditMockup=true and specification.referenceImageResourceIds set to the locked styleAnchorResourceIds (if the configured image model supports references).',
-                          'Call ppt_show_image_preview with stage="full-deck" covering all slides in order, then call ppt_review_image_preview and wait for user approval before editable conversion.',
-                          image2pptWorkflow
-                            ? 'After approval, follow the reconstruction route returned by ppt_review_image_preview. Assign page analysis to real teammates, compare their proposals with the approved references, and publish only after the actual editable deck passes its checks.'
-                            : 'After approval, describe each accepted page, use page subagents to propose editable objects, and validate and publish only a verified deck.',
-                        ]
-                      : [
-                          'Register the grounded plan with varied body layouts and the first fitting recommendedStyleDirections preset. Include the fine-grained claimIds for each page in the initial proposal. Do not ask for a text-only style selection when the request already gives direction or asks to see a sample.',
-                          'Immediately call ppt_prepare_native_sample with the returned planId. Build the editable specimen in one slides_apply_txn (background, focal geometry, rule/cards, title and supporting text), then call ppt_review_native_sample. Read the Scene contract and native-layout.md only when compiling the full Scene. Keep every slide title box strictly above the content card area: title boxes must be no more than 18% of slide height, and content cards must start at or below the 24% mark measured from the top of the slide. NEVER overlap title text with card borders or oversized KPI numbers. When calling slides_adjust_element_box, pass plain numbers for ALL coordinate and dimension parameters; NEVER pass percentage strings containing "%".',
-                          'Stage 6 (compile): after ppt_create_draft, write, validate, and compile Scene 2.0 against that same planId instead of calling ppt_register_plan again. Create a complete, source-grounded editable Scene for all planned pages with deliberate page-specific composition, hierarchy and contrast; use real content rather than labels for internal workflow or preview. When the admitted source contains trustworthy quantitative results relevant to the page, use editable native text and shapes to emphasize key figures with their units and a small number of meaningful, source-supported comparisons. Use hierarchy and whitespace for visual focus, tailoring the composition to the page purpose instead of imposing a fixed card template. Use charts only for a trusted dataset already bound to the plan; never invent data. Validate and measure the complete Scene. Compile the first page with targetSlideIds so its draft preview appears, then compile the remaining pages in small sequential groups in plan order, always using the latest draft revision returned by the preceding compile. Do not compile groups concurrently against the same expected revision.',
-                          'Stage 7 (visual refinement): render the real native pages with ppt_render, inspect the per-page visual-review findings, and repair the actual editable Scene with ppt_patch_scene or a revised complete Scene. Recompile, render and visually review the changed pages again before ppt_check. Use local illustrations only when helpful and preserve native editable text, tables and charts. A missing visual reviewer is not a pass.',
-                          'Stage 8-9 (notes -> publish-save): ensure 100-250 character speaker notes per slide, verify with ppt_read_notes, then ppt_publish_draft, ppt_finalize, office_save, and ppt_inspect(layer="saved-file").',
-                        ],
-                }
-              : {}),
           sources: [
             {
               resourceId: record.promptResourceId,
@@ -3446,9 +3343,14 @@ export function createAgentPresentationService(options: AgentPresentationService
               hash: record.sourceHash,
               length: record.source.text.length,
             },
+            ...(record.researchPassages ?? []).map(p => ({ resourceId: p.id, kind: 'document', hash: sha(p.text), sourceSha256: p.research.sha256,
+              length: p.text.length, locator: p.research.anchor, document: basename(p.research.sourcePath) })),
           ],
+          researchSourceSelection: record.source.researchSourceSelection ?? { mainManuscript: null, references: [] },
+          ...(call.options?.researchPresentation ? { researchPresentation: call.options.researchPresentation } : {}),
           datasets: record.source.datasets ?? [],
           sourceTables: [
+            ...(record.researchTables ?? []),
             ...parsePresentationSourceTables(record.prompt, record.promptResourceId),
             ...parsePresentationSourceTables(record.source.text, record.sourceResourceId),
           ].map((entry) => entry.table),
@@ -3467,38 +3369,6 @@ export function createAgentPresentationService(options: AgentPresentationService
             ],
           },
           destinationResourceId: record.destinationResourceId,
-          planProposal: {
-            title: 'string',
-            slides: [
-              {
-                id: 'slide-1',
-                title: 'string',
-                purpose: 'string',
-                claimIds: ['claim-1'],
-                datasetIds: [],
-                assetIds: [],
-              },
-            ],
-            claims: [
-              {
-                id: 'claim-1',
-                text: 'exact admitted source excerpt',
-                sourceId: 'source',
-              },
-            ],
-            datasetIds: [],
-            assetIds: [],
-            canvas: { width: 960, height: 540, unit: 'pt' },
-          },
-          sceneSchema: '2.0',
-          authoringContracts: {
-            tool: 'ppt_get_contract',
-            kinds: [
-              { kind: 'plan-proposal', version: '1.0' },
-              { kind: 'scene', version: '2.0' },
-              { kind: 'scene-patch', version: '1.0' },
-            ],
-          },
           plans: store
             .list<RegisteredPresentationPlan>('plans')
             .filter((p) => p.rootTaskId === call.runId),
@@ -3513,7 +3383,7 @@ export function createAgentPresentationService(options: AgentPresentationService
             ? record.prompt
             : resourceId === record.sourceResourceId
               ? record.source.text
-              : fail('UNKNOWN_RESOURCE', 'Use "request" for the current user request or "source" for the current document')
+              : record.researchPassages?.find(p => p.id === resourceId)?.text ?? fail('UNKNOWN_RESOURCE', 'Source is not authorized')
         const range = object(input.range)
         exact(range, ['offset', 'limit'])
         const offset = range.offset ?? 0,
@@ -3538,7 +3408,7 @@ export function createAgentPresentationService(options: AgentPresentationService
           hash:
             resourceId === record.promptResourceId
               ? record.promptHash
-              : record.sourceHash,
+              : resourceId === record.sourceResourceId ? record.sourceHash : sha(text),
         }
       },
       async office_find(input, _context, call) {
@@ -3552,7 +3422,7 @@ export function createAgentPresentationService(options: AgentPresentationService
               ? record.prompt
               : resourceId === record.sourceResourceId
                 ? record.source.text
-                : fail('UNKNOWN_RESOURCE', 'Source is not authorized')
+                : record.researchPassages?.find(p => p.id === resourceId)?.text ?? fail('UNKNOWN_RESOURCE', 'Source is not authorized')
           let start = 0
           for (let count = 0; count < 100; count++) {
             const offset = text.indexOf(input.query, start)
@@ -3583,8 +3453,9 @@ export function createAgentPresentationService(options: AgentPresentationService
       },
       async image_generate(input, context, call) {
         const record = await sourceRecord(call)
-        if (record.mode !== 'image-guided')
-          fail('MODEL_CAPABILITY_MISSING', 'Native mode does not generate page mockups')
+        if (record.mode !== 'image-guided' && (input.purpose === 'mockup' ||
+            call.options?.presentationMode === 'native' || excludesImageGeneration(record.prompt)))
+          fail('CAPABILITY_DENIED', 'Page mockups require image guidance and image generation must be permitted')
         const plan = runtime.lifecycle.getPlan(context, input.planId),
           spec = object(input.specification)
         exact(
@@ -3633,17 +3504,7 @@ export function createAgentPresentationService(options: AgentPresentationService
             if (picked.length) return picked.slice(0, 2)
           }
 
-          const anchorSlideIds = plan.orderedSlideIds
-            .slice(0, Math.min(2, plan.orderedSlideIds.length))
-            .filter((slideId) => slideId !== input.slideId)
-          const describedIds: string[] = []
-          for (const slideId of anchorSlideIds) {
-            const desc = store.get<InterpretedReference>('image-descriptions', `${call.runId}:${slideId}`)
-            if (desc && desc.planId === input.planId && validAsset(desc.resourceId)) {
-              describedIds.push(desc.resourceId)
-            }
-          }
-          return describedIds.slice(0, 2)
+          return []
         }
         const referenceIds =
           explicitReferenceIds.length > 0 ? explicitReferenceIds : resolveAutoStyleReferenceIds()
@@ -3789,7 +3650,7 @@ export function createAgentPresentationService(options: AgentPresentationService
           return { ...view, referenceRegistered: audit.referenceRegistered,
             ...(audit.aestheticReview
               ? { aestheticReview: audit.aestheticReview, auditStatus: 'reviewed' }
-              : { auditStatus: 'verdict-unavailable', next: 'Retry image_describe on this resource before showing the preview.' }) }
+              : { auditStatus: 'verdict-unavailable' }) }
         }
         const existing = store
           .list<AssetRecord>('assets')
@@ -3812,50 +3673,6 @@ export function createAgentPresentationService(options: AgentPresentationService
           return assetView(asset)
         }
         const generation = (async () => {
-          const representatives = plan.orderedSlideIds.slice(
-            0,
-            Math.min(2, plan.orderedSlideIds.length),
-          )
-
-          const approvedStyle = store.get<ImagePreviewRecord>('image-previews', call.runId)
-          const styleAnchored =
-            approvedStyle?.planId === input.planId &&
-            (approvedStyle.state === 'style-approved' || approvedStyle.state === 'approved' ||
-              Boolean(approvedStyle.styleAnchorResourceIds?.length))
-          if (
-            input.purpose === 'mockup' &&
-            input.slideId &&
-            !styleAnchored &&
-            !representatives.includes(input.slideId) &&
-            representatives.some(
-              (slideId) => !store.get('image-descriptions', `${call.runId}:${slideId}`),
-            )
-          )
-            fail(
-              'REFERENCE_DIRECTION_PENDING',
-              'Generate and interpret the 1-2 representative pages before generating the remaining page mockups',
-            )
-          if (
-            options.requireCreationReview &&
-            input.purpose === 'mockup' &&
-            input.slideId &&
-            plan.orderedSlideIds.length >= 3 &&
-            !representatives.includes(input.slideId)
-          ) {
-            const currentPreview = store.get<ImagePreviewRecord>('image-previews', call.runId)
-            const styleConfirmed =
-              currentPreview?.planId === input.planId &&
-              (currentPreview.state === 'style-approved' ||
-                currentPreview.state === 'approved' ||
-                (currentPreview.state === 'feedback' &&
-                  Boolean(currentPreview.styleAnchorResourceIds?.length)))
-            if (!styleConfirmed) {
-              fail(
-                'REFERENCE_DIRECTION_PENDING',
-                'For 3+ slide decks, call ppt_show_image_preview(stage="style-sample") and ppt_review_image_preview to confirm visual style with the user before generating remaining slides.',
-              )
-            }
-          }
           const { asset } = await invokeConfiguredImageGeneration({
             runId: call.runId,
             signal: call.signal,
@@ -4041,10 +3858,12 @@ export function createAgentPresentationService(options: AgentPresentationService
               return {
                 bytes,
                 mime: asset.mime as any,
+                ...(asset.research ? { research: asset.research } : {}),
                 ...(asset.cropSource ? { cropSource: asset.cropSource } : {}),
               }
             },
             ...options.compilerDeps?.(context),
+            ...templateDeps(context.runId),
           },
         )
         if (candidate) {
@@ -4338,9 +4157,19 @@ export function createAgentPresentationService(options: AgentPresentationService
       async verifyPlan(context, proposal) {
         const source = sourceFor(context.runId)
         try {
-          return verifyGroundedPresentationPlan(source, proposal, {
-            designQuality: options.enforceDesignQuality ?? options.requireCreationReview === true,
-            nativeVisualReview: options.enforceNativeVisualReview ?? options.requireCreationReview === true,
+          const template = store.get<LabTemplate>('lab-templates', context.runId)
+          const references = object(proposal).pageReferences === true
+          if (references && source.mode !== 'image-guided') {
+            if (!source.pageReferencesAvailable || template)
+              fail('CAPABILITY_DENIED', 'Full-page references require available image and vision tools, permission and no native template')
+            if (store.list<RegisteredPresentationPlan>('plans').some(plan => plan.rootTaskId === context.runId))
+              fail('REVISION_CONFLICT', 'A registered plan already binds the reference checks for this task')
+          }
+          const proposed = template ? { ...object(proposal), canvas: { width: template.widthPt, height: template.heightPt, unit: 'pt' } } : proposal
+          return verifyGroundedPresentationPlan(references ? { ...source, mode: 'image-guided' } : source, proposed, {
+            designQuality: options.enforceDesignQuality === true,
+            nativeVisualReview: options.enforceNativeVisualReview ??
+              (options.requireCreationReview === true && mediaAnalysisAvailable(settings(options.userData))),
           })
         } catch (error) {
           const attempt = planValidationAttempts.get(`${context.runId}:${context.operationKey}`)
@@ -4495,10 +4324,12 @@ export function createAgentPresentationService(options: AgentPresentationService
             return {
               bytes,
               mime: asset.mime as any,
+                ...(asset.research ? { research: asset.research } : {}),
               ...(asset.cropSource ? { cropSource: asset.cropSource } : {}),
             }
           },
           ...overridden,
+          ...templateDeps(context.runId),
         }
       },
       renderChecks: renderWithRepairEvidence,
@@ -4506,7 +4337,7 @@ export function createAgentPresentationService(options: AgentPresentationService
       savePolicy: (context) => savePolicy.read(context).mode,
       saveCurrentNative: options.saveCurrentNative,
       requiresSavedArtifact(runId) {
-        return !/(?:只.*预览|不要.*保存|先.*看稿|preview\s+only)/i.test(sourceFor(runId).prompt)
+        return !presentationSaveExcluded(sourceFor(runId).prompt)
       },
     })
     runtime.lifecycle.setDraftTargetResolver((context, input) => {
@@ -4913,10 +4744,253 @@ export function createAgentPresentationService(options: AgentPresentationService
         runtime = await createRuntime(target)
         factory.set(key, runtime)
       }
+      const registerResearchPicture = (context: RuntimeToolContext, pinned: SourceRecord, asset: Readonly<SourceAssetSnapshot>, data: Uint8Array,
+        research: import('@neuprose/pipelines/slides').ResearchLocation) => {
+          const current = sourceFor(context.runId)
+          let original = current.originalAssets.find(item => item.sourceResourceId === asset.resourceId &&
+            item.research?.sourcePath === research.sourcePath && item.research.anchor === research.anchor && item.research.label === research.label)
+          if (!original) {
+            if (current.originalAssets.length >= 1000 || current.originalAssets.reduce((n, a) => n + a.byteLength, asset.byteLength) > 128 * 1024 * 1024)
+              fail('PAYLOAD_LIMIT', 'Original source image budget exceeded')
+            const resourceId = randomUUID(), path = join(artifacts, resourceId + '.source-image')
+            const { bytesBase64: _base64, resourceId: sourceResourceId, ...metadata } = asset
+            original = { ...metadata, resourceId, sourceResourceId, research }
+            writeFileSync(path, data, { flag: 'wx', mode: 0o600 })
+            store.put<AssetRecord>('assets', resourceId, { resourceId, runId: context.runId, path, sha256: asset.sha256,
+              mime: asset.mime, width: asset.width, height: asset.height, purpose: 'original-source',
+              research,
+              semanticSource: asset.semanticSource, cropSource: asset.cropSource, preserveOriginal: true })
+            current.originalAssets.push(original)
+            options.ledger.putControl('presentation-sources', context.runId, current)
+            pinned.originalAssets = current.originalAssets
+          }
+        return original.resourceId
+      }
+      const selectedResearchPath = (context: RuntimeToolContext, path: unknown) => {
+        const basket = context.options?.researchPresentation
+        if (basket) {
+          if (typeof path !== 'string' || path.includes('\\') || path.includes(':') ||
+              path.split('/').some(part => !part || part === '.' || part === '..'))
+            fail('CAPABILITY_DENIED', 'Use a project-relative path from the research basket')
+          const inFolder = basket.sourceDirectories?.some(dir => dir === '.' || path.startsWith(dir + '/'))
+          if (!inFolder && !basket.sourcePaths.includes(path))
+            fail('CAPABILITY_DENIED', 'Use a source from the selected research basket')
+        }
+        return path
+      }
+      const imageFileTool: RuntimeToolDefinition = {
+        name: 'ppt_import_research_image', effect: 'read',
+        description: 'Register an original PNG, JPEG, BMP, WebP or GIF from the selected research folder. Returns exact byte hash and assetId; never recompress or redraw the image.',
+        inputSchema: { type: 'object', required: ['path'], additionalProperties: false,
+          properties: { path: { type: 'string', maxLength: 512 } } },
+        async execute(input, context) {
+          if (!samePresentationScope(target, context.scope)) fail('CAPABILITY_DENIED', 'Wrong presentation scope')
+          const pinned = await sourceRecord(context)
+          if (pinned.mode !== 'native') fail('CAPABILITY_DENIED', 'Research images require the native route')
+          const ext = typeof input.path === 'string' && /\.(jpe?g|png|gif|bmp|webp)$/i.exec(input.path)?.[1]?.toLowerCase()
+          if (ext !== 'jpg' && ext !== 'jpeg' && ext !== 'webp' && ext !== 'bmp' && ext !== 'gif' && ext !== 'png')
+            fail('INVALID_ARGUMENT', 'Unsupported source image format')
+          const file = await readResearchFile(() => options.projectDirectory?.(context.scope), selectedResearchPath(context, input.path), `.${ext}`)
+          const digest = sha(file.bytes), label = basename(file.sourcePath).slice(0, 128)
+          const asset = researchPictureAsset({ data: file.bytes, resourceId: 'source-asset:' + digest.slice(0, 48),
+            documentKind: 'image', documentId: file.sourcePath, revision: digest, label })
+          file.verify()
+          active(context.runId)
+          if (context.signal.aborted) throw new RuntimeError('TASK_STOPPING', 'The presentation task was cancelled')
+          const evidence = { sourcePath: file.sourcePath, sha256: digest, anchor: 'image', label }
+          return { assetId: registerResearchPicture(context, pinned, asset, file.bytes, evidence), evidence, width: asset.width, height: asset.height }
+        },
+      }
+      const wordFigureTool: RuntimeToolDefinition = {
+        name: 'ppt_import_word_figure', effect: 'read',
+        description: 'Register original Word picture bytes by path, zero-based paragraph and picture SHA-256 from folder_inspect_word_sources. Returns the image assetId for the native plan; no re-encoding.',
+        inputSchema: { type: 'object', required: ['path', 'paragraph', 'figureSha256', 'sourceSha256'], additionalProperties: false,
+          properties: { path: { type: 'string', maxLength: 512 }, paragraph: { type: 'integer', minimum: 0 },
+            figureIndex: { type: 'integer', minimum: 0 }, sourceSha256: { type: 'string', pattern: '^[0-9a-f]{64}$' }, figureSha256: { type: 'string', pattern: '^[0-9a-f]{64}$' } } },
+        async execute(input, context) {
+          if (!samePresentationScope(target, context.scope)) fail('CAPABILITY_DENIED', 'Wrong presentation scope')
+          const pinned = await sourceRecord(context)
+          if (pinned.mode !== 'native') fail('CAPABILITY_DENIED', 'Word source images require the native route')
+          const file = await readResearchFile(() => options.projectDirectory?.(context.scope), selectedResearchPath(context, input.path),
+            typeof input.path === 'string' && /\.doc$/i.test(input.path) ? '.doc' : '.docx')
+          if (sha(file.bytes) !== input.sourceSha256) fail('REVISION_CONFLICT', 'Word source changed since indexing')
+          const word = await (await import('./research-word-source')).inspectResearchWord(file.sourcePath, file.bytes)
+          file.verify()
+          active(context.runId)
+          if (context.signal.aborted) throw new RuntimeError('TASK_STOPPING', 'The presentation task was cancelled')
+          const matches = word.figures.filter(f => f.paragraph === input.paragraph && f.sha256 === input.figureSha256 &&
+            (input.figureIndex === undefined || input.figureIndex === f.figureIndex))
+          if (matches.length !== 1) fail('SOURCE_UNVERIFIED', 'Select a unique Word picture by paragraph, figureIndex and hash')
+          const figure = matches[0]!
+          const label = (figure.caption || figure.section || figure.part).slice(0, 128)
+          const asset = researchPictureAsset({ data: figure.data, resourceId: 'source-asset:' + sha(JSON.stringify([word.sha256, figure.paragraph, figure.part])).slice(0, 48),
+            documentKind: 'docs', documentId: file.sourcePath, revision: word.sha256, label })
+          const evidence = { sourcePath: file.sourcePath, sha256: word.sha256, anchor: 'block: ' + figure.paragraph, label }
+          return { assetId: registerResearchPicture(context, pinned, asset, figure.data, evidence), evidence, width: asset.width, height: asset.height }
+        },
+      }
+      const wordTableTool: RuntimeToolDefinition = {
+        name: 'ppt_import_word_table', effect: 'read',
+        description: 'Bind original Word table cells by inspected paragraph and tableIndex. Use the returned exact rawRows, tableId and sourceId for native table row claims.',
+        inputSchema: { type: 'object', additionalProperties: false, required: ['path', 'paragraph', 'tableIndex', 'sourceSha256'],
+          properties: { path: { type: 'string', maxLength: 512 }, paragraph: { type: 'integer', minimum: 0 },
+            tableIndex: { type: 'integer', minimum: 0 }, sourceSha256: { type: 'string', pattern: '^[0-9a-f]{64}$' } } },
+        async execute(input, context) {
+          if (!samePresentationScope(target, context.scope)) fail('CAPABILITY_DENIED', 'Wrong presentation scope')
+          const pinned = await sourceRecord(context)
+          if (pinned.mode !== 'native') fail('CAPABILITY_DENIED', 'Word tables require the native route')
+          const file = await readResearchFile(() => options.projectDirectory?.(context.scope), selectedResearchPath(context, input.path),
+            typeof input.path === 'string' && /\.doc$/i.test(input.path) ? '.doc' : '.docx')
+          if (sha(file.bytes) !== input.sourceSha256) fail('SOURCE_UNVERIFIED', 'Inspect the current Word source')
+          const word = await (await import('./research-word-source')).inspectResearchWord(file.sourcePath, file.bytes)
+          const sourceId = 'research:' + sha(JSON.stringify([file.sourcePath, word.sha256, input.paragraph, input.tableIndex])).slice(0, 40)
+          const { prepareResearchWordTable } = await import('./research-word-table')
+          let prepared: ReturnType<typeof prepareResearchWordTable>
+          try { prepared = prepareResearchWordTable(word, Number(input.paragraph), Number(input.tableIndex), sourceId) }
+          catch (error) { fail('SOURCE_UNVERIFIED', error instanceof Error ? error.message : 'Word table could not be read') }
+          const { parsed, research } = prepared
+          file.verify()
+          active(context.runId)
+          if (context.signal.aborted) throw new RuntimeError('TASK_STOPPING', 'The presentation task was cancelled')
+          const current = sourceFor(context.runId), tables = current.researchTables ?? [], passages = current.researchPassages ?? []
+          if (!tables.some(t => t.table.id === parsed.table.id)) {
+            const text = parsed.rawRows.join('\n')
+            if (tables.length >= 32 || passages.length >= 512 || text.length > 200000) fail('PAYLOAD_LIMIT', 'Word table budget exceeded')
+            current.researchTables = [...tables, parsed]
+            current.researchPassages = [...passages, { id: sourceId, text, research }]
+            options.ledger.putControl('presentation-sources', context.runId, current)
+            pinned.researchTables = current.researchTables
+            pinned.researchPassages = current.researchPassages
+          }
+          return { sourceId, tableId: parsed.table.id, rawRows: parsed.rawRows, evidence: research }
+        },
+      }
+      const datasetTool: RuntimeToolDefinition = {
+        name: 'ppt_import_research_table', effect: 'read', description: 'Bind an exact XLSX or CSV range to an editable native chart before registering the plan. For a Word embedded chart provide the manuscript path, its sourceSha256, chart paragraph, worksheet and range from folder_inspect_word_sources. Never substitute chart display caches for the backing workbook.',
+        inputSchema: { type: 'object', additionalProperties: false, required: ['path', 'range'],
+          properties: { path: { type: 'string', maxLength: 512 }, sheet: { type: 'string', maxLength: 31 }, range: { type: 'string', maxLength: 24 },
+            paragraph: { type: 'integer', minimum: 0 }, chartIndex: { type: 'integer', minimum: 0 }, sourceSha256: { type: 'string', pattern: '^[0-9a-f]{64}$' } } },
+        async execute(input, context) {
+          if (!samePresentationScope(target, context.scope)) fail('CAPABILITY_DENIED', 'Wrong presentation scope')
+          const pinned = await sourceRecord(context)
+          if (pinned.mode !== 'native') fail('CAPABILITY_DENIED', 'Experiment charts require the native route')
+          const ext = typeof input.path === 'string' && /\.(xlsx|csv|docx?)$/i.exec(input.path)?.[1]?.toLowerCase()
+          if (ext !== 'doc' && ext !== 'docx' && ext !== 'xlsx' && ext !== 'csv') fail('INVALID_ARGUMENT', 'Expected Word, XLSX or CSV data')
+          const file = await readResearchFile(() => options.projectDirectory?.(context.scope), selectedResearchPath(context, input.path), `.${ext}`)
+          const { readResearchDataset } = await import('./research-table')
+          let imported: Awaited<ReturnType<typeof readResearchDataset>>
+          if (ext === 'doc' || ext === 'docx') {
+            if (sha(file.bytes) !== input.sourceSha256 || !Number.isSafeInteger(input.paragraph))
+              fail('SOURCE_UNVERIFIED', 'Inspect the current Word chart paragraph before importing its data')
+            const books: Buffer[] = []
+            const { inspectResearchWord } = await import('./research-word-source')
+            const word = await inspectResearchWord(file.sourcePath, file.bytes, { paragraph: Number(input.paragraph),
+              chartIndex: input.chartIndex === undefined ? undefined : Number(input.chartIndex), accept: b => books.push(b) })
+            if (books.length !== 1) fail('SOURCE_UNVERIFIED', 'No unambiguous embedded workbook at this paragraph')
+            imported = await readResearchDataset(books[0]!, file.sourcePath + '.xlsx', String(input.range), input.sheet as string | undefined)
+            imported.data.id = 'dataset:' + sha(JSON.stringify([word.sha256, input.paragraph, imported.data.id])).slice(0, 40)
+            imported.research = { sourcePath: file.sourcePath, sha256: word.sha256, anchor: 'block: ' + input.paragraph, label: imported.research.anchor }
+          } else imported = await readResearchDataset(file.bytes, file.sourcePath, String(input.range), input.sheet as string | undefined)
+          const { data, research } = imported
+          file.verify()
+          active(context.runId)
+          if (context.signal.aborted) throw new RuntimeError('TASK_STOPPING', 'The presentation task was cancelled')
+          const current = sourceFor(context.runId)
+          data.sourceIds = [current.sourceResourceId]
+          const datasets = current.source.datasets ?? []
+          if (!datasets.some(item => item.id === data.id)) {
+            if (datasets.length >= 64) fail('PAYLOAD_LIMIT', 'Dataset limit exceeded')
+            current.source.datasets = [...datasets, data]
+            options.ledger.putControl('presentation-sources', context.runId, current)
+            pinned.source.datasets = current.source.datasets
+          }
+          store.put('dataset-evidence', context.runId + ':' + data.id, research)
+          return { datasetId: data.id, categories: data.categories, series: data.series, evidence: research }
+        },
+      }
+      const bindResearch: RuntimeToolDefinition = {
+        name: 'ppt_bind_research_excerpt', effect: 'read', description: 'Bind an exact source passage to a scene slide before compilation. Use block: N (zero-based Word body), p. N (one-based PDF) or line: N (TeX/Markdown). To preserve an original Word equation, specify its zero-based index within that block and its intended scene equation elementId.',
+        inputSchema: { type: 'object', required: ['slideId', 'path', 'anchor', 'sourceSha256'], additionalProperties: false, properties: {
+          slideId: { type: 'string', minLength: 1, maxLength: 128 }, path: { type: 'string', maxLength: 512 },
+          anchor: { type: 'string', maxLength: 256 }, sourceSha256: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+          excerpt: { type: 'string', minLength: 1, maxLength: 1200 }, equationIndex: { type: 'integer', minimum: 0 },
+          elementId: { type: 'string', maxLength: 128 } } },
+        async execute(input, context) {
+          if (!samePresentationScope(target, context.scope)) fail('CAPABILITY_DENIED', 'Wrong presentation scope')
+          const pinned = await sourceRecord(context)
+          if (pinned.mode !== 'native') fail('CAPABILITY_DENIED', 'Research excerpts require the native route')
+          const ext = typeof input.path === 'string' && /\.(docx|doc|pdf|tex|md)$/i.exec(input.path)?.[1]?.toLowerCase()
+          if (!ext) fail('INVALID_ARGUMENT', 'Unsupported passage format')
+          const file = await readResearchFile(() => options.projectDirectory?.(context.scope), selectedResearchPath(context, input.path), ('.' + ext) as '.docx' | '.doc' | '.pdf' | '.tex' | '.md')
+          const { readResearchLocation } = await import('@neuprose/pipelines/slides')
+          const research = readResearchLocation({ sourcePath: file.sourcePath, sha256: sha(file.bytes), anchor: input.anchor })
+          if (!research || research.sha256 !== input.sourceSha256) fail('SOURCE_UNVERIFIED', 'Invalid locator or changed source')
+          const pageId = identifier(input.slideId), n = Number(research.anchor.split(' ').at(-1))
+          let passage: string | undefined, originalEquation: string | undefined
+          if (ext === 'docx' || ext === 'doc') {
+            const word = await (await import('./research-word-source')).inspectResearchWord(file.sourcePath, file.bytes)
+            passage = word.paragraphs.find(p => p.paragraph === n)?.text
+            if (input.equationIndex !== undefined) originalEquation = word.equations.filter(e => e.paragraph === n)[Number(input.equationIndex)]?.omml
+          } else if (ext === 'pdf') {
+            const { pdfToTextPages } = await import('@neuprose/file-parse')
+            passage = (await pdfToTextPages(file.bytes, Infinity, n))[0]
+          } else passage = new TextDecoder('utf-8', { fatal: true }).decode(file.bytes).split(/\r\n?|\n/)[n - 1]
+          const quote = input.excerpt
+          if (passage === undefined || (quote !== undefined && (typeof quote !== 'string' || quote.length > 1200 || !containsResearchQuote(passage, quote))) ||
+              (input.equationIndex !== undefined && !originalEquation) || (!quote && !originalEquation))
+            fail('SOURCE_UNVERIFIED', 'No matching passage or original equation at the given locator')
+          file.verify()
+          active(context.runId)
+          if (context.signal.aborted) throw new RuntimeError('TASK_STOPPING', 'The presentation task was cancelled')
+          if (originalEquation) {
+            const element = identifier(input.elementId)
+            store.put('word-equations', JSON.stringify([context.runId, pageId, element]), { omml: originalEquation, research })
+          }
+          const pages = store.get<Record<string, import('@neuprose/pipelines/slides').SlideSourceExcerpt[]>>('research-page-sources', context.runId) ?? {}
+          const entries = Object.hasOwn(pages, pageId) ? pages[pageId]! : []
+          const entry = { document: file.sourcePath.split('/').at(-1)!, excerpt: typeof quote === 'string' ? quote : '', research }
+          if (!entries.some(row => isDeepStrictEqual(row, entry))) {
+            if (entries.length >= 32 || Object.keys(pages).length >= 200 && !Object.hasOwn(pages, pageId)) fail('PAYLOAD_LIMIT', 'Source binding budget exceeded')
+            store.put('research-page-sources', context.runId, { ...pages, [pageId]: [...entries, entry] })
+          }
+          let sourceId: string | undefined
+          if (typeof quote === 'string' && quote.trim()) {
+            sourceId = 'research:' + sha(JSON.stringify([research.sourcePath, research.sha256, research.anchor, quote])).slice(0, 40)
+            const current = sourceFor(context.runId), passages = current.researchPassages ?? []
+            if (!passages.some(p => p.id === sourceId)) {
+              if (passages.length >= 512) fail('PAYLOAD_LIMIT', 'Too many admitted research passages')
+              current.researchPassages = [...passages, { id: sourceId, text: quote, research }]
+              options.ledger.putControl('presentation-sources', context.runId, current)
+              pinned.researchPassages = current.researchPassages
+            }
+          }
+          return { slideId: pageId, sourceId, evidence: entry, originalEquation: Boolean(originalEquation) }
+        },
+      }
+      const cropTool: RuntimeToolDefinition = {
+        name: 'ppt_crop_pdf_region', effect: 'read',
+        description: 'Crop a figure or table from a saved PDF. Use zero-based pageIndex and measured top-left normalizedBBox, or omit normalizedBBox for an exact user-reviewed regionLabel (pageIndex disambiguates repeated labels). Returns PNG assetId, dimensions and page evidence.',
+        inputSchema: paperCropSchema,
+        async execute(input, context) {
+          if (!samePresentationScope(target, context.scope)) fail('CAPABILITY_DENIED', 'Wrong presentation scope')
+          const pinned = await sourceRecord(context)
+          if (pinned.mode !== 'native') fail('CAPABILITY_DENIED', 'PDF figure crops require the native route')
+          selectedResearchPath(context, input.pdfPath)
+          const { crop, asset, evidence } = await readPaperCrop(() => options.projectDirectory?.(context.scope), input,
+            (path, hash) => readPdfOcrReviews(options.userData, path, hash))
+          active(context.runId)
+          if (context.signal.aborted) throw new RuntimeError('TASK_STOPPING', 'The presentation task was cancelled')
+          const assetId = registerResearchPicture(context, pinned, asset, crop.data, {
+            sourcePath: evidence.sourcePath, sha256: evidence.sha256, anchor: 'p. ' + (evidence.pageIndex + 1), label: evidence.regionLabel,
+          })
+          return { assetId, width: crop.pixelWidth, height: crop.pixelHeight,
+            aspectRatio: crop.aspectRatio, dpi: crop.dpi, evidence }
+        },
+      }
       const contractTool: RuntimeToolDefinition = {
         name: 'ppt_get_contract',
         description:
-          'Load only plan-proposal at intake. Read Scene 2.0 or scene-patch just before authoring that artifact, never upfront or during Route B mockups/preview. A scene-patch contains complete replacement pages for the existing generated draft. Include only targetSlideIds in slides[] (one page for a single-slide repair), or the patch is rejected with RANGE_DENIED. This read does not create a draft or grant write authority.',
+          'Read the schema for a plan proposal, Scene or Scene patch. A patch contains complete replacement pages matching targetSlideIds. This read grants no write authority.',
         effect: 'read',
         inputSchema: {
           type: 'object',
@@ -4957,20 +5031,27 @@ export function createAgentPresentationService(options: AgentPresentationService
           return {
             kind: input.kind,
             version: input.kind === 'scene' ? '2.0' : '1.0',
+            ...(input.kind === 'plan-proposal' ? {} : {
+              authoringRules: [
+                'Use the actual canvas bounds, readable contrast and non-overlapping content boxes.',
+                'A native table has one cell per column in every row, with columnWidthsPt summing to the box width.',
+                'Preserve required element identities, exact text, source bindings and native object types.',
+                'A patch targets the current draft revision. Earlier measurements and attestations do not verify a changed revision.',
+              ],
+            }),
             schema:
               input.kind === 'plan-proposal'
                 ? presentationPlanProposalJsonSchema()
                 : input.kind === 'scene'
                   ? sceneJsonSchema()
                   : scenePatchJsonSchema(),
-            ...(input.kind === 'plan-proposal' ? {} : { authoringRules: [...SCENE_AUTHORING_RULES] }),
           }
         },
       }
       const imagePreviewTool: RuntimeToolDefinition = {
         name: 'ppt_show_image_preview',
         description:
-          'Create a real image-only preview in the current Slides editor from all page mockups of one registered plan. Pass one generated image resource per planned slide in plan order. The complete images are centered without distortion; they are not editable reconstruction or a QA-approved final deck. After displaying it, call ppt_review_image_preview and wait for the human decision before creating the editable draft.',
+          'Display image mockups for a registered plan in the editor. Page identities and order must match the plan. The preview is not an editable or verified deck.',
         effect: 'write',
         inputSchema: {
           type: 'object',
@@ -4980,7 +5061,7 @@ export function createAgentPresentationService(options: AgentPresentationService
               type: 'string',
               enum: ['style-sample', 'full-deck'],
               description:
-                'Use "style-sample" to preview 1-2 representative slides for visual style confirmation before generating the remaining pages, or "full-deck" (default) to preview all planned slides.',
+                'A style sample contains 1–2 planned pages. The default full-deck preview contains all pages.',
             },
             pages: {
               type: 'array', minItems: 1, maxItems: 60,
@@ -5118,17 +5199,13 @@ export function createAgentPresentationService(options: AgentPresentationService
             previewId: preview.previewId, stage, state: 'preview', revision: previewRevision,
             pageCount: preview.pages.length, fileHash: built.sha256, qa: built.qa,
             background: built.background, pages: built.pages.map(({ slideId, box }) => ({ slideId, box })),
-            next:
-              stage === 'style-sample'
-                ? 'Call ppt_review_image_preview to ask the user to confirm this representative visual style before generating the remaining slides.'
-                : 'Call ppt_review_image_preview. The user can inspect or adjust the visible image pages before deciding.',
           }
         },
       }
       const reviewImagePreviewTool: RuntimeToolDefinition = {
         name: 'ppt_review_image_preview',
         description:
-          'Ask the user to review the visible image-only preview (either a 1-2 page style-sample to lock visual direction or the full-deck preview). For full-deck previews, continue reconstruction only after state=approved. For style-sample previews, continue generating remaining slides with styleAnchorResourceIds after state=style-approved.',
+          'Request a user decision on the visible image preview. Only an approved full-deck revision authorizes reconstruction from those images.',
         effect: 'write',
         inputSchema: {
           type: 'object', properties: { previewId: { type: 'string', minLength: 1, maxLength: 128 } },
@@ -5198,7 +5275,6 @@ export function createAgentPresentationService(options: AgentPresentationService
               revision,
               styleAnchorResourceIds,
               remainingSlideIds,
-              next: 'Style locked. In ONE parallel turn call image_generate for all remaining pages with specification.auditMockup=true and referenceImageResourceIds=styleAnchorResourceIds when supported. The host chains image_describe per page as each image returns. Repair failed pages, then show the ordered full-deck preview.',
             }
           }
           if (answer.answer.trim() !== '确认并转换') {
@@ -5261,12 +5337,7 @@ export function createAgentPresentationService(options: AgentPresentationService
               })
               return { state: 'approved', previewId: current.previewId, revision,
                 snapshotHash: sha(snapshot), pages: approvedPages,
-                reconstructionRoute: nativeScene ? 'native-scene' : image2pptWorkflow ? 'image2ppt' : 'native-scene',
-                next: nativeScene
-                  ? 'This plan requires native table, chart or connector objects. Describe each accepted page image, assign page analysis to teammates, then use the registered ledger and native Scene pipeline to build, compare, check and publish the editable deck.'
-                  : image2pptWorkflow
-                  ? `Call image2ppt_control action=prepare. For multiple pages, assign distinct page workers in waves of up to ${IMAGE2PPT_MAX_COLLABORATORS}, or fewer if the runtime limit is lower. Use collaborate for an unusually complex single page; follow the worker bounds and wake instructions from prepare. Finalize only after recording all pages, then inspect source and final-render for every page before final_review and publish.`
-                  : 'Describe each accepted page image, then use page subagents to propose editable objects. The root coordinator must validate, compile and publish the reconstructed deck.' }
+                requiresNativeScene: nativeScene }
             } catch (error) {
               for (const path of written) try { unlinkSync(path) } catch {   }
               throw error
@@ -5279,7 +5350,7 @@ export function createAgentPresentationService(options: AgentPresentationService
       const prepareNativeSampleTool: RuntimeToolDefinition = {
         name: 'ppt_prepare_native_sample',
         description:
-          'Prepare the current editor for a single editable style sample from a registered native-mode plan. Present the full outline, then build a complete, presentation-ready sample slide with clear hierarchy, alignment, readable contrast and a deliberate visual focal point. Set text colors explicitly against their actual surfaces; a bare title and subtitle on a plain background are not a finished sample. Call ppt_review_native_sample before making the full deck.',
+          'Prepare an optional editable sample for a registered native plan. A pinned template supplies the selected layout and its safe area. An active sample requires user approval for reuse.',
         effect: 'write',
         inputSchema: { type: 'object', properties: { planId: { type: 'string', minLength: 1, maxLength: 128 }, sampleSlideId: { type: 'string' }, sampleStrategy: { type: 'string', enum: ['cover', 'representative'] } }, required: ['planId'], additionalProperties: false },
         async execute(input, call) {
@@ -5299,15 +5370,24 @@ export function createAgentPresentationService(options: AgentPresentationService
             fail('UNKNOWN_RESOURCE', 'The plan does not belong to this task')
           }
           const previous = store.get<NativeSampleRecord>('native-samples', call.runId)
+          const template = store.get<LabTemplate>('lab-templates', call.runId)
           const explicitSelection = input.sampleSlideId !== undefined || input.sampleStrategy !== undefined
+          const resumedSlideId = !explicitSelection && previous?.planId === plan.planId ? previous.sampleSlideId : undefined
           const sampleSlideId = (input.sampleSlideId as string | undefined) ?? (input.sampleStrategy === 'representative'
-            ? selectRepresentativeSampleSlide(outlineSlides(plan)).slideId : plan.orderedSlideIds[0]!)
-          if (!plan.orderedSlideIds.includes(sampleSlideId)) fail('INVALID_ARGUMENT', 'sampleSlideId is not in the plan')
+            ? selectRepresentativeSampleSlide(outlineSlides(plan)).slideId
+            : resumedSlideId ?? plan.orderedSlideIds[0]!)
+          const samplePageIndex = plan.orderedSlideIds.indexOf(sampleSlideId)
+          if (samplePageIndex < 0) fail('INVALID_ARGUMENT', 'sampleSlideId is not in the plan')
+          const templateMatches = previous?.templateSha256 === template?.sha256 &&
+            (!template || previous?.templatePageIndex === samplePageIndex)
           const previousSlideId = previous?.sampleSlideId ?? plan.orderedSlideIds[0]
           const sampleMatches = previousSlideId === sampleSlideId
+          const approvedTemplateMatches = previous?.templateSha256 === template?.sha256 &&
+            (!template || previous?.templatePageIndex === plan.orderedSlideIds.indexOf(previousSlideId!))
           const selection = (slideId: string) => ({ sampleSlideId: slideId,
             ...(input.sampleStrategy ? { sampleStrategy: input.sampleStrategy } : {}) })
-          if (previous?.state === 'approved' && (!explicitSelection || sampleMatches)) {
+          if (previous?.state === 'approved' && approvedTemplateMatches &&
+              (!explicitSelection || sampleMatches)) {
             const approvedLive = targetFor(call.runId, previous.workspaceId)
             const progress = sampleDraftProgress(call.runId, previous, plan.planId)
             if (progress.state === 'conflict') fail(progress.code, progress.detail)
@@ -5316,14 +5396,14 @@ export function createAgentPresentationService(options: AgentPresentationService
             if (unchanged && previous.planId === plan.planId)
               return { state: 'approved', sampleId: previous.sampleId, planId: previous.planId,
                 revision: previous.approvedRevision,
-                ...selection(previousSlideId!), ...sampleDraftNext(progress) }
+                ...selection(previousSlideId!), ...sampleDraftStatus(progress) }
             if (unchanged && sampleApprovalCarries(call.runId, previous.planId, plan.planId)) {
               const carried: NativeSampleRecord = { ...previous, planId: plan.planId,
                 carriedFromPlanId: previous.carriedFromPlanId ?? previous.planId }
               store.put('native-samples', call.runId, carried)
               return { state: 'approved', sampleId: carried.sampleId, planId: plan.planId,
                 carriedFromPlanId: carried.carriedFromPlanId, revision: previous.approvedRevision,
-                ...selection(previousSlideId!), ...sampleDraftNext(progress) }
+                ...selection(previousSlideId!), ...sampleDraftStatus(progress) }
             }
 
             // fall through and start a new review on the same sample workspace.
@@ -5331,7 +5411,7 @@ export function createAgentPresentationService(options: AgentPresentationService
           let live: PresentationTarget
           if (previous) {
             live = targetFor(call.runId, previous.workspaceId)
-            if (sampleMatches && previous.state === 'feedback' && previous.feedbackRevision !== slidesAuthorityRevision(live.session))
+            if (sampleMatches && templateMatches && previous.state === 'feedback' && previous.feedbackRevision !== slidesAuthorityRevision(live.session))
               fail('REVISION_CONFLICT', 'The sample changed after the last feedback')
           } else {
             live = await options.createTarget({ sourceScope: source.scope, runId: call.runId, draftId: randomUUID(), title: String(object(plan.plan).title ?? '样张') })
@@ -5341,7 +5421,32 @@ export function createAgentPresentationService(options: AgentPresentationService
             targetByRun.set(call.runId, targets)
           }
 
-          const sameFeedbackSample = previous?.state === 'feedback' && sampleMatches &&
+          let sampleTemplate: ReturnType<typeof readTemplateGeometry>['pages'][number] | undefined
+          if (template) {
+            const before = slidesAuthorityRevision(live.session)
+            const bytes = readFileSync(template.artifact)
+            if (sha(bytes) !== template.sha256) fail('QA_STALE', 'The pinned lab template changed')
+            const opened = await openPptx(bytes)
+            sampleTemplate = readTemplateGeometry(opened, samplePageIndex + 1).pages[samplePageIndex]
+            if (!sampleTemplate)
+              fail('PRECONDITION_REQUIRED', 'A template with an example slide is required')
+            active(call.runId)
+            if (call.signal.aborted || targetFor(call.runId, live.workspaceId).session !== live.session ||
+                slidesAuthorityRevision(live.session) !== before ||
+                !isDeepStrictEqual(store.get<NativeSampleRecord>('native-samples', call.runId), previous))
+              fail('REVISION_CONFLICT', 'The editable sample changed while preparing the template')
+            if (!templateMatches || !sampleMatches) {
+              if (!reserveTemplateSlides(opened, 1, samplePageIndex))
+                fail('NATIVE_COMPILE_FAILED', 'Cannot prepare the selected template page')
+              pushHistory(live.session)
+              live.session.opened = opened
+              live.session.presentationPublication = undefined
+              markMetaDirty(live.session)
+              scheduleDeckBroadcast(live.session, true)
+            }
+          }
+
+          const sameFeedbackSample = previous?.state === 'feedback' && sampleMatches && templateMatches &&
             previous.planId === plan.planId && previous.workspaceId === live.workspaceId
           const feedbackEvidence = sameFeedbackSample && previous.feedbackReviewToolCallId
             ? store.get<{
@@ -5378,11 +5483,12 @@ export function createAgentPresentationService(options: AgentPresentationService
                   attempts: priorRefinement.attempts ?? [], disposition: 'improved' }
               : undefined
           const refinementHistory = completedLegacyRound ? [...storedHistory, completedLegacyRound] : storedHistory
-          const sample: NativeSampleRecord = previous?.state === 'preparing' && sampleMatches &&
+          const sample: NativeSampleRecord = previous?.state === 'preparing' && sampleMatches && templateMatches &&
             previous.planId === plan.planId && previous.workspaceId === live.workspaceId
             ? previous
             : { sampleId: randomUUID(), runId: call.runId,
                 planId: plan.planId, workspaceId: live.workspaceId, state: 'preparing',
+                ...(template ? { templateSha256: template.sha256, templatePageIndex: samplePageIndex } : {}),
                 ...(priorRefinement && !resolvedPriorRefinement ? { minorRefinement: priorRefinement } : {}),
                  ...(sameFeedbackSample && previous.feedbackRequest ? { feedbackRequest: previous.feedbackRequest } : {}),
                  ...(refinementHistory.length ? { refinementHistory } : {}),
@@ -5390,39 +5496,37 @@ export function createAgentPresentationService(options: AgentPresentationService
           sample.sampleSlideId = sampleSlideId
           sample.sampleSlideSemanticHash = sampleSemanticHash(plan, sampleSlideId)
           store.put('native-samples', call.runId, sample)
-          const slideIdx = live.session.opened.deck.slides.length === 1 ? 0 : plan.orderedSlideIds.indexOf(sampleSlideId)
+          const slideIdx = live.session.opened.deck.slides.length === 1 ? 0 : samplePageIndex
           return { sampleId: sample.sampleId, state: sample.state, revision: slidesAuthorityRevision(live.session),
             pageCount: plan.orderedSlideIds.length, ...selection(sampleSlideId),
             canvasEmu: { ...live.session.opened.deck.size },
-            next: 'Use ONE slides_apply_txn({ops:[...]}). Top-level arguments accept only ops and optional dryRun; never pass top-level target or expectedRevision. ' +
-              `Each op must carry its own target:{slide:${slideIdx}} and use flat fields. Minimal forms: ` +
-              `{op:"setBackground",target:{slide:${slideIdx}},kind:"solid",color:"#..."} and ` +
-              `{op:"addElement",target:{slide:${slideIdx}},kind:"rect"|"roundRect"|"textbox",offset:{x,y,cx,cy},fill?:"#...",paragraphs?:[{runs:[{text,fontSize,color,bold}]}],bodyPr?:{anchor:"ctr",autoFit:"shrink"}}. ` +
-              'Start with setBackground, then use filled rectangles for a focal panel, thin divider, or data-card containers; optionally layer a topic-specific native shape. ' +
-              'Add the title and subtitle as text boxes. Every addElement takes offset:{x,y,cx,cy} in EMU; use the live canvas, explicit contrast, and back-to-front order. ' +
-              'For cover and hero-visual pages, use a layered native composition in the right-side visual zone (e.g. topic-matched stacked cards, a node matrix, metric badges, and connector lines), not a single hollow box with one English word. Example cover grid: title/subtitle in left 55%, native visual in right 40%, with an aligned rule. ' +
-              'Build the right-side layers with clean rectangles, rounded cards, circular badges, and connector lines; never use distorted flowchart trapezoids or parallelograms as hollow placeholders. ' +
-              'For 36-40 pt Chinese titles, use a box at least 520 pt wide or insert an explicit \\n at a natural phrase boundary (never leave a 1-2 character orphan line). ' +
-              'For data, use one large metric and its label per KPI card; never invent numbers. ' +
-              'Vertically center the metric and single-line label as a stack with centered Y positions; use bodyPr:{anchor:"ctr"} in live text boxes (equivalent to valign:"middle" where supported). ' +
-              'In Scene text boxes, center the stack through box.y and measured heights. ' +
-              'Aim for Slides 1 and 2 to pass first-render VLM review with zero QA rework. Then call ppt_review_native_sample. ' + approvedCoverGuidance }
+            ...(template && sampleTemplate ? { template: { sourcePath: template.sourcePath, sha256: template.sha256,
+              page: sampleTemplate }, next: 'The template frame is fixed. Editable content belongs inside the page safe area.' } : {}),
+            target: { slide: slideIdx } }
         },
       }
       const reviewNativeSampleTool: RuntimeToolDefinition = {
         name: 'ppt_review_native_sample',
         description:
-          'Show the registered outline and ask the user to review the visible editable sample. Continue with the full native draft only after state=approved. Other answers are adjustment feedback or cancellation.',
+          'Request a user decision on the registered outline and visible editable sample. Approval is bound to the reviewed revision.',
         effect: 'write',
-        inputSchema: { type: 'object', properties: { sampleId: { type: 'string', minLength: 1, maxLength: 128 } }, required: ['sampleId'], additionalProperties: false },
+        inputSchema: { type: 'object', properties: {
+          sampleId: { type: 'string', minLength: 1, maxLength: 128 },
+          askOnMinor: { type: 'boolean', description: 'Offer the user an immediate informed choice on minor findings.' },
+        }, required: ['sampleId'], additionalProperties: false },
         async execute(input, call) {
-          if (!input || Object.keys(input).length !== 1 || typeof input.sampleId !== 'string')
+          if (!input || typeof input.sampleId !== 'string' ||
+              Object.keys(input).some((key) => key !== 'sampleId' && key !== 'askOnMinor') ||
+              ('askOnMinor' in input && typeof input.askOnMinor !== 'boolean'))
             fail('INVALID_ARGUMENT', 'The current sampleId is required')
           const sample = store.get<NativeSampleRecord>('native-samples', call.runId)
           if (!sample || sample.sampleId !== input.sampleId)
             fail('UNKNOWN_RESOURCE', sample
               ? `The current sampleId is ${sample.sampleId} (state=${sample.state}); review that sample`
               : 'No sample is prepared; call ppt_prepare_native_sample with the registered planId first')
+          const template = store.get<LabTemplate>('lab-templates', call.runId)
+          if (sample.templateSha256 !== template?.sha256 || (template && sample.templatePageIndex === undefined))
+            fail('USER_REVIEW_REQUIRED', 'Prepare the editable sample on the selected template before requesting approval')
           if (sample.state === 'approved') {
             const progress = sampleDraftProgress(call.runId, sample, sample.planId)
             if (progress.state === 'conflict') fail(progress.code, progress.detail)
@@ -5431,7 +5535,7 @@ export function createAgentPresentationService(options: AgentPresentationService
               fail('REVISION_CONFLICT', `The approved sample changed; call ppt_prepare_native_sample with planId=${sample.planId} and review the current sample again`)
             return { state: 'approved', sampleId: sample.sampleId, planId: sample.planId,
               revision: sample.approvedRevision,
-              ...sampleDraftNext(progress) }
+              ...sampleDraftStatus(progress) }
           }
           const plan = store.get<RegisteredPresentationPlan>('plans', sample.planId)
           if (!plan || plan.rootTaskId !== call.runId) fail('UNKNOWN_RESOURCE', 'The sample plan is unavailable')
@@ -5440,38 +5544,97 @@ export function createAgentPresentationService(options: AgentPresentationService
           const sampleSlideId = sample.sampleSlideId ?? plan.orderedSlideIds[0]!
           const plannedIndex = plan.orderedSlideIds.indexOf(sampleSlideId)
           const slideIndex = sampleDeck.slides.length === 1 ? 0 : plannedIndex
+          const sampleSlide = sampleDeck.slides[slideIndex]
+          const sampleRevision = slidesAuthorityRevision(live.session)
+          let authoredElements = sampleSlide?.elements ?? []
+          if (template && sampleSlide) {
+            const bytes = readFileSync(template.artifact)
+            if (sha(bytes) !== template.sha256) fail('QA_STALE', 'The pinned lab template changed')
+            const opened = await openPptx(bytes)
+            const templateSlide = opened.deck.slides[Math.min(plannedIndex, opened.deck.slides.length - 1)]
+            const geometry = readTemplateGeometry(opened, plannedIndex + 1).pages[plannedIndex]
+            if (!templateSlide || !geometry || sample.templatePageIndex !== plannedIndex)
+              fail('USER_REVIEW_REQUIRED', 'Prepare the selected template page again before requesting approval')
+            active(call.runId)
+            if (call.signal.aborted || targetFor(call.runId, sample.workspaceId).session !== live.session ||
+                slidesAuthorityRevision(live.session) !== sampleRevision ||
+                !isDeepStrictEqual(store.get<NativeSampleRecord>('native-samples', call.runId), sample))
+              fail('QA_STALE', 'The sample changed while checking the template')
+            const fixed = new Set(templateSlideElementXml(templateSlide, opened.deck.size, plannedIndex + 1))
+            authoredElements = sampleSlide.elements.filter((element) => !fixed.delete(patchedElementXml(element)))
+            const templateChain = opened.archive.resolveSlideChain(templateSlide.path)
+            const sampleArchive = live.session.opened.archive
+            const sampleChain = sampleArchive.resolveSlideChain(sampleSlide.path)
+            const inheritedChanged = !isDeepStrictEqual(templateChain, sampleChain) ||
+              Object.values(templateChain).some((path) => path && (
+                sampleArchive.readText(path) !== opened.archive.readText(path) ||
+                !isDeepStrictEqual(sampleArchive.readRels(path), opened.archive.readRels(path))
+              ))
+            if (
+              fixed.size || inheritedChanged ||
+              sampleSlide.masterSpHidden !== templateSlide.masterSpHidden ||
+              sampleSlide.bgOwn !== templateSlide.bgOwn ||
+              !isDeepStrictEqual(sampleSlide.background, templateSlide.background) ||
+              !isDeepStrictEqual(sampleDeck.size, opened.deck.size)
+            ) {
+              const reset = { ...sample }
+              delete reset.templatePageIndex
+              store.put('native-samples', call.runId, reset)
+              return { state: 'needs-refinement', sampleId: sample.sampleId, revision: sampleRevision,
+                constraint: 'Template frame changed',
+                next: 'The pinned frame changed. Preparing the same template page can restore it.' }
+            }
+            const safe = geometry.safeArea
+            const tolerance = 0.01
+            const outside = authoredElements.filter((element) => {
+              const box = templateElementBounds(element)
+              return box && (box.x < safe.x - tolerance || box.y < safe.y - tolerance ||
+                box.x + box.width > safe.x + safe.width + tolerance ||
+                box.y + box.height > safe.y + safe.height + tolerance)
+            })
+            if (outside.length)
+              return { state: 'needs-refinement', sampleId: sample.sampleId, revision: sampleRevision,
+                templateSafeArea: safe,
+                elementIds: outside.map((element) => elementDurableId(element) ?? element.id),
+              constraint: 'Objects outside template safe area' }
+          }
           const flattenElements = (elements: readonly SlideElement[]): SlideElement[] => elements.flatMap(
             (element) => element.type === 'group' ? flattenElements(element.children) : [element],
           )
-          const sampleElements = flattenElements(sampleDeck.slides[slideIndex]?.elements ?? [])
+          const sampleElements = flattenElements(authoredElements)
           const hasVisualStructure = sampleElements.some((element) =>
             ['shape', 'table', 'chart', 'picture'].includes(element.type) ||
             (element.type === 'text' && ((element.fill && element.fill.type !== 'none') || element.stroke)))
+          // A native textbox can be editable before its first run has text.
+          // Template-only content and blank placeholders are not authored samples.
           const textBoxCount = sampleElements.filter((element) => element.type === 'text' &&
             element.text?.paragraphs.some((paragraph) => paragraph.runs.some((run) => run.text.trim()))).length
+          const hasEditableBox = !template && sampleElements.some((element) => {
+            if (element.type !== 'text' || element.placeholder) return false
+            const { x, y, cx, cy } = element.transform.offset
+            return cx > 0 && cy > 0 &&
+              x < sampleDeck.size.cx && y < sampleDeck.size.cy && x + cx > 0 && y + cy > 0
+          })
           const hasSample = () => plannedIndex >= 0 && Boolean(sampleDeck.slides[slideIndex]) &&
-            (hasVisualStructure || sampleElements.some((element) => element.type === 'text'))
+            (hasVisualStructure || textBoxCount > 0 || hasEditableBox)
           if (!hasSample()) {
 
             recordNativeSampleRejection(call, sourceFor(call.runId), 'ppt_review_native_sample', 'SAMPLE_REQUIRED')
             fail('SAMPLE_REQUIRED', 'Create one visible editable sample slide before review')
           }
 
-          const sampleRevision = slidesAuthorityRevision(live.session)
+          // Only an opted-in sample is reviewed here. Manual-only hosts explicitly opt out.
           const sampleReferenceRequired = options.enforceNativeVisualReview ?? options.requireCreationReview === true
-
-          if (sampleReferenceRequired && textBoxCount >= 3 && !hasVisualStructure) {
+          if (sampleReferenceRequired && !template && plannedIndex === 0 && textBoxCount >= 3 && !hasVisualStructure) {
             const pages: NativeVisualPageResult[] = [{ slideId: sampleSlideId, status: 'failed', issues: [{
-              severity: 'major', category: 'composition', location: 'whole slide',
-              problem: 'The sample contains only text boxes, with no editable visual structure or focal element.',
-              suggestion: 'Use one slides_apply_txn to add a deliberate focal shape, panel or data-card grouping with a restrained accent, preserving the title and source text.',
-              elementIds: [],
+              severity: 'major', category: 'composition', location: 'cover',
+              problem: 'The cover consists only of unstyled text boxes.',
+              suggestion: 'Give the cover a clear visual focus using editable elements.', elementIds: [],
             }] }]
             store.put('native-samples', call.runId, { ...sample,
               unresolvedMajor: { reviewId: randomUUID(), revision: sampleRevision, pages } })
             return { state: 'needs-refinement', sampleId: sample.sampleId, revision: sampleRevision,
-              visualReview: { status: 'failed', detail: pages },
-              next: 'Add editable visual structure in one slides_apply_txn, then review the actual sample again.' }
+              visualReview: { status: 'failed', detail: pages }, constraint: 'Major visual findings' }
           }
           const sampleSource = sourceFor(call.runId)
           const sampleConfig = settings(options.userData)
@@ -5566,7 +5729,7 @@ export function createAgentPresentationService(options: AgentPresentationService
               unresolvedMajor: { reviewId: randomUUID(), revision: sampleRevision, pages } })
             return { state: 'needs-refinement', sampleId: sample.sampleId, revision: sampleRevision,
               visualReview: sampleVisual,
-              next: 'Improve the actual editable sample using the visual findings, then call ppt_review_native_sample again for a fresh rendered review before requesting user confirmation.' }
+              constraint: 'Major visual findings' }
           }
           if (reviewedSample.unresolvedMajor) {
 
@@ -5574,15 +5737,20 @@ export function createAgentPresentationService(options: AgentPresentationService
                 reviewedSample.unresolvedMajor.reviewId !== sample.unresolvedMajor?.reviewId)
               return { state: 'needs-refinement', sampleId: sample.sampleId, revision: sampleRevision,
                 visualReview: sampleVisual, unresolvedMajor: reviewedSample.unresolvedMajor,
-                next: 'A previously identified major visual issue remains unresolved. Restore the visual reviewer, improve the editable sample, and obtain a fresh passing review before requesting user confirmation.' }
+              constraint: 'Unresolved major visual findings' }
             const { unresolvedMajor: _resolved, ...cleared } = reviewedSample
             store.put('native-samples', call.runId, cleared)
             reviewedSample = cleared
           }
-          if (sampleReferenceRequired && sampleVisual.status === 'not-run')
+          const reviewPages = Array.isArray(sampleVisual.detail) ? sampleVisual.detail : []
+          const reviewedImage = sampleVisual.status === 'passed' && reviewPages.length === 1 &&
+            reviewPages[0]!.slideId === sampleSlideId && reviewPages[0]!.status === 'passed' &&
+            reviewPages[0]!.modelPassed === true && !!sampleImageSha256 && reviewPages[0]!.imageSha256 === sampleImageSha256
+          if (sampleReferenceRequired && !reviewedImage)
             return { state: 'needs-refinement', sampleId: sample.sampleId, revision: sampleRevision,
               visualReview: sampleVisual, reason: 'visual-review-unavailable',
-              next: 'The required visual review did not run successfully. Restore the sample renderer and visual reviewer, then review the actual sample again. Do not request ordinary approval or continue to the full deck without a successful review; if the reviewer remains unavailable, stop and report the problem instead of retrying repeatedly.' }
+              constraint: 'Required visual review unavailable',
+              next: 'Do not request ordinary approval without a successful visual review. Check renderer and reviewer availability.' }
           const minorIssues = sampleVisual.status === 'passed' && Array.isArray(sampleVisual.detail)
             ? sampleVisual.detail.flatMap((page) => page.issues.filter((issue) => issue.severity === 'minor'))
             : []
@@ -5591,13 +5759,13 @@ export function createAgentPresentationService(options: AgentPresentationService
             !readNativeRefinementSnapshot(round.baselineSnapshotId, round.baselineImageSha256)))
             return { state: 'needs-refinement', sampleId: sample.sampleId, revision: sampleRevision,
               visualReview: sampleVisual, reason: 'sample-refinement-history-unavailable',
-              next: 'A previous refinement baseline is unavailable or changed. Preserve the feedback and restore its original snapshot before continuing; do not infer that the sample improved.' }
+              constraint: 'Historical baseline unavailable' }
           if (reviewedSample.feedbackRequest?.baselineSnapshotId &&
               !readNativeRefinementSnapshot(reviewedSample.feedbackRequest.baselineSnapshotId,
                 reviewedSample.feedbackRequest.reviewedImageSha256))
             return { state: 'needs-refinement', sampleId: sample.sampleId, revision: sampleRevision,
               visualReview: sampleVisual, reason: 'sample-feedback-baseline-unavailable',
-              next: 'The reviewed feedback baseline is unavailable or changed. Preserve the feedback and restore that snapshot before continuing.' }
+              constraint: 'Feedback baseline unavailable' }
           const previousFindingGuards = (targets: readonly NativeVisualFinding[]) => {
             const keys = new Set(targets.map((finding) => JSON.stringify(finding)))
             return historicalRounds.flatMap((round) =>
@@ -5620,7 +5788,7 @@ export function createAgentPresentationService(options: AgentPresentationService
               feedbackRequest.reviewedImageSha256)
             if (!baseline) return { state: 'needs-refinement', sampleId: sample.sampleId, revision: sampleRevision,
               visualReview: sampleVisual, reason: 'sample-feedback-baseline-unavailable',
-              next: 'Restore the reviewed sample baseline before checking whether prior improvements were preserved.' }
+              constraint: 'Review baseline unavailable' }
             if (guards.length) {
               const attempts = feedbackRequest.guardAttempts ?? []
               let comparison = attempts.find((attempt) => attempt.imageSha256 === sampleImageSha256)?.comparison
@@ -5654,7 +5822,7 @@ export function createAgentPresentationService(options: AgentPresentationService
                 return { state: 'needs-refinement', sampleId: sample.sampleId, revision: sampleRevision,
                   visualReview: sampleVisual, ...(comparison ? { refinementComparison: comparison } : {}),
                   reason: comparison?.status === 'worsened' ? 'previous-refinement-regressed' : 'previous-refinement-unverified',
-                  next: 'The latest edit has not been shown to preserve prior visual improvements. Restore or verify them before requesting approval; do not describe the user feedback as completed.' }
+              constraint: 'Prior improvements unverified' }
             }
           }
           let minorUnchanged = false
@@ -5667,13 +5835,17 @@ export function createAgentPresentationService(options: AgentPresentationService
             if (!requested) {
               const snapshotId = sampleBytes && imageSha256 === sha(sampleBytes)
                 ? saveNativeRefinementSnapshot(sampleBytes) : undefined
-              store.put('native-samples', call.runId, { ...reviewedSample,
-                minorRefinement: { revision: sampleRevision, ...(imageSha256 ? { imageSha256 } : {}),
-                  ...(snapshotId ? { baselineSnapshotId: snapshotId } : {}),
-                  findings: minorIssues, unchangedReviews: 0, attempts: [] } })
-              return { state: 'needs-refinement', sampleId: sample.sampleId, revision: sampleRevision,
-                visualReview: sampleVisual, ...(!snapshotId ? { reason: 'sample-refinement-baseline-unavailable' } : {}),
-                next: 'The visual reviewer has minor suggestions. Preserve the original findings and choose a suitable edit for each one. Use slides_read to identify the actual editable objects. For a position adjustment, choose the target, axis, direction and amount from the specific suggestion; use slides_adjust_element_box for local edits, where delta.x and delta.y are percentages of page width and height respectively. When the suggestion moves related objects as a group, move the group or adjust each relevant top-level object while preserving their relative alignment and spacing; group children require slides_apply_txn. Do not apply a fixed offset unrelated to the finding. Review the edited sample again so the host can compare the before and after images against the original findings.' }
+              requested = { revision: sampleRevision, ...(imageSha256 ? { imageSha256 } : {}),
+                ...(snapshotId ? { baselineSnapshotId: snapshotId } : {}),
+                findings: minorIssues, unchangedReviews: 0, attempts: [] }
+              reviewedSample = { ...reviewedSample, minorRefinement: requested }
+              store.put('native-samples', call.runId, reviewedSample)
+              if (!input.askOnMinor || !snapshotId)
+                return { state: 'needs-refinement', sampleId: sample.sampleId, revision: sampleRevision,
+                  visualReview: sampleVisual, reason: snapshotId ? 'minor-findings' : 'sample-refinement-baseline-unavailable',
+                  canAskOnMinor: Boolean(snapshotId),
+                  next: 'Optional positioning advice: derive axis, direction and amount from the specific suggestion. ' +
+                    'delta.x and delta.y are percentages of page width and height. Treat related objects as a group.' }
             }
 
             if (!requested.baselineSnapshotId && requested.findings?.length &&
@@ -5700,10 +5872,13 @@ export function createAgentPresentationService(options: AgentPresentationService
               !priorRounds.some((round) => round.reviewedImageSha256 === imageSha256 ||
                 round.attempts.some((attempt) => attempt.imageSha256 === imageSha256)))
             const baseline = readNativeRefinementSnapshot(requested.baselineSnapshotId, requested.imageSha256)
+            if (!baseline)
+              return { state: 'needs-refinement', sampleId: sample.sampleId, revision: sampleRevision,
+                visualReview: sampleVisual, reason: 'sample-refinement-baseline-unavailable' }
             const freshReview = sampleVisual.status === 'passed' && Array.isArray(sampleVisual.detail) &&
               sampleVisual.detail.every((page) => !page.cached)
             if (!minorUnchanged && newSinceFeedback && !imageAlreadyCompared && attempts.length < MAX_NATIVE_REFINEMENT_COMPARISONS &&
-                baseline && requested.findings?.length && sampleBytes && imageSha256 && freshReview) {
+                requested.findings?.length && sampleBytes && imageSha256 && freshReview) {
               const refinementIdentity = sha(JSON.stringify(requested))
               const assertComparisonCurrent = () => {
                 assertSampleCurrent()
@@ -5743,22 +5918,22 @@ export function createAgentPresentationService(options: AgentPresentationService
               store.put('native-samples', call.runId, reviewedSample)
             }
             minorUnresolved = requested.disposition !== 'improved' || minorComparison?.status !== 'improved'
-
-            if (minorUnresolved && requested.unchangedReviews < 1 &&
+            if (minorUnresolved && !input.askOnMinor && requested.unchangedReviews === 0 &&
                 (requested.attempts?.length ?? 0) < MAX_NATIVE_REFINEMENT_COMPARISONS) {
-              reviewedSample = { ...reviewedSample, minorRefinement: {
-                ...requested, unchangedReviews: requested.unchangedReviews + 1 } }
-              store.put('native-samples', call.runId, reviewedSample)
+              store.put('native-samples', call.runId, { ...reviewedSample,
+                minorRefinement: { ...requested, unchangedReviews: 1 } })
               return { state: 'needs-refinement', sampleId: sample.sampleId, revision: sampleRevision,
                 visualReview: sampleVisual, ...(minorComparison ? { refinementComparison: minorComparison } : {}),
-                next: 'The original visual suggestion has not been confirmed as improved. Revisit the original finding and comparison evidence, then choose the appropriate edit for the actual affected objects. For a position adjustment, use slides_read to identify them and slides_adjust_element_box with the axis, direction and amount indicated by the finding; delta.x and delta.y are percentages of page width and height respectively. Move related objects together when the suggestion calls for it, preserving their relative alignment and spacing. Review the edited sample again. Repeating the same revision does not count as another comparison.' }
+                reason: minorUnchanged ? 'unchanged-sample' : 'unresolved-minor-findings', canAskOnMinor: true,
+                next: 'The original finding and comparison evidence do not establish improvement. The same revision is not a new comparison. ' +
+                  'Move related objects together if the finding concerns their alignment.' }
             }
           }
           const approvalBase = nativeSampleReceiptBase(call, sampleSource)
           if (sampleReferenceRequired && (!sampleBytes || !approvalBase))
             return { state: 'needs-refinement', sampleId: sample.sampleId, revision: sampleRevision,
               visualReview: sampleVisual, reason: 'sample-reference-unavailable',
-              next: 'The approved reference cannot be captured and bound to this task. Restore the editable sample renderer and review the sample again before continuing.' }
+              constraint: 'Sample reference unavailable' }
           if (!call.askUser) fail('CAPABILITY_UNSUPPORTED', 'The host cannot request a sample decision')
           const slides = object(plan.plan).slides
           const outline = Array.isArray(slides) ? slides.map((raw, index) => {
@@ -5792,10 +5967,7 @@ export function createAgentPresentationService(options: AgentPresentationService
             expiresInMs: 24 * 60 * 60 * 1000,
           }
 
-          const reviewPages = Array.isArray(sampleVisual.detail) ? sampleVisual.detail : []
-          if (sampleBytes && sampleImageSha256 && sampleVisual.status === 'passed' &&
-              reviewPages.length === 1 && reviewPages[0]!.slideId === sampleSlideId &&
-              reviewPages[0]!.status === 'passed' && reviewPages[0]!.imageSha256 === sampleImageSha256) {
+          if (sampleBytes && reviewedImage) {
             assertSampleCurrent()
             const questionSample = store.get<NativeSampleRecord>('native-samples', call.runId)
             if (!questionSample || questionSample.unresolvedMajor ||
@@ -5823,7 +5995,7 @@ export function createAgentPresentationService(options: AgentPresentationService
           if (current.unresolvedMajor)
             return { state: 'needs-refinement', sampleId: current.sampleId, revision: sampleRevision,
               visualReview: sampleVisual, unresolvedMajor: current.unresolvedMajor,
-              next: 'A major visual issue was identified during the user decision. Obtain a fresh passing visual review before requesting confirmation again.' }
+              constraint: 'Major issue detected during review' }
           if (sha(JSON.stringify(current.minorRefinement ?? null)) !== questionRefinementIdentity)
             fail('QA_STALE', 'The sample refinement changed during the user decision')
           if (sha(JSON.stringify({
@@ -5921,7 +6093,7 @@ export function createAgentPresentationService(options: AgentPresentationService
               !readNativeRefinementSnapshot(current.feedbackRequest.baselineSnapshotId,
                 current.feedbackRequest.reviewedImageSha256))
             fail('QA_STALE', 'The reviewed feedback baseline is no longer available')
-          if (!minorUnresolved && current.minorRefinement?.disposition === 'improved' &&
+          if (current.minorRefinement &&
               !readNativeRefinementSnapshot(current.minorRefinement.baselineSnapshotId,
                 current.minorRefinement.imageSha256))
             fail('QA_STALE', 'The sample refinement baseline is no longer available')
@@ -5940,7 +6112,7 @@ export function createAgentPresentationService(options: AgentPresentationService
               if (sampleReferenceRequired)
                 return { state: 'needs-refinement', sampleId: current.sampleId, revision,
                   visualReview: sampleVisual, reason: 'sample-reference-unavailable',
-                  next: 'The sample reference could not be saved. Restore the host storage and review the sample again.' }
+              constraint: 'Sample reference storage failed' }
             }
           }
           store.put('native-samples', call.runId, { ...current, state: 'approved', approvedRevision: revision,
@@ -5960,7 +6132,7 @@ export function createAgentPresentationService(options: AgentPresentationService
             ...(minorUnresolved ? { refinementStatus: 'accepted-unimproved' } :
               minorComparison?.status === 'improved' ? { refinementStatus: 'improved' } : {}),
             sampleReferenceCaptured: Boolean(reference),
-            next: 'Create the deck draft by calling ppt_create_draft with mode="new" and this planId (do not use mode="modify" before a draft exists). Preserve the approved specimen’s visual hierarchy for the same page and its visual language across the deck while keeping all source-grounded content editable. ' + approvedCoverGuidance + ' Put and validate/measure/compile Scene 2.0, run ppt_render and ppt_check (scope="deck"), address visual findings, publish with ppt_publish_draft, finalize with ppt_finalize using the passed whole-deck attestationId, and save with office_save.' }
+          }
         },
       }
 
@@ -6019,8 +6191,8 @@ export function createAgentPresentationService(options: AgentPresentationService
           }
 
           let renderSlide: ReturnType<typeof rebuildSlide> | undefined
-          let resolvedSlideIndex = 0
-          let resolvedSlideId = ''
+          let resolvedSlideIndex: number
+          let resolvedSlideId: string
 
           if (typeof input.draftId === 'string') {
             if (typeof input.slideId !== 'string' || !input.slideId.trim()) {
@@ -6153,7 +6325,7 @@ export function createAgentPresentationService(options: AgentPresentationService
       }
       const reviewOutlineTool: RuntimeToolDefinition = {
         name: 'ppt_review_outline', effect: 'write',
-        description: 'Optionally freeze a registered outline or record actionable revision feedback before making a sample.',
+        description: 'Optionally freeze a registered outline or record revision feedback.',
         inputSchema: { type: 'object', properties: { planId: planField,
           decision: { type: 'string', enum: ['approve', 'revise'] }, feedback: { type: 'string' },
         }, required: ['planId'], additionalProperties: false },
@@ -6181,65 +6353,117 @@ export function createAgentPresentationService(options: AgentPresentationService
           return result
         },
       }
+      type PageOwner = { sessionId: string; rootSessionId: string; slideIds: string[] }
+      type StagedPage = { slide: SceneSlide; owner: string; revision?: number }
       const stageScenePageTool: RuntimeToolDefinition = {
         name: 'ppt_stage_scene_page', effect: 'write', childAccess: 'page-proposal',
-        description: 'Validate and stage one independent native Scene page. Workers must pass their assigned slide scope.',
+        description: 'Stage a native SceneSlide with planId, slideId and slide. Optional delegation: root can bind named active teammates in one call {planId, assignments:[{target,slideIds}]}. Send independent briefs concurrently once bound. Workers can stage only their bound pages. To revise your own staged page pass its returned pageRevision as expectedPageRevision. No live edits.',
         inputSchema: { type: 'object', properties: { planId: planField, slideId: { type: 'string' },
           slide: { type: 'object', additionalProperties: true }, assignedSlideIds: { type: 'array', items: { type: 'string' } },
           workerSlideId: { type: 'string' },
-        }, required: ['planId', 'slideId', 'slide'], additionalProperties: false },
+          expectedPageRevision: { type: 'integer', minimum: 0 },
+          assignments: { type: 'array', minItems: 1, maxItems: 16, items: {
+            type: 'object', properties: { target: planField, slideIds: { type: 'array', minItems: 1, maxItems: 200, items: planField } },
+            required: ['target', 'slideIds'], additionalProperties: false,
+          } },
+        }, required: ['planId'], additionalProperties: false },
         async execute(input, context) {
           const pctx = sceneSession(context)
-          const planId = exactToolInput(input, ['planId', 'slideId', 'slide', 'assignedSlideIds', 'workerSlideId'])
+          const assigning = 'assignments' in input
+          const planId = exactToolInput(input, assigning ? ['planId', 'assignments'] :
+            ['planId', 'slideId', 'slide', 'assignedSlideIds', 'workerSlideId', 'expectedPageRevision'])
+          if (sourceFor(context.runId).mode !== 'native') fail('CAPABILITY_DENIED', 'Scene pages require the native route')
+          const plan = runtime!.lifecycle.getPlan(pctx, planId)
+          const key = `${context.runId}:${planId}`
+          if (assigning) {
+            requireCoordinator(context)
+            if (!Array.isArray(input.assignments) || !input.assignments.length || input.assignments.length > 16)
+              fail('INVALID_ARGUMENT', 'Supply 1..16 named teammate assignments')
+            const requested = new Set<string>()
+            const jobs = input.assignments.map((raw: unknown) => {
+              const spec = object(raw)
+              exact(spec, ['target', 'slideIds'])
+              if (typeof spec.target !== 'string' || !spec.target.trim() || spec.target.length > 128 ||
+                  !Array.isArray(spec.slideIds) || !spec.slideIds.length || spec.slideIds.length > plan.orderedSlideIds.length)
+                fail('INVALID_ARGUMENT', 'Each teammate needs a target name and planned pages')
+              for (const id of spec.slideIds) {
+                if (!plan.orderedSlideIds.includes(id) || requested.has(id))
+                  fail('INVALID_ARGUMENT', 'Assign each planned slide at most once per batch')
+                requested.add(id)
+              }
+              return { target: spec.target as string, slideIds: spec.slideIds as string[] }
+            })
+            const workers = await Promise.all(jobs.map(job => context.resolveActiveChild(job.target)))
+            // Re-read only after the asynchronous roster lookup. The entire
+            // conflict check and commit below is synchronous and all-or-none.
+            sceneSession(context)
+            const scopes = store.get<PageOwner[]>('staged-scene-page-scopes', key) ?? []
+            const pages = store.get<StagedPage[]>('staged-scene-pages', key) ?? []
+            const assignments = jobs.map(({ target, slideIds }, index) => {
+              const sessionId = workers[index]
+              if (!sessionId || !context.isActiveChild(sessionId))
+                fail('CAPABILITY_DENIED', 'Use a unique active teammate name from list_agents')
+              for (const id of slideIds) {
+                const prior = scopes.find(scope => scope.slideIds.includes(id))
+                const staged = pages.find(page => page.slide.id === id)
+                if ((staged && staged.owner !== sessionId) ||
+                    (prior && prior.sessionId !== sessionId && context.isActiveChild(prior.sessionId)))
+                  fail('CAPABILITY_DENIED', 'A requested page already belongs to another session')
+                if (prior) prior.slideIds = prior.slideIds.filter(page => page !== id)
+              }
+              scopes.push({ sessionId, rootSessionId: context.rootSessionId, slideIds: [...slideIds] })
+              return { target, childSessionId: sessionId, slideIds }
+            })
+            store.put('staged-scene-page-scopes', key, scopes.filter(scope => scope.slideIds.length))
+            return { status: 'assigned', planId, assignments }
+          }
           const { slideId, assignedSlideIds, workerSlideId } = input
           const assigned = Array.isArray(assignedSlideIds) && assignedSlideIds.every((id) => typeof id === 'string')
             ? assignedSlideIds as string[] : undefined
-          if ((context.actor === 'subagent' && assignedSlideIds === undefined && workerSlideId === undefined) ||
-              (assignedSlideIds !== undefined && (!assigned || typeof slideId !== 'string' || !assigned.includes(slideId))) ||
+          if ((assignedSlideIds !== undefined && (!assigned || typeof slideId !== 'string' || !assigned.includes(slideId))) ||
               (workerSlideId !== undefined && (typeof workerSlideId !== 'string' || workerSlideId !== slideId)))
             fail('CAPABILITY_DENIED', 'The target slide is outside the worker assignment')
-          if (sourceFor(context.runId).mode !== 'native') fail('CAPABILITY_DENIED', 'Scene pages require the native route')
-          const plan = runtime!.lifecycle.getPlan(pctx, planId)
           if (typeof slideId !== 'string' || !plan.orderedSlideIds.includes(slideId) ||
               !input.slide || typeof input.slide !== 'object' || Array.isArray(input.slide) ||
               (input.slide as Partial<SceneSlide>).id !== slideId)
             fail('INVALID_ARGUMENT', 'SceneSlide.id and slideId must match a planned page')
-          const key = `${context.runId}:${planId}`
-          const workerScopes = store.get<{ sessionId: string; rootSessionId: string; slideIds: string[] }[]>(
-            'staged-scene-page-scopes', key) ?? []
-          const workerScope = workerScopes.find((item) => item.sessionId === context.sessionId && item.rootSessionId === context.rootSessionId)
-          const scopeSlideIds = assigned ?? (typeof workerSlideId === 'string' ? [workerSlideId] : [])
-          if (context.actor === 'subagent' && (scopeSlideIds.some((id) => !plan.orderedSlideIds.includes(id)) ||
-              (workerScope && !scopeSlideIds.every((id) => workerScope.slideIds.includes(id))) ||
-              workerScopes.some((item) => item !== workerScope && item.rootSessionId === context.rootSessionId &&
-                scopeSlideIds.some((id) => item.slideIds.includes(id)))))
-            fail('CAPABILITY_DENIED', 'The page assignment cannot expand or overlap another worker assignment')
-          const pages = store.get<{ slide: SceneSlide; owner: string }[]>('staged-scene-pages', key) ?? []
-          const existing = pages.find((page) => page.slide.id === slideId)
-          if (context.actor === 'subagent' && existing && existing.owner !== context.sessionId)
-            fail('CAPABILITY_DENIED', 'This page was staged by another presentation session')
-          const { canvas, tokens, ledger } = nativePageContext(plan)
-          const slide = input.slide as SceneSlide
-          checkStandalone(slide, { canvas, tokens, requirements: ledger.requirements.filter((req) => req.slideId === slideId) })
-          if (context.actor === 'subagent' && !workerScope) {
-            workerScopes.push({ sessionId: context.sessionId, rootSessionId: context.rootSessionId,
-              slideIds: [...new Set(scopeSlideIds)] })
-            store.put('staged-scene-page-scopes', key, workerScopes)
+          const scopes = store.get<PageOwner[]>('staged-scene-page-scopes', key) ?? []
+          const owner = scopes.find(scope => scope.slideIds.includes(slideId))
+          if (context.actor === 'subagent') {
+            const authorized = scopes.filter(scope => scope.sessionId === context.sessionId && scope.rootSessionId === context.rootSessionId)
+            if (!context.isActiveChild(context.sessionId) || !owner || !authorized.includes(owner) ||
+                assigned?.some(id => !authorized.some(scope => scope.slideIds.includes(id))))
+              fail('CAPABILITY_DENIED', 'The coordinator must bind this teammate to the planned page first')
+          } else if (owner && context.isActiveChild(owner.sessionId)) {
+            fail('CAPABILITY_DENIED', 'A teammate is responsible for this page')
           }
-          if (existing) {
-            existing.slide = slide
-            existing.owner = context.sessionId
-          } else pages.push({ slide, owner: context.sessionId })
-          store.put('staged-scene-pages', key, pages)
+          const pages = store.get<StagedPage[]>('staged-scene-pages', key) ?? []
+          const existing = pages.find((page) => page.slide.id === slideId)
+          if (existing && existing.owner !== context.sessionId)
+            fail('CAPABILITY_DENIED', 'This page was staged by another presentation session')
+          const revision = existing ? existing.revision ?? 1 : 0
+          const reused = !!existing && isDeepStrictEqual(existing.slide, input.slide)
+          if (!reused && (input.expectedPageRevision ?? 0) !== revision)
+            fail('REVISION_CONFLICT', `Page ${slideId} is at revision ${revision}. Supply expectedPageRevision for an intentional revision.`)
+          const slide = input.slide as SceneSlide
+          const pageRevision = reused ? revision : revision + 1
+          if (!reused) {
+            const { canvas, tokens, ledger } = nativePageContext(plan)
+            checkStandalone(slide, { canvas, tokens, requirements: ledger.requirements.filter((req) => req.slideId === slideId) })
+            const page = { slide, owner: context.sessionId, revision: pageRevision }
+            if (existing) Object.assign(existing, page)
+            else pages.push(page)
+            store.put('staged-scene-pages', key, pages)
+          }
           const staged = new Set(pages.map((page) => page.slide.id))
-          return { status: 'staged', planId, slideId,
+          return { status: 'staged', planId, slideId, pageRevision, reused,
             stagedSlideIds: plan.orderedSlideIds.filter((id) => staged.has(id)),
             remainingSlideIds: plan.orderedSlideIds.filter((id) => !staged.has(id)) }
         },
       }
       const assembleScenePagesTool: RuntimeToolDefinition = {
         name: 'ppt_assemble_scene_pages', effect: 'write',
-        description: 'Assemble staged native Scene pages in registered plan order and write a trusted Scene resource for compilation.',
+        description: 'Root only. Assemble staged native pages in plan order. The host supplies verified claims, datasets and planned original assets. Only pass extra assets when needed. Compile the returned sceneResourceId without resending pages.',
         inputSchema: { type: 'object', properties: { planId: planField, draftId: { type: 'string' },
           title: { type: 'string' }, tokens: { type: 'object', additionalProperties: true }, datasets: { type: 'array', items: { type: 'object', additionalProperties: true } }, assets: { type: 'array', items: { type: 'object', additionalProperties: true } },
         }, required: ['planId'], additionalProperties: false },
@@ -6268,10 +6492,18 @@ export function createAgentPresentationService(options: AgentPresentationService
           const ledgerRef = { id: plan.ledgerId, revision: plan.ledgerRevision, sha256: plan.ledgerHash }
           const finalTokens = { ...tokens, ...(input.tokens as Partial<Scene['tokens']> | undefined) }
           if (!Array.isArray(finalTokens.fallbackFonts)) fail('INVALID_ARGUMENT', 'tokens.fallbackFonts must be an array')
+          const assets = new Map(((object(plan.plan).assets ?? []) as SceneAsset[]).map(asset => [asset.id, asset]))
+          for (const asset of (input.assets ?? []) as SceneAsset[]) {
+            if (!asset || typeof asset.id !== 'string') fail('INVALID_ARGUMENT', 'An asset ID is required')
+            const prior = assets.get(asset.id)
+            if (prior && !isDeepStrictEqual(prior, asset))
+              fail('SOURCE_UNVERIFIED', 'An asset cannot replace the verified original')
+            assets.set(asset.id, asset)
+          }
           const result = assembleSceneFromPageSlides({ canvas, tokens: finalTokens, ledgerRef,
             title: String(input.title ?? object(plan.plan).title ?? planId),
             sources: ledger.sources, claims: ledger.claims, datasets: ledger.datasets,
-            assets: (input.assets ?? []) as SceneAsset[], orderedSlideIds: plan.orderedSlideIds,
+            assets: [...assets.values()], orderedSlideIds: plan.orderedSlideIds,
             pageSlides: pages.map(({ slide }) => slide) })
           if (!result.valid) {
             const { missingSlideIds, duplicateSlideIds, unexpectedSlideIds } = result
@@ -6292,32 +6524,37 @@ export function createAgentPresentationService(options: AgentPresentationService
             } } : {}) }
         },
       }
-      return [...runtime.tools, contractTool, captureAnnotatedPageTool, reviewOutlineTool, stageScenePageTool, assembleScenePagesTool, ...(image2pptWorkflow?.tools() ?? []), ...(options.requireCreationReview
+      const descriptions: Record<string, string> = {
+        image_generate: 'Generate a budgeted image asset or a page mockup for a registered plan. Mockups require image guidance and a planned slideId.',
+        image_describe: 'Analyze a task image. Visual transcriptions are not verified data.',
+        ppt_register_plan: 'Bind a proposal to verified sources. Combine independent authorized reads and imports in parallel as useful. Reference exact excerpt sourceIds in claims and select datasetIds and assetIds both at plan level and on their pages. Optional pageReferences:true enables supported page mockups.',
+        ppt_create_draft: 'Create an isolated native draft from a registered plan. Reusing a reviewed preview requires its approved revision.',
+        ppt_validate_scene: 'Validate a Scene against its trusted plan and ledger.',
+        ppt_measure_layout: 'Measure a Scene or an uncommitted patch candidate against the specified draft. Measurement is not a QA attestation.',
+        ppt_compile_scene: 'Compile selected planned pages from a Scene at the expected draft revision.',
+        ppt_render: 'Render draft pages at the specified revision and report actual check results.',
+        ppt_check: 'Issue a page or deck attestation for the specified revision. Status indicates whether required checks passed.',
+        ppt_patch_scene: 'Replace only named pages at the expected draft revision. A patch contains complete replacement pages.',
+        ppt_publish_draft: 'Publish through the live authority. New previews require a validation receipt, modifications require a finalize receipt. Publication does not save a file.',
+        ppt_finalize: 'Mark a draft revision ready with a current passing whole-deck attestation.',
+        office_save: 'Save an authorized revision to its bound destination and return the save receipt. Drafts require current verification.',
+      }
+      return [...runtime.tools, ...(options.projectDirectory ? [cropTool, imageFileTool, wordFigureTool, wordTableTool, datasetTool, bindResearch] : []), contractTool, captureAnnotatedPageTool, reviewOutlineTool, stageScenePageTool, assembleScenePagesTool, ...(image2pptWorkflow?.tools() ?? []), ...(options.requireCreationReview
         ? [imagePreviewTool, reviewImagePreviewTool, prepareNativeSampleTool, reviewNativeSampleTool]
         : [])].map((tool) => ({
         ...tool,
+        ...(descriptions[tool.name] ? { description: descriptions[tool.name] } : {}),
         ...((tool.name === 'office_read' || tool.name === 'office_find') ? {
           description: `${tool.description} Use the stable alias "request" for this task's human instruction or "source" for its admitted document. The host resolves the alias to the actual resource identity.`,
         } : {}),
         ...(tool.name === 'office_save' && currentNative
           ? {
               description:
-                'Save the current native presentation snapshot and return the native save receipt. Call office_save with {}. The host supplies the current revision and bound file, or creates a new file in the configured default folder for an untitled presentation; no arguments are accepted.',
+                'Use {} for a direct save of the current presentation. For a published draft provide its authorized destination, workspace and revision. Returns a save receipt.',
               inputSchema: {
-                type: 'object',
-                properties: {},
+                ...tool.inputSchema,
                 required: [],
-                additionalProperties: false,
               },
-            }
-          : {}),
-        ...(currentNative &&
-        (tool.name === 'draft_put_json' ||
-          tool.name === 'ppt_get_contract' ||
-          tool.name.startsWith('ppt_') ||
-          tool.name.startsWith('image2ppt_'))
-          ? {
-              description: `Do NOT call during ordinary current-native edits or slide appends: use slides_apply_txn and office_save({}) instead (calling a pipeline tool permanently disables office_save({})). ${tool.description}`,
             }
           : {}),
         ...(tool.name === 'office_get_context' || tool.name === 'models_capabilities'
@@ -6349,75 +6586,94 @@ export function createAgentPresentationService(options: AgentPresentationService
             fail('CAPABILITY_DENIED', 'Presentation run scope changed')
           if (!previousScope) taskScopes.set(context.runId, { ...context.scope })
           runIds.add(context.runId)
-          savePolicy.markPipelineAttempt(context, tool.name, input)
+          savePolicy.assertTask(context)
+          if (tool.name === 'office_save' && requestsSampleApproval(options.ledger.getInput(context.scope, context.runId).prompt)
+              && !store.get<NativeSampleRecord>('native-samples', context.runId)?.approvedRevision
+              && !store.get<ImagePreviewRecord>('image-previews', context.runId)?.approvedRevision)
+            fail('USER_REVIEW_REQUIRED', 'The requested sample approval is missing')
           const signalKey = `${context.runId}:${presentationOperationKey(context)}`
-          let releasePipelineStage: (() => void) | undefined
+          let release: (() => void) | undefined
           toolSignals.set(signalKey, context.signal)
-          if (typeof input.draftId === 'string') {
-            const draft = store.get<PresentationDraft>('drafts', input.draftId)
-            if (draft?.rootTaskId === context.runId)
-              operationNativeRefs.set(signalKey, draft.nativeRef)
-          }
           try {
-            if (
-              tool.name === 'office_save' &&
-              savePolicy.read(context).mode !== 'pipeline-required'
-            )
-              return tool.execute(input, context)
+            // Serialize operations sharing a draft revision or save destination, regardless
+            // of their order. A concurrent save must see the outcome of draft creation.
+            if (revisionBoundTools.has(tool.name) || (tool.name === 'draft_put_json' && input.kind === 'scene')) {
+              release = await acquireRevisionLock(context.runId, context.signal)
+              active(context.runId)
+            }
+            if (tool.name === 'office_save' && savePolicy.read(context).mode !== 'pipeline-required')
+              return await tool.execute(input, context)
+            if (typeof input.draftId === 'string') {
+              const draft = store.get<PresentationDraft>('drafts', input.draftId)
+              if (draft?.rootTaskId === context.runId)
+                operationNativeRefs.set(signalKey, draft.nativeRef)
+            }
             await sourceRecord(context)
             const presentationSource = sourceFor(context.runId)
-            if (
-              presentationSource.mode === 'native' &&
-              (['ppt_register_plan', 'ppt_review_outline', 'ppt_stage_scene_page', 'ppt_assemble_scene_pages', 'ppt_create_draft', 'ppt_validate_scene', 'ppt_compile_scene', 'ppt_measure_layout',
-                'ppt_render', 'ppt_check', 'ppt_patch_scene', 'ppt_read_notes', 'ppt_publish_draft',
-                'ppt_finalize', 'office_save'].includes(tool.name) ||
-                (tool.name === 'draft_put_json' && input.kind === 'scene'))
-            ) {
-              releasePipelineStage = await acquirePipelineStage(context.runId, context.signal)
-              active(context.runId)
-              if (typeof input.draftId === 'string') {
-                const draft = store.get<PresentationDraft>('drafts', input.draftId)
-                if (draft?.rootTaskId === context.runId)
-                  operationNativeRefs.set(signalKey, draft.nativeRef)
-              }
-            }
-            const skipSample = /(?:不要|无需|不需要|不用|跳过)\s*(?:再)?\s*(?:样张|样例|预览|确认)/i.test(presentationSource.prompt)
-            const draftCreationStage = presentationSource.mode === 'native' ? 'compile' : 'convert'
+            const reviewRequired = requestsSampleApproval(presentationSource.prompt) ||
+              Boolean(store.get(presentationSource.mode === 'image-guided' ? 'image-previews' : 'native-samples', context.runId))
             if (tool.name === 'ppt_create_draft') {
-
-              if (options.enforcePipelineStateMachine === true)
-                syncPipelineStage(context.runId, draftCreationStage, tool.name, {
-                  allowSkipOptional: skipSample,
-                  validateOnly: true,
-                })
               if (typeof input.planId === 'string' &&
                   store.get<RegisteredPresentationPlan>('plans', input.planId)?.rootTaskId !== context.runId)
                 fail('UNKNOWN_RESOURCE', 'Call ppt_register_plan first and use its actual planId; placeholder plan IDs are not allowed')
             }
-            if (options.requireCreationReview && tool.name === 'ppt_create_draft' && input.mode === 'new' && presentationSource.mode === 'image-guided' && !skipSample) {
+            const chosenTemplate = context.options?.researchPresentation?.templatePath
+            const structuredResearch = context.options?.researchPresentation !== undefined
+            if ((tool.name === 'ppt_register_plan' || tool.name === 'ppt_create_draft') && structuredResearch &&
+                input.templatePath !== undefined && input.templatePath !== chosenTemplate)
+              fail('CAPABILITY_DENIED', 'Use only the template selected in the current workspace')
+            const templatePath = structuredResearch ? chosenTemplate : input.templatePath
+            if ((tool.name === 'ppt_register_plan' || tool.name === 'ppt_create_draft') && templatePath !== undefined) {
+              if (presentationSource.mode !== 'native' || input.mode === 'modify')
+                fail('CAPABILITY_DENIED', 'A lab template applies only to a new native presentation')
+              const selected = await readResearchFile(() => options.projectDirectory?.(context.scope), templatePath, '.pptx')
+              const hash = sha(selected.bytes)
+              const launchHash = context.options?.researchPresentation?.templateSha256
+              if (launchHash && hash !== launchHash)
+                fail('REVISION_CONFLICT', 'The selected lab template changed after launch')
+              const prior = store.get<LabTemplate>('lab-templates', context.runId)
+              if (prior && (prior.sha256 !== hash || prior.sourcePath !== selected.sourcePath)) fail('REVISION_CONFLICT', 'A different template was already selected for this run')
+              if (!prior) {
+                const opened = await openPptx(selected.bytes)
+                selected.verify()
+                active(context.runId)
+                if (!opened.deck.slides.length || context.signal.aborted) fail('PRECONDITION_REQUIRED', 'A template with an example slide is required')
+                if (tool.name === 'ppt_create_draft' && typeof input.planId === 'string') {
+                  const registered = store.get<RegisteredPresentationPlan>('plans', input.planId)
+                  const canvas = registered && object(object(registered.plan).canvas)
+                  if (!canvas || Math.abs(Number(canvas.width) - opened.deck.size.cx / 12700) > 0.01 ||
+                      Math.abs(Number(canvas.height) - opened.deck.size.cy / 12700) > 0.01)
+                    fail('PRECONDITION_REQUIRED', 'Register a plan with templatePath so its canvas matches the lab template')
+                }
+                const artifact = join(artifacts, randomUUID() + '.template.pptx')
+                writeFileSync(artifact, selected.bytes, { flag: 'wx', mode: 0o600 })
+                store.put<LabTemplate>('lab-templates', context.runId, { artifact, sha256: hash, sourcePath: selected.sourcePath,
+                  widthPt: opened.deck.size.cx / 12700, heightPt: opened.deck.size.cy / 12700 })
+              }
+            }
+            if (tool.name === 'ppt_create_draft' && input.mode === 'new' && presentationSource.mode === 'image-guided' && reviewRequired) {
               const preview = store.get<ImagePreviewRecord>('image-previews', context.runId)
               if (!preview || preview.state !== 'approved' || preview.planId !== input.planId || !preview.approvedRevision)
                 fail('USER_REVIEW_REQUIRED', 'Show all image pages and obtain the user\'s confirmation before creating the editable draft')
               const live = targetFor(context.runId, preview.workspaceId)
               if (slidesAuthorityRevision(live.session) !== preview.approvedRevision)
                 fail('REVISION_CONFLICT', 'The accepted preview changed before editable draft creation')
-              const plan = image2pptPlan(context, String(input.planId))
-              if (image2pptWorkflow && !needsNativeScene(plan))
-                fail('IMAGE2PPT_REQUIRED', 'Use image2ppt_control to reconstruct the approved pages with real page workers')
             }
-            if (options.requireCreationReview && tool.name === 'ppt_create_draft' && input.mode === 'new' && presentationSource.mode === 'native' && !skipSample) {
+            if (tool.name === 'ppt_create_draft' && input.mode === 'new' && presentationSource.mode === 'native' && reviewRequired) {
               const sample = store.get<NativeSampleRecord>('native-samples', context.runId)
               const requestedPlanId = String(input.planId)
-              if (!sample || sample.state !== 'approved' || !sample.approvedRevision)
-                fail('USER_REVIEW_REQUIRED', `Show an editable sample and obtain the user's confirmation before creating the full draft: call ppt_prepare_native_sample with planId=${requestedPlanId}, create the sample slide, then ppt_review_native_sample`)
+              const template = store.get<LabTemplate>('lab-templates', context.runId)
+              if (!sample || sample.state !== 'approved' || !sample.approvedRevision ||
+                  sample.templateSha256 !== template?.sha256 || (template && sample.templatePageIndex === undefined))
+                fail('USER_REVIEW_REQUIRED', `A current sample approval is required for planId=${requestedPlanId}`)
               const progress = sampleDraftProgress(context.runId, sample, requestedPlanId)
               if (progress.state === 'conflict') fail(progress.code, progress.detail)
               if (progress.state !== 'current' &&
                   slidesAuthorityRevision(targetFor(context.runId, sample.workspaceId).session) !== sample.approvedRevision)
-                fail('REVISION_CONFLICT', `The accepted sample changed before editable draft creation; call ppt_prepare_native_sample with planId=${requestedPlanId} and ppt_review_native_sample to confirm the current sample again`)
+                fail('REVISION_CONFLICT', 'The approved sample revision changed')
               if (sample.planId !== requestedPlanId) {
                 if (!sampleApprovalCarries(context.runId, sample.planId, requestedPlanId))
-                  fail('USER_REVIEW_REQUIRED', `The approved sample belongs to planId=${sample.planId}; planId=${requestedPlanId} changed the page order, design, or sample page content, so call ppt_prepare_native_sample with planId=${requestedPlanId}, update the sample slide and call ppt_review_native_sample again`)
+                  fail('USER_REVIEW_REQUIRED', 'The approved sample does not match this plan')
                 store.put('native-samples', context.runId, {
                   ...sample, planId: requestedPlanId, carriedFromPlanId: sample.carriedFromPlanId ?? sample.planId,
                 })
@@ -6453,7 +6709,7 @@ export function createAgentPresentationService(options: AgentPresentationService
             }
             if (tool.name === 'ppt_compile_scene' && typeof input.sceneResourceId === 'string') {
               const draft = typeof input.draftId === 'string' ? store.get<PresentationDraft>('drafts', input.draftId) : undefined
-              if (options.requireCreationReview && presentationSource.mode === 'image-guided' && draft?.mode === 'new' && !skipSample) {
+              if (presentationSource.mode === 'image-guided' && draft?.mode === 'new' && reviewRequired) {
                 const preview = store.get<ImagePreviewRecord>('image-previews', context.runId)
                 if (!preview || preview.state !== 'approved' || preview.planId !== draft.planId ||
                     !preview.approvedPages?.every((page) => activeReference(context.runId, page.slideId)?.asset.resourceId === page.resourceId))
@@ -6462,11 +6718,11 @@ export function createAgentPresentationService(options: AgentPresentationService
                 if (!draft.visibleSlideIds.length && slidesAuthorityRevision(live.session) !== preview.approvedRevision)
                   fail('REVISION_CONFLICT', 'The accepted preview changed before editable compilation')
               }
-              if (options.requireCreationReview && presentationSource.mode === 'native' && draft?.mode === 'new' && !skipSample) {
+              if (presentationSource.mode === 'native' && draft?.mode === 'new' && reviewRequired) {
                 const sample = store.get<NativeSampleRecord>('native-samples', context.runId)
                 if (!sample || sample.state !== 'approved' || !sample.approvedRevision ||
                     (sample.planId !== draft.planId && !sampleApprovalCarries(context.runId, sample.planId, draft.planId)))
-                  fail('USER_REVIEW_REQUIRED', `The editable sample must be approved for planId=${draft?.planId ?? 'unknown'} before compilation; call ppt_prepare_native_sample with that planId and ppt_review_native_sample`)
+                  fail('USER_REVIEW_REQUIRED', 'The approved sample does not match this draft')
                 if (!draft.visibleSlideIds.length && slidesAuthorityRevision(targetFor(context.runId, sample.workspaceId).session) !== sample.approvedRevision)
                   fail('REVISION_CONFLICT', 'The accepted sample changed before editable compilation')
               }
@@ -6657,104 +6913,6 @@ export function createAgentPresentationService(options: AgentPresentationService
               }
             }
 
-            const routeMode = presentationSource.mode
-            let pendingNativeStage: {
-              target: PresentationPipelineStage
-              trigger: string
-              options?: { allowSkipOptional?: boolean; metadata?: Record<string, unknown> }
-            } | undefined
-            const requestStage = (
-              target: PresentationPipelineStage,
-              trigger: string,
-              stageOptions: { allowSkipOptional?: boolean; metadata?: Record<string, unknown> } = {},
-            ) => {
-              if (routeMode !== 'native') {
-                syncPipelineStage(context.runId, target, trigger, stageOptions)
-                return
-              }
-              if (options.enforcePipelineStateMachine === true)
-                syncPipelineStage(context.runId, target, trigger, { ...stageOptions, validateOnly: true })
-              pendingNativeStage = { target, trigger, options: stageOptions }
-            }
-            const commitNativeStage = () => {
-              if (!pendingNativeStage) return
-
-              if ((tool.name === 'ppt_prepare_native_sample' || tool.name === 'ppt_review_native_sample') &&
-                  stagesForRoute('native').indexOf(ensurePipelineState(context.runId).currentStage) >
-                    stagesForRoute('native').indexOf('native-specimen')) {
-                pendingNativeStage = undefined
-                return
-              }
-              syncPipelineStage(context.runId, pendingNativeStage.target, pendingNativeStage.trigger,
-                pendingNativeStage.options)
-              pendingNativeStage = undefined
-            }
-            if (tool.name === 'ppt_register_plan') {
-              const currentPipeline = ensurePipelineState(context.runId)
-              if (
-                options.enforcePipelineStateMachine === true &&
-                currentPipeline.currentStage !== 'intake' &&
-                currentPipeline.currentStage !== 'outline'
-              ) {
-                syncPipelineStage(context.runId, 'outline', tool.name, { validateOnly: routeMode === 'native' })
-              }
-            } else if (tool.name === 'ppt_prepare_native_sample' || tool.name === 'ppt_review_native_sample') {
-              requestStage('native-specimen', tool.name)
-            } else if (tool.name === 'ppt_show_image_preview') {
-              const previewStage = input.stage === 'style-sample' ? 'style-sample' : 'full-deck-images'
-              const plan = typeof input.planId === 'string'
-                ? store.get<RegisteredPresentationPlan>('plans', input.planId) : undefined
-              const smallDeck = previewStage === 'full-deck-images' && plan?.rootTaskId === context.runId &&
-                plan.orderedSlideIds.length <= 2
-              requestStage(previewStage, tool.name, { allowSkipOptional: smallDeck })
-            } else if (tool.name === 'ppt_create_draft') {
-              requestStage(draftCreationStage, tool.name, { allowSkipOptional: skipSample })
-            } else if (
-              (tool.name === 'draft_put_json' && input.kind === 'scene') ||
-              tool.name === 'ppt_validate_scene' ||
-              tool.name === 'ppt_compile_scene'
-            ) {
-              requestStage(
-                routeMode === 'native' ? 'compile' : 'convert',
-                tool.name,
-              )
-            } else if (
-              tool.name === 'ppt_measure_layout' ||
-              tool.name === 'ppt_render' ||
-              tool.name === 'ppt_check' ||
-              tool.name === 'ppt_patch_scene'
-            ) {
-              requestStage(
-                routeMode === 'native' ? 'qa-repair' : 'qa',
-                tool.name,
-              )
-            } else if (tool.name === 'ppt_read_notes') {
-              const cur = ensurePipelineState(context.runId).currentStage
-              if (routeMode === 'native' && cur !== 'publish-save') {
-                requestStage('notes', tool.name)
-              } else if (routeMode === 'image-guided' && cur === 'convert') {
-                requestStage('qa', tool.name)
-              }
-            } else if (
-              tool.name === 'ppt_publish_draft' ||
-              tool.name === 'ppt_finalize' ||
-              tool.name === 'office_save'
-            ) {
-              requestStage('publish-save', tool.name)
-            } else if (tool.name === 'image2ppt_control') {
-              const action = typeof input.action === 'string' ? input.action : ''
-              if (action === 'final_review') {
-                syncPipelineStage(context.runId, 'qa', `${tool.name}:${action}`)
-              } else if (action === 'publish') {
-                syncPipelineStage(context.runId, 'publish-save', `${tool.name}:${action}`)
-              } else if (
-                ['prepare', 'assign', 'collaborate', 'assemble_manifest', 'complete_page'].includes(
-                  action,
-                )
-              ) {
-                syncPipelineStage(context.runId, 'convert', `${tool.name}:${action}`)
-              }
-            }
             let result: unknown
             try {
               result = await tool.execute(canonicalInput, context)
@@ -6927,8 +7085,11 @@ export function createAgentPresentationService(options: AgentPresentationService
                   })
               }
             }
+            if (tool.name === 'ppt_create_draft' && result && typeof result === 'object' && typeof input.planId === 'string') {
+              const registered = store.get<RegisteredPresentationPlan>('plans', input.planId)
+              if (registered) result = { ...result, ...await templateDetails(context.runId, registered.orderedSlideIds.length) }
+            }
             if (sceneBinding && result && typeof result === 'object') {
-              commitNativeStage()
               return {
                 ...result,
                 sceneBinding: {
@@ -6937,7 +7098,7 @@ export function createAgentPresentationService(options: AgentPresentationService
                   ...(sceneBinding.textCorrections.length
                     ? { textCorrectionDetail: REQUIRED_SCENE_TEXT_CORRECTION_DETAIL }
                     : {}),
-                  detail: 'The host replaced these root fields with the verified plan. Page and object content remains subject to Scene validation. requiredElements lists every native object the Scene must contain: put an element of elementType with exactly elementId on slideId, include claimId in its claimIds, and for exact-text use expectedText verbatim (full text in Scene.claims). Each required fact:... of elementType="text" must be a standalone type="text" element with exactly that id in Scene.slides[].elements, not text inside an unbound table cell. For exact-text comparisons use native shape card/column panels with a separate non-overlapping slot for each fact. Never overlay fact text on a table element. Each elementId appears on exactly one slide; other elements may use any other unique ID.',
+                  detail: 'The host replaced these root fields with the verified plan. Page and object content remains subject to Scene validation. requiredElements lists every native object the Scene must contain: put an element of elementType with exactly elementId on slideId, include claimId in its claimIds, and for exact-text use expectedText verbatim (full text in Scene.claims). Each required fact:... of elementType="text" must be a standalone type="text" element with exactly that id in Scene.slides[].elements, not text inside an unbound table cell. Never overlay fact text on a table element. Each elementId appears on exactly one slide; other elements may use any other unique ID.',
                 },
               }
             }
@@ -6974,43 +7135,24 @@ export function createAgentPresentationService(options: AgentPresentationService
                   })
               }
               const planValue = plan ? object(plan.plan) : undefined
+              // Commit the model's choice only after the host has grounded this plan.
+              if (planValue?.mode === 'image-guided' && presentationSource.mode !== 'image-guided') {
+                const current = sourceFor(context.runId)
+                current.mode = 'image-guided'
+                options.ledger.putControl('presentation-sources', context.runId, current)
+                sourceLoads.set(context.runId, Promise.resolve(current))
+              }
               const history = store.get<string[]>('plan-outline-history', context.runId) ?? []
               const index = plan ? history.indexOf(plan.planId) : -1
               const priorId = index < 0 ? history.at(-1) : index > 0 ? history[index - 1] : undefined
               const prior = priorId
                 ? store.get<RegisteredPresentationPlan>('plans', priorId) : undefined
               const nextSlides = plan ? outlineSlides(plan) : []
+              const representative = nextSlides.length ? selectRepresentativeSampleSlide(nextSlides) : undefined
               const outlineDiff = prior?.rootTaskId === context.runId
                 ? diffOutlinePlans(outlineSlides(prior), nextSlides) : undefined
-              const recommended = nextSlides.length ? selectRepresentativeSampleSlide(nextSlides) : undefined
               if (plan && index < 0)
                 store.put('plan-outline-history', context.runId, [...history, plan.planId])
-              syncPipelineStage(context.runId, 'outline', 'ppt_register_plan')
-              if (routeMode === 'native') {
-                const slidesArr = Array.isArray(planValue?.slides) ? planValue.slides : []
-                const hasSlidePlan =
-                  slidesArr.length > 0 &&
-                  slidesArr.every(
-                    (s: unknown) =>
-                      Boolean(s && typeof s === 'object' && ('layoutVariant' in s || 'pageType' in s)),
-                  )
-                if (hasSlidePlan || options.enforcePipelineStateMachine !== true) {
-                  syncPipelineStage(context.runId, 'slide-plan', 'ppt_register_plan:slide-plan')
-                }
-                if (planValue?.designSpec || options.enforcePipelineStateMachine !== true) {
-                  syncPipelineStage(
-                    context.runId,
-                    'style-directions',
-                    'ppt_register_plan:style-directions',
-                  )
-                }
-              } else if (planValue?.designSpec || options.enforcePipelineStateMachine !== true) {
-                syncPipelineStage(
-                  context.runId,
-                  'style-directions',
-                  'ppt_register_plan:style-directions',
-                )
-              }
               const presetId =
                 planValue?.designSpec &&
                 typeof (planValue.designSpec as { stylePreset?: unknown }).stylePreset === 'string' &&
@@ -7029,9 +7171,15 @@ export function createAgentPresentationService(options: AgentPresentationService
               return {
                 ...result,
                 trustedPlan: plan,
+                ...(planValue?.mode === 'native' && nextSlides.length > 1 ? {
+                  pageDelegation: 'Optional: design directly or reuse/spawn named teammates (spawn_teammate). Bind disjoint pages once with ppt_stage_scene_page({planId,assignments:[{target,slideIds}]}). Send independent briefs via send_message in parallel with canvas, shared tokens, relevant evidence and exact required elements. Each worker stages {planId,slideId,slide} using the Scene slide schema. The coordinator can prepare other pages concurrently and call ppt_assemble_scene_pages when complete. Reuse staged pages and check only changed work before deck QA.',
+                } : {}),
+                ...(plan ? await templateDetails(context.runId, plan.orderedSlideIds.length) : {}),
                 ...(outlineDiff ? { outlineDiff } : {}),
-                ...(recommended ? { recommendedSampleSlideId: recommended.slideId,
-                  recommendedSampleReason: recommended.reason } : {}),
+                ...(representative ? {
+                  recommendedSampleSlideId: representative.slideId,
+                  recommendedSampleReason: representative.reason,
+                } : {}),
                 ledgerSha256: plan
                   ? ledgerHash(plan.ledger as unknown as TrustedLedger)
                   : undefined,
@@ -7045,11 +7193,11 @@ export function createAgentPresentationService(options: AgentPresentationService
                         'The user explicitly requested these native object types. Place real native elements (e.g. type: "table") on the corresponding pages of the full Scene; shape cards alone are not substitutes. Keep exact-text fact:... elements separate in non-overlapping slots.',
                     }
                   : {}),
-                ...(planValue?.designSpec
+                ...(planValue
                   ? {
                       designSummary: {
                         designSpec: planValue.designSpec,
-                        ...(presetId ? { nativeTokens: resolveNativeSceneTokens(presetId) } : {}),
+                        nativeTokens: resolveNativeSceneTokens(presetId ?? resolveDefaultDesignSpec('', String(planValue.title ?? '')).stylePreset),
                         ...(planValue.designWarnings ? { designWarnings: planValue.designWarnings } : {}),
                         slideLayouts: Array.isArray(planValue.slides)
                           ? (planValue.slides as { id: string; pageType?: string; layoutVariant?: string }[]).map(
@@ -7065,30 +7213,12 @@ export function createAgentPresentationService(options: AgentPresentationService
                   : {}),
               }
             }
-            if (tool.name === 'ppt_review_image_preview' && result && typeof result === 'object') {
-              const revState = (result as { state?: string; stage?: string }).state
-              const revStage = (result as { state?: string; stage?: string }).stage
-              if (revStage === 'full-deck') {
-                if (revState === 'approved') {
-                  syncPipelineStage(context.runId, 'confirm', 'ppt_review_image_preview:approved')
-                } else if (revState === 'feedback') {
-                  syncPipelineStage(context.runId, 'refine', 'ppt_review_image_preview:feedback')
-                }
-              } else if (revStage === 'style-sample' && revState === 'style-approved') {
-                syncPipelineStage(
-                  context.runId,
-                  'full-deck-images',
-                  'ppt_review_image_preview:style-approved',
-                )
-              }
-            }
-            commitNativeStage()
             return result
           } finally {
             planValidationAttempts.delete(signalKey)
             toolSignals.delete(signalKey)
             operationNativeRefs.delete(signalKey)
-            releasePipelineStage?.()
+            release?.()
           }
         },
       }))
@@ -7106,6 +7236,7 @@ export function createAgentPresentationService(options: AgentPresentationService
           errorCode: 'WRITE_EPOCH_REVOKED',
         }
       const scope = typeof run === 'string' ? taskScopes.get(runId) : run.scope
+      const hasDraft = store.list<PresentationDraft>('drafts').some((draft) => draft.rootTaskId === runId)
       if (scope && image2pptWorkflow) {
         const source = options.ledger.getControl<SourceRecord>('presentation-sources', runId)
         const preview = store.get<ImagePreviewRecord>('image-previews', runId)
@@ -7118,95 +7249,43 @@ export function createAgentPresentationService(options: AgentPresentationService
             !/(?:只.*预览|先.*看稿|preview\s+only)/i.test(source.prompt)) {
           const result = await image2pptWorkflow.getCompletionReceipt({ runId, scope })
           if (result.status === 'completed') return { status: 'completed' as const }
-          let continuation: { prompt: string } | undefined
-          try {
-            if (options.authorizeVerification?.(runId) === true && preview.approvedRevision &&
-                slidesAuthorityRevision(targetFor(runId, preview.workspaceId).session) === preview.approvedRevision) {
-              const first = result.reason.startsWith('No matching')
-                ? `Start with image2ppt_control action=prepare and planId ${preview.planId}.`
-                : 'Start with image2ppt_control action=status to inspect the existing page work.'
-              continuation = { prompt: `The user approved the current image preview. Continue the same task. ${first} Spawn real page teammates, assign each page, inspect their actual results, record only QA-passed pages, assemble and compare every final page with its source, then publish the verified editable presentation. Use the tool instructions and real receipts; keep any unsupported or failed step explicit. Do not stop after announcing the next step.` }
-            }
-          } catch {   }
-          return { status: 'partial' as const, detail: '图片预览已确认，可编辑重建或最终文件验证尚未完成。',
-            errorCode: 'IMAGE2PPT_INCOMPLETE', ...(continuation ? { continuation } : {}) }
+          if (!hasDraft)
+            return { status: 'partial' as const, detail: '图片预览已确认，尚无可核验的可编辑成稿。',
+              errorCode: 'IMAGE2PPT_INCOMPLETE' }
         }
       }
       if (
         scope &&
         savePolicy.read({ scope, runId }).mode === 'pipeline-required' &&
-        !store.list<PresentationDraft>('drafts').some((draft) => draft.rootTaskId === runId)
+        !hasDraft
       ) {
-
-        let continuation: { prompt: string } | undefined
-        try {
-          const source = sourceFor(runId)
-          const sample = store.get<NativeSampleRecord>('native-samples', runId)
-          const preview = store.get<ImagePreviewRecord>('image-previews', runId)
-          const previewPlan = preview ? store.get<RegisteredPresentationPlan>('plans', preview.planId) : undefined
-          const approvedImageScene = source.mode === 'image-guided' && preview?.state === 'approved' &&
-            preview.approvedRevision && previewPlan?.rootTaskId === runId &&
-            ledgerHash(previewPlan.ledger as unknown as TrustedLedger) === previewPlan.ledgerHash &&
-            needsNativeScene(previewPlan) &&
-            slidesAuthorityRevision(targetFor(runId, preview.workspaceId).session) === preview.approvedRevision
-          if (
-            options.requireCreationReview &&
-            options.authorizeVerification?.(runId) === true &&
-            samePresentationScope(source.scope, scope) &&
-            !/(?:只.*预览|先.*看稿|preview\s+only)/i.test(source.prompt) &&
-            (approvedImageScene || (source.mode === 'native' && sample?.state === 'approved' &&
-              sample.approvedRevision &&
-              slidesAuthorityRevision(targetFor(runId, sample.workspaceId).session) === sample.approvedRevision))
-          ) {
-            const saving = /(?:不要|无需|不需要|不用|禁止)\s*保存|\b(?:do not|don't|never)\s+save\b/i.test(source.prompt)
-              ? 'Respect the original request about saving.'
-              : 'Save the verified published deck and inspect the actual save receipt.'
-            continuation = approvedImageScene
-              ? { prompt: `The user already approved the image preview for planId ${preview!.planId}. Describe every accepted page, assign page analysis to teammates, then create the native Scene draft and build the complete planned deck with its required tables and charts. Validate, render, compare, check, finalize and publish it. ${saving} Use actual tool results; do not stop after announcing the next step.` }
-              : { prompt: `The user already approved the editable sample for the current plan. Continue the same task now: call ppt_create_draft with planId ${sample!.planId}, build the complete planned deck, validate, measure, compile, render, check, finalize and publish it. ${saving} Use actual tool results and keep any unresolved limitation explicit. Do not stop after announcing the next step.` }
-          }
-        } catch {
-
-        }
         return {
           status: 'partial' as const,
-          detail: 'PPT 任务要求生成流程或当前发布稿验证，尚无本次可核验的完整生成草稿。',
+          detail: '当前样张、预览或发布稿尚无可核验的完整草稿。',
           errorCode: 'PIPELINE_REQUIRED',
-          ...(continuation ? { continuation } : {}),
         }
       }
       for (const runtime of factory.values()) {
         const result = await runtime.verifyRun(runId)
-        if (result.status !== 'completed') {
-          if (!('continuation' in result) && scope && options.authorizeVerification?.(runId) === true && !stopped.has(runId) && !settled.has(runId)) {
-            try {
-              const source = sourceFor(runId)
-              const drafts = store.list<PresentationDraft>('drafts').filter((draft) => draft.rootTaskId === runId)
-              if (samePresentationScope(source.scope, scope) && drafts.length > 0 && !/(?:只.*预览|先.*看稿|preview\s+only)/i.test(source.prompt)) {
-
-                for (const draft of drafts) {
-                  if (draft.targetWorkspaceId) targetFor(runId, draft.targetWorkspaceId)
-                }
-                const noSave = /(?:不要|无需|不需要|不用|禁止)\s*保存|\b(?:do not|don't|never)\s+save\b/i.test(source.prompt)
-                const pendingFinalize = drafts.find(
-                  (draft) =>
-                    draft.state !== 'ready' ||
-                    !draft.readyReceiptId ||
-                    !draft.subject ||
-                    draft.subject.draftRevision !== draft.revision,
-                )
-                const continuationPrompt = pendingFinalize
-                  ? `The presentation draft ${pendingFinalize.draftId} (revision ${pendingFinalize.revision}, state=${pendingFinalize.state}) is not finalized yet. Publishing with ppt_publish_draft in mode="new" only shows a preview and does NOT mark the draft ready or save the file. Ensure whole-deck compilation/render/ppt_check(scope="deck") have passed for this draft, call ppt_finalize with draftId="${pendingFinalize.draftId}", expectedDraftRevision="${pendingFinalize.revision}", and the passed whole-deck attestationId, then ${noSave ? 'respect the original request about saving.' : 'call office_save with {} to save the finalized deck and verify the save receipt.'} Do not stop after announcing the next step.`
-                  : !noSave
-                    ? `Draft ${drafts[drafts.length - 1]!.draftId} is finalized and ready, but the saved file receipt is still missing. Call office_save with {} now to save the verified presentation and inspect the returned save receipt. Do not stop after announcing the next step.`
-                    : undefined
-                if (continuationPrompt) return { ...result, continuation: { prompt: continuationPrompt } }
-              }
-            } catch {
-
-            }
+        if (result.status !== 'completed') return result
+      }
+      if (scope && !hasDraft && typeof run !== 'string') {
+        const { prompt } = options.ledger.getInput(scope, runId)
+        const workflow = options.ledger.getControl<WorkflowRecord>('document-workflows', runId)
+        const delegatesSlides = workflow?.sourceRunId === runId && samePresentationScope(workflow.sourceScope, scope) &&
+          workflow.targets.some((target) => target.targetKind === 'slides')
+        if (!delegatesSlides && isEditorCreation('slides', prompt) && presentationGenerationSaveRequested(prompt)) {
+          const operationId = options.ledger.getControl<{ operationIds: string[] }>('native-save-runs', runId)?.operationIds.at(-1)
+          const operation = operationId ? options.ledger.getControl<AgentSaveOperation>('native-save-operations', operationId) : undefined
+          const receipt = operation?.receipt
+          const target = options.resolveCurrentTarget?.(scope)
+          if (!operation || operation.status !== 'committed' || operation.runId !== runId ||
+              receipt?.state !== 'saved' || receipt.operationId !== operationId ||
+              receipt.documentId !== scope.documentId || receipt.workspaceId !== scope.workspaceId ||
+              !receipt.nativeAcknowledged || receipt.stillDirty || receipt.reopen?.opened !== true || receipt.reopen.format !== 'pptx' ||
+              (target && receipt.currentRevision !== slidesAuthorityRevision(target.session))) {
+            return { status: 'partial' as const, detail: '尚无本轮生成演示文稿的有效保存收据。', errorCode: 'NATIVE_SAVE_REQUIRED' }
           }
-          return result
         }
       }
       return { status: 'completed' as const }
@@ -8092,9 +8171,6 @@ export function createAgentPresentationService(options: AgentPresentationService
         if (path && existsSync(path)) unlinkSync(path)
         lockPaths.delete(resourceId)
       }
-    },
-    getPipelineState(runId: string): PresentationPipelineState | undefined {
-      return getPipelineState(store, runId)
     },
   }
 }

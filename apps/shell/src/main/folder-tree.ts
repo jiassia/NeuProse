@@ -155,7 +155,7 @@ export function moveOnDisk(from: string, to: string): void {
     const candidate = join(owned, 'content')
     try {
       cpSync(from, candidate, { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true })
-      if (existsSync(to)) throw new Error('Move destination appeared before publication: ' + to)
+      if (existsSync(to)) throw new Error('Move destination appeared before publication: ' + to, { cause: err })
       renameSync(candidate, to)
       // Never remove the source before a complete copy has reached its final name.
       rmSync(from, { recursive: true, force: false })

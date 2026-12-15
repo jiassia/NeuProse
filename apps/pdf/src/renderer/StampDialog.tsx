@@ -3,22 +3,27 @@ import type { CSSProperties, ReactElement } from 'react'
 import { RibbonCheckbox } from '@neuprose/ui'
 import { DEFAULT_HEADER_FOOTER, DEFAULT_WATERMARK } from './stamps'
 import type { HeaderFooterConfig, WatermarkConfig } from './stamps'
+import type { StampConfig } from './edit-state'
 import type { TFunc } from './i18n/locale'
 import { ColorPickerPopover } from './ColorPicker'
 import { PdfModal } from './PdfModal'
 
 export function StampDialog({
   t,
+  initial,
   onCancel,
   onApply,
 }: {
   t: TFunc
+  initial: StampConfig | null
   onCancel: () => void
   onApply: (wm: WatermarkConfig | null, hf: HeaderFooterConfig | null) => void
 }): ReactElement {
   const [tab, setTab] = useState<'watermark' | 'hf'>('watermark')
-  const [wm, setWm] = useState<WatermarkConfig>(DEFAULT_WATERMARK)
-  const [hf, setHf] = useState<HeaderFooterConfig>(DEFAULT_HEADER_FOOTER)
+  const [wm, setWm] = useState<WatermarkConfig>(initial?.wm ?? DEFAULT_WATERMARK)
+  const [hf, setHf] = useState<HeaderFooterConfig>(() =>
+    initial ? initial.hf ?? { ...DEFAULT_HEADER_FOOTER, pageNumber: false } : DEFAULT_HEADER_FOOTER,
+  )
   const [colorOpen, setColorOpen] = useState(false)
   const colorWrapRef = useRef<HTMLSpanElement>(null)
 

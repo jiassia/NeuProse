@@ -138,6 +138,14 @@ export function FindPanel({
   const indexRef = useRef(0)
   const matchesRef = useRef<FindMatch[]>([])
   const scanTokenRef = useRef<{ aborted: boolean } | null>(null)
+  const timerRef = useRef<number | null>(null)
+  const composingRef = useRef(false)
+  const cancelSearch = useCallback(() => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    timerRef.current = null
+    if (scanTokenRef.current) scanTokenRef.current.aborted = true
+    scanTokenRef.current = null
+  }, [])
 
   const options = useMemo<FindOptions>(
     () => ({ matchCase, wholeWord, mode, matchWidth }),
@@ -179,8 +187,8 @@ export function FindPanel({
 
   const refresh = useCallback(
     (q: string, keepIndex = 0, opts: FindOptions = options): FindMatch[] | null => {
-      if (scanTokenRef.current) scanTokenRef.current.aborted = true
-      scanTokenRef.current = null
+      // An immediate refresh also supersedes the editor update queued by a replacement.
+      cancelSearch()
       setScanning(false)
 
       matchesRef.current = []
@@ -209,21 +217,23 @@ export function FindPanel({
       })
       return null
     },
-    [editor, options, commit],
+    [editor, options, commit, cancelSearch],
   )
 
   const refreshRef = useRef(refresh)
   refreshRef.current = refresh
-  const timerRef = useRef<number | null>(null)
   const pendingKeepRef = useRef<'reset' | 'current'>('reset')
   const scheduleRefresh = useCallback((q: string, keep: 'reset' | 'current' = 'reset') => {
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    cancelSearch()
+    setScanning(true)
+    setError(null)
+    if (composingRef.current) return
     pendingKeepRef.current = keep
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null
       refreshRef.current(q, keep === 'current' ? indexRef.current : 0)
     }, SCAN_DEBOUNCE_MS)
-  }, [])
+  }, [cancelSearch])
 
   const flushPending = useCallback(
     (q: string) => {
@@ -257,10 +267,7 @@ export function FindPanel({
 
   useEffect(() => {
     focusTabInput(tab)
-    return () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
-      if (scanTokenRef.current) scanTokenRef.current.aborted = true
-    }
+    return cancelSearch
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -296,12 +303,10 @@ export function FindPanel({
   }, [editor, scheduleRefresh])
 
   const close = useCallback(() => {
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
-    timerRef.current = null
-    if (scanTokenRef.current) scanTokenRef.current.aborted = true
+    cancelSearch()
     highlight([], 0)
     onClose()
-  }, [highlight, onClose])
+  }, [cancelSearch, highlight, onClose])
 
   const setOption = (next: Partial<FindOptions>) => {
     const merged = { ...options, ...next }
@@ -503,12 +508,22 @@ export function FindPanel({
               aria-label={t('appFindPlaceholder')}
               value={query}
               aria-invalid={!!error}
+              onCompositionStart={() => {
+                composingRef.current = true
+                cancelSearch()
+                setScanning(true)
+              }}
+              onCompositionEnd={(e) => {
+                composingRef.current = false
+                scheduleRefresh(e.currentTarget.value)
+              }}
               onChange={(e) => {
                 setQuery(e.target.value)
                 queryRef.current = e.target.value
                 scheduleRefresh(e.target.value)
               }}
               onKeyDown={(e) => {
+                if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return
                 if (e.key === 'Enter') step(e.shiftKey ? -1 : 1)
                 if (e.key === 'Escape') close()
               }}
@@ -548,7 +563,7 @@ export function FindPanel({
             )}
             {chip(matchWidth, 'Ａa', 'appMatchWidth', () => setOption({ matchWidth: !matchWidth }))}
             <span className="find-spacer" />
-            {query && matches.length > 0 && (
+            {query && !scanning && matches.length > 0 && (
               <button
                 type="button"
                 className={`find-opt find-results-toggle ${showResults ? 'on' : ''}`}
@@ -574,6 +589,7 @@ export function FindPanel({
                 value={replacement}
                 onChange={(e) => setReplacement(e.target.value)}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return
                   if (e.key === 'Enter') replaceOne()
                   if (e.key === 'Escape') close()
                 }}
@@ -596,7 +612,7 @@ export function FindPanel({
               </button>
             </div>
           )}
-          {showResults && matches.length > 0 && (
+          {showResults && !scanning && matches.length > 0 && (
             <div
               className="find-results"
               role="listbox"
@@ -696,6 +712,7 @@ export function FindPanel({
                   setGotoMiss(false)
                 }}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return
                   if (e.key === 'Enter') runGoTo(e.shiftKey ? -1 : 1, true)
                   if (e.key === 'Escape') close()
                 }}

@@ -18,6 +18,14 @@ export interface HomeAgentScope {
   readonly current: HomeWorkspace | null
   readonly workspaces: readonly HomeWorkspace[]
   readonly ready: boolean
+  readonly draftTarget?: string | undefined
+}
+
+export function folderDraftTarget(snapshot: AgentRuntimeSnapshot | null) {
+  if (snapshot?.conversationView !== 'workspace' || !snapshot.projectWorkspaceId) return
+  const selected = snapshot.conversations.find(item => item.conversationId === snapshot.selectedConversationId)
+  if (!selected || selected.sourceSelection) return
+  return JSON.stringify([snapshot.document.documentId, snapshot.projectWorkspaceId, selected.conversationId])
 }
 
 const EMPTY: HomeAgentScope = { view: 'document', current: null, workspaces: [], ready: false }
@@ -34,7 +42,7 @@ function project(snapshot: AgentRuntimeSnapshot, available: ReadonlySet<string> 
     view === 'workspace'
       ? (workspaces.find((item) => item.id === snapshot.projectWorkspaceId) ?? null)
       : null
-  return { view, current, workspaces, ready: true }
+  return { view, current, workspaces, ready: true, draftTarget: folderDraftTarget(snapshot) }
 }
 
 /**

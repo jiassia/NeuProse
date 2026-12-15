@@ -30,6 +30,7 @@ export interface PdfLiveDependencies {
   state(): EditSnapshot
 
   extraState?(): unknown
+  editPagesCommitted?(pages: ReadonlySet<number>): void
   validateTextEdit?(input: TextEditInput): Promise<TextEditValidation>
   renderPages?(pages: number[], dpi: number, check: () => void): Promise<AgentVisualCapturedPage[]>
   hasPendingRedaction?(pageIndex: number): boolean
@@ -519,10 +520,24 @@ export function createPdfLiveAuthority(deps: PdfLiveDependencies) {
       fail('INVALID_ARGUMENT', plan.failures.map((failure) => failure.error).join('\n'))
     return { ops: plan.ops, fieldRects } satisfies PreparedOps
   }
-  const apply = (ops: Op[]) => {
+  const apply = (ops: Op[], fieldRects: PreparedOps['fieldRects'] = []) => {
+    const editedPages = new Set(fieldRects.map(({ pageIndex }) => pageIndex))
+    if (deps.editPagesCommitted) {
+      for (const op of ops) {
+        if (op.op === 'addTextInsert' || op.op === 'patchTextInsert' || op.op === 'putTextEdit') {
+          const page = (op.input as { pageIndex?: number } | undefined)?.pageIndex
+          if (typeof page === 'number') editedPages.add(page)
+        }
+        if (op.op === 'patchTextInsert' || op.op === 'removeTextInsert') {
+          const insert = deps.state().textInserts.find((item) => item.id === op.id)
+          if (insert) editedPages.add(insert.input.pageIndex)
+        }
+      }
+    }
     const result = deps.api().applyOps(ops)
     if (result.failures.length)
       fail('INVALID_ARGUMENT', result.failures.map((failure) => failure.error).join('\n'))
+    if (editedPages.size) deps.editPagesCommitted?.(editedPages)
     return {
       records: result.records,
       pending: true,
@@ -530,7 +545,10 @@ export function createPdfLiveAuthority(deps: PdfLiveDependencies) {
       geometryRevision: currentRevision(),
     }
   }
-  const commitPreparedOps = (prepared: unknown) => apply((prepared as PreparedOps).ops)
+  const commitPreparedOps = (prepared: unknown) => {
+    const { ops, fieldRects } = prepared as PreparedOps
+    return apply(ops, fieldRects)
+  }
   const planOps = (ops: Op[]) => {
     const plan = deps.api().applyOps(ops, { dryRun: true })
     if (plan.failures.length) fail('INVALID_ARGUMENT', plan.failures.map((f) => f.error).join('; '))

@@ -25,6 +25,7 @@ type Feedback = {
   region: Region
   image: string
   transcription: string
+  label: string
   unreadable: boolean
   target: string
   status: FeedbackStatus
@@ -32,13 +33,13 @@ type Feedback = {
 }
 
 const restoredFeedback = (record: PdfReviewedRegion): Feedback => ({ id: record.id, region: { pageIndex: record.page - 1, rect: record.rect },
-  image: '', transcription: record.text, unreadable: record.feedback?.unreadable ?? false,
+  image: '', transcription: record.text, label: record.label ?? '', unreadable: record.feedback?.unreadable ?? false,
   target: record.feedback?.target ?? '', status: record.feedback?.status ?? 'retained', recognition: record.recognition })
 
 function isSavedFeedback(item: Feedback, record: PdfReviewedRegion) {
   const saved = restoredFeedback(record)
   return saved.id === item.id && saved.transcription === (item.unreadable ? '' : item.transcription.trim()) &&
-    saved.unreadable === item.unreadable && saved.target === item.target && saved.status === item.status
+    saved.label === item.label.trim() && saved.unreadable === item.unreadable && saved.target === item.target && saved.status === item.status
 }
 
 const STATUS_LABELS = {
@@ -266,6 +267,7 @@ export function PdfExtraction({
           region,
           image,
           transcription: '',
+          label: '',
           unreadable: false,
           target: '',
           status: 'pending',
@@ -292,7 +294,7 @@ export function PdfExtraction({
   }
   const changeFeedback = (
     id: string,
-    update: Partial<Pick<Feedback, 'transcription' | 'unreadable' | 'target' | 'status' | 'image' | 'recognition'>>,
+    update: Partial<Pick<Feedback, 'transcription' | 'label' | 'unreadable' | 'target' | 'status' | 'image' | 'recognition'>>,
   ) => {
     setFeedback(previous => {
       if (previous.some(item => item.id === id)) return previous.map(item => item.id === id ? { ...item, ...update } : item)
@@ -324,6 +326,7 @@ export function PdfExtraction({
     try {
       const ok = !remove || existing ? await saveRegion?.(item.id, remove ? null : {
         id: item.id, page: item.region.pageIndex + 1, rect: item.region.rect, text: item.unreadable ? '' : item.transcription.trim(),
+        ...(item.label.trim() ? { label: item.label.trim() } : {}),
         feedback: { unreadable: item.unreadable, target: item.target, status: item.status },
         ...(item.recognition ? { recognition: item.recognition } : {}),
       }) : true
@@ -364,11 +367,12 @@ export function PdfExtraction({
     try {
       const records = []
       let bytes = 0
-      for (const { region, transcription, ...record } of items) {
-        const image = await imageFor({ region, transcription, ...record })
+      for (const { region, transcription, label, ...record } of items) {
+        const image = await imageFor({ region, transcription, label, ...record })
         bytes += image.length
         if (bytes > 16_000_000) { notify(t('extractImageLimit')); return }
-        records.push({ ...record, image, page: region.pageIndex + 1, rect: region.rect, transcription: record.unreadable ? null : transcription || null })
+        records.push({ ...record, ...(label.trim() ? { label: label.trim() } : {}), image, page: region.pageIndex + 1,
+          rect: region.rect, transcription: record.unreadable ? null : transcription || null })
       }
       await save('-feedback.json', JSON.stringify(
         {
@@ -612,7 +616,12 @@ export function PdfExtraction({
                     }
                   />
                 </label>
-                <button type="button" disabled={busy || !enabled || !saveRegion || (!item.unreadable && !item.transcription.trim())}
+                <label className="pdf-extraction-field">
+                  {t('extractRegionLabel')}
+                  <input maxLength={128} value={item.label} disabled={busy || !enabled}
+                    onChange={(event) => changeFeedback(item.id, { label: event.currentTarget.value })} />
+                </label>
+                <button type="button" disabled={busy || !enabled || !saveRegion || (!item.unreadable && !item.transcription.trim() && !item.label.trim())}
                   onClick={() => void persistFeedback(item)}>{t(item.unreadable ? 'save' : 'extractConfirmRegion')}</button>
                 {reviewed?.some(row => isSavedFeedback(item, row)) && <span role="status">{t('compareReviewed')}</span>}
                 <label className="pdf-extraction-field">

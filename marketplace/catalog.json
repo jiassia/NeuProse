@@ -1,28 +1,49 @@
 {
   "schemaVersion": 1,
+  "generation": 1,
   "items": [
     {
-      "id": "document-handoff",
+      "id": "academic-paper-to-slides",
       "kind": "skill",
-      "name": "Document Handoff",
-      "description": "Prepare a handoff note with the document’s purpose, verified changes, open questions, and next actions.",
+      "name": "Academic Paper to Slides",
+      "description": "Create an editable PowerPoint for a journal club or defense from approved research sources, with source references and timed speaker notes.",
+      "localizations": {
+        "zh": {
+          "name": "学术论文转演示文稿",
+          "description": "用已授权的研究资料制作可编辑的组会或答辩 PPT，保留资料出处和逐页讲稿时长。"
+        },
+        "zh-TW": {
+          "name": "學術論文轉簡報",
+          "description": "使用已授權的研究資料製作可編輯的研究討論或口試簡報，保留資料出處和逐頁講稿時間。"
+        }
+      },
       "publisher": "NeuProse",
       "official": true,
       "version": "1.0.0",
-      "homepage": "https://github.com/jiassia/NeuProse/tree/main/marketplace",
+      "homepage": "https://github.com/jiassia/NeuProse/tree/main/skills/neuprose-ppt",
       "package": {
         "format": "markdown",
-        "markdown": "---\nname: document-handoff\ndescription: Prepare a concise handoff note when sharing a document or transferring work.\nmetadata:\n  version: 1.0.0\n---\n\n# Document handoff\n\nUse the current document and any notes the user explicitly supplied. In the user's language, summarize the document's purpose, its current status, verified changes, and open questions. Identify next actions, owners, and due dates when the source gives them. Mark missing details as unassigned or unspecified. Cite document headings when they help the recipient find evidence. Present the handoff as a short Markdown note for review.\n"
+        "markdown": "---\nname: academic-paper-to-slides\ndescription: Start the NeuProse academic presentation workflow for an editable journal-club, thesis, or defense deck.\nmetadata:\n  version: 1.0.0\n---\n\n# Academic Paper to Slides\n\nUse this skill in a NeuProse presentation task with the user's authorized paper, manuscript, or research folder. For a new deck, call `skills_load({\"skillId\":\"builtin:neuprose-ppt\"})`, `office_get_context({})`, `models_capabilities({})`, and `ppt_get_contract({\"kind\":\"plan-proposal\"})` in one parallel turn. Follow the loaded built-in workflow to plan, preview, compile, and verify the editable PowerPoint. If the built-in guide has already been loaded in this task, use its current instructions. If the presentation tools are unavailable, tell the user which capability is missing and how to open a NeuProse presentation task.\n\nUse the supplied audience, page count, language, and total speaking time. Use native source objects where supported and verified crops for PDF figures. Attribute each claim to the correct source, prepare timed speaker notes, and report any unavailable sources or unverified content.\n"
       }
     },
     {
       "id": "github",
       "kind": "mcp",
-      "name": "GitHub",
-      "description": "Search code and read repositories, issues, and pull requests using GitHub’s official read-only MCP endpoint.",
+      "name": "GitHub (Read-only)",
+      "description": "Search code and read repository files, issues, and pull requests through GitHub’s official read-only MCP server. A GitHub personal access token is required.",
+      "localizations": {
+        "zh": {
+          "name": "GitHub（只读）",
+          "description": "通过 GitHub 官方只读 MCP 搜索代码，查看仓库文件、议题和拉取请求。连接需要 GitHub 个人访问令牌。"
+        },
+        "zh-TW": {
+          "name": "GitHub（唯讀）",
+          "description": "透過 GitHub 官方唯讀 MCP 搜尋程式碼，查看儲存庫檔案、議題和 Pull Request。連線需要 GitHub 個人存取權杖。"
+        }
+      },
       "publisher": "GitHub",
       "official": true,
-      "version": "1.0.0",
+      "version": "1.0.1",
       "homepage": "https://github.com/github/github-mcp-server",
       "endpoint": "https://api.githubcopilot.com/mcp/readonly",
       "requiresToken": true
@@ -30,13 +51,45 @@
     {
       "id": "hugging-face",
       "kind": "mcp",
-      "name": "Hugging Face",
-      "description": "Search public models, datasets, papers, and documentation on the Hugging Face Hub.",
+      "name": "Hugging Face Research",
+      "description": "Find public machine-learning papers, model and dataset cards, and documentation on the Hugging Face Hub. Connect without a token for public discovery.",
+      "localizations": {
+        "zh": {
+          "name": "Hugging Face 科研检索",
+          "description": "查找 Hugging Face Hub 上公开的机器学习论文、模型卡、数据集卡和文档。检索公开资料可直接连接。"
+        },
+        "zh-TW": {
+          "name": "Hugging Face 研究資源搜尋",
+          "description": "查找 Hugging Face Hub 上公開的機器學習論文、模型卡、資料集卡和文件。搜尋公開資料可直接連線。"
+        }
+      },
       "publisher": "Hugging Face",
       "official": true,
-      "version": "1.0.0",
+      "version": "1.0.1",
       "homepage": "https://huggingface.co/docs/hub/en/agents-mcp",
-      "endpoint": "https://huggingface.co/mcp",
+      "endpoint": "https://hf.co/mcp",
+      "requiresToken": false
+    },
+    {
+      "id": "papers-with-code",
+      "kind": "mcp",
+      "name": "Papers with Code",
+      "description": "Search public papers, compare benchmark results, and find related implementations in the read-only Papers with Code catalog. No token required.",
+      "localizations": {
+        "zh": {
+          "name": "Papers with Code（论文与基准）",
+          "description": "在 Papers with Code 只读目录中搜索公开论文、比较基准测试结果并查找关联实现，无需令牌。"
+        },
+        "zh-TW": {
+          "name": "Papers with Code（論文與基準）",
+          "description": "在 Papers with Code 唯讀目錄中搜尋公開論文、比較基準測試結果及查找相關實作，無須權杖。"
+        }
+      },
+      "publisher": "Papers with Code",
+      "official": true,
+      "version": "1.0.0",
+      "homepage": "https://huggingface.co/spaces/huggingface/paperswithcode-mcp/blob/main/mcp_server/README.md",
+      "endpoint": "https://paperswithcode.co/mcp",
       "requiresToken": false
     }
   ]

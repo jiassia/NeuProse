@@ -3,7 +3,7 @@ import type { zh } from './zh'
 export const en = {
   title: 'AI formatting',
   template: 'Template',
-  research: 'Chinese research paper · paragraph rules (preview)',
+  research: 'Long Chinese documents · paragraph rules (preview)',
   official: 'Short official notice · paragraph rules (preview)',
   scope: 'Edit range',
   document: 'Entire document',

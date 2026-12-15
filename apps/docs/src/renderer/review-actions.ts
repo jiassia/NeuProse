@@ -58,7 +58,7 @@ export interface ReviewContext {
   editor: Editor | null
   doc: DocState | null
   dirtyRef: { current: boolean }
-  setStatus: (status: string) => void
+  setStatus: (status: string, accepted?: boolean) => void
   notePrompt: NotePrompt | null
   setNotePrompt: (value: NotePrompt | null) => void
   footnotes: NoteInfo[]
@@ -250,11 +250,13 @@ export function resolveComment(ctx: ReviewContext, id: string, done: boolean): v
 export function deleteComment(ctx: ReviewContext, id: string): void {
   if (!ctx.editor) return
 
+  const reply = ctx.comments.find((c) => c.id === id)?.parentId
   const victims = [id, ...ctx.comments.filter((c) => c.parentId === id).map((c) => c.id)]
   for (const v of victims) removeCommentFromDoc(ctx.editor, v)
   ctx.setComments((prev) => prev.filter((c) => !victims.includes(c.id)))
   ctx.setCommentsDirty(true)
   ctx.dirtyRef.current = true
+  ctx.setStatus(t(reply ? 'appReplyDeletedMsg' : 'appCommentDeletedMsg'))
 }
 
 export function commentThreadAtCaret(ctx: ReviewContext): string | null {
@@ -285,6 +287,7 @@ export function deleteAllComments(ctx: ReviewContext, resolvedOnly: boolean): vo
   ctx.setComments((prev) => prev.filter((c) => !gone.has(c.id)))
   ctx.setCommentsDirty(true)
   ctx.dirtyRef.current = true
+  ctx.setStatus(t('appCommentDeletedMsg'))
 }
 
 export function gotoComment(ctx: ReviewContext, dir: 1 | -1): boolean {
@@ -318,15 +321,19 @@ export function handleRevision(
 ): void {
   const editor = ctx.editor
   if (!editor) return
-  const done = (n: number) =>
-    ctx.setStatus(t(action === 'accept' ? 'appRevisionsAcceptedN' : 'appRevisionsRejectedN', { n }))
+  const before = editor.state.doc
+  const accepted = (storyCount: number) =>
+    action === 'accept' && (storyCount > 0 || editor.state.doc !== before)
   const stories = ctx.storyRevisions()
 
   if (scope === 'all') {
-    ctx.applyStoryRevisions(stories, action, true)
+    const applied = ctx.applyStoryRevisions(stories, action, true)
     if (action === 'accept') acceptAllRevisions(editor)
     else rejectAllRevisions(editor)
-    ctx.setStatus(action === 'accept' ? t('appAllRevisionsAccepted') : t('appAllRevisionsRejected'))
+    ctx.setStatus(
+      action === 'accept' ? t('appAllRevisionsAccepted') : t('appAllRevisionsRejected'),
+      accepted(applied),
+    )
   } else if (scope === 'next') {
     const shown = filterRevisions(collectRevisions(editor.state.doc), ctx.revisionFilter)
     const head = editor.state.selection.head
@@ -342,8 +349,8 @@ export function handleRevision(
       ctx.setStatus(t('appNoRevisionsToHandle'))
       return
     }
-    if (current.story) ctx.applyStoryRevisions([current as StoryRevision], action)
-    else applyRevisions(editor, [current], action)
+    const applied = current.story ? ctx.applyStoryRevisions([current as StoryRevision], action) : 0
+    if (!current.story) applyRevisions(editor, [current], action)
     const rest = filterRevisions(collectRevisions(editor.state.doc), ctx.revisionFilter)
     const anchor = editor.state.selection.from
     const restStories = filterRevisions(ctx.storyRevisions(), ctx.revisionFilter)
@@ -353,6 +360,7 @@ export function handleRevision(
       ? (restStories[Math.max(0, at)] ?? rest[0] ?? restStories[0])
       : (rest.find((r) => r.from >= anchor) ?? rest[0] ?? restStories[0])
     if (next) ctx.showRevision(next)
+    if (accepted(applied)) ctx.setStatus(t('appRevisionsAcceptedN', { n: 1 }), true)
   } else {
     const all = collectRevisions(editor.state.doc)
     let targets: RevisionRange[]
@@ -373,7 +381,11 @@ export function handleRevision(
     }
     const applied = ctx.applyStoryRevisions(storyTargets, action)
     applyRevisions(editor, targets, action)
-    done(revisionCount(targets) + applied)
+    const n = revisionCount(targets) + applied
+    ctx.setStatus(
+      t(action === 'accept' ? 'appRevisionsAcceptedN' : 'appRevisionsRejectedN', { n }),
+      accepted(applied),
+    )
   }
   ctx.dirtyRef.current = true
 }
@@ -386,9 +398,13 @@ export function handleRevisionRange(
   const editor = ctx.editor
   if (!editor) return
   if (target.story) {
-    if (ctx.applyStoryRevisions([target as StoryRevision], action) === 0)
+    const applied = ctx.applyStoryRevisions([target as StoryRevision], action)
+    if (applied === 0) {
       ctx.setStatus(t('appNoRevisionsToHandle'))
-    else ctx.dirtyRef.current = true
+    } else {
+      ctx.dirtyRef.current = true
+      if (action === 'accept') ctx.setStatus(t('appRevisionsAcceptedN', { n: applied }), true)
+    }
     return
   }
   const live = collectRevisions(editor.state.doc).find(
@@ -402,8 +418,12 @@ export function handleRevisionRange(
     ctx.setStatus(t('appNoRevisionsToHandle'))
     return
   }
+  const before = editor.state.doc
   applyRevisions(editor, [live], action)
   ctx.dirtyRef.current = true
+  if (action === 'accept' && editor.state.doc !== before) {
+    ctx.setStatus(t('appRevisionsAcceptedN', { n: 1 }), true)
+  }
 }
 
 export function addInk(ctx: ReviewContext, annotation: InkAnnotation): void {

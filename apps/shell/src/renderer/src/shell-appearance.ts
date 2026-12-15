@@ -1,3 +1,4 @@
+import { applyChromeTheme } from '@neuprose/ui'
 import { htmlDir, htmlLang } from '@neuprose/i18n'
 
 export async function loadShellAppearance() {
@@ -8,10 +9,7 @@ export async function loadShellAppearance() {
   document.documentElement.lang = htmlLang(lang)
   document.documentElement.dir = htmlDir(lang)
 
-  if (theme !== 'system') document.documentElement.setAttribute('data-theme', theme)
-  window.aiOffice.onThemeChanged((next) => {
-    if (next === 'system') document.documentElement.removeAttribute('data-theme')
-    else document.documentElement.setAttribute('data-theme', next)
-  })
+  applyChromeTheme(theme)
+  window.aiOffice.onThemeChanged(applyChromeTheme)
   return lang
 }

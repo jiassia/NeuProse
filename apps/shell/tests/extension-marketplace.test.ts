@@ -2,12 +2,14 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { IpcMainInvokeEvent } from 'electron'
 import JSZip from 'jszip'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import catalog from '../../../marketplace/catalog.json'
 import type { MarketplaceListing } from '../../../packages/agent-runtime/src/extension-contracts'
 import { installAgentExtensionIpc } from '../src/main/agent-extension-service'
+import { SkillCatalog } from '../src/main/skill-catalog'
 import {
   ExtensionMarketplace,
   MARKETPLACE_CATALOG_URL,
@@ -33,7 +35,7 @@ const skill = (bytes: string | Buffer, format: 'markdown' | 'zip' = 'markdown') 
   homepage: 'https://github.com/example/project',
   package: { url: url(format === 'zip' ? 'zip' : 'md'), format, sha256: sha256(bytes) },
 })
-const withItems = (...items: unknown[]) => ({ schemaVersion: 1, items })
+const withItems = (...items: unknown[]) => ({ schemaVersion: 1, generation: catalog.generation, items })
 
 afterEach(async () => {
   await Promise.all(disposals.splice(0).map((dispose) => dispose()))
@@ -64,8 +66,19 @@ function setup(fetch: MarketplaceFetch, authorizeMcp = true) {
 
 describe('extension marketplace', () => {
   it('validates the shipped catalog, unique IDs, and public package and MCP URLs', () => {
-    expect(parseMarketplaceCatalog(catalog).map(({ id }) => id)).toContain('github')
+    const shipped = parseMarketplaceCatalog(catalog)
+    expect(shipped.map(({ id }) => id).sort()).toEqual([
+      'academic-paper-to-slides', 'github', 'hugging-face', 'papers-with-code',
+    ])
+    for (const entry of shipped) {
+      expect(entry.localizations?.zh).toMatchObject({ name: expect.any(String), description: expect.any(String) })
+      expect(entry.localizations?.['zh-TW']).toMatchObject({ name: expect.any(String), description: expect.any(String) })
+    }
     const pkg = skill(md)
+    expect(parseMarketplaceCatalog(withItems(pkg))[0]).not.toHaveProperty('localizations')
+    for (const localizations of [{ zh: { name: '示例' } }, { fr: { name: 'Exemple', description: 'Exemple' } }]) {
+      expect(() => parseMarketplaceCatalog(withItems({ ...pkg, localizations }))).toThrow('MARKETPLACE_CATALOG_INVALID')
+    }
     expect(() => parseMarketplaceCatalog(withItems(pkg, pkg))).toThrow(
       'MARKETPLACE_CATALOG_INVALID',
     )
@@ -108,6 +121,19 @@ describe('extension marketplace', () => {
     ).resolves.toMatchObject({ ok: false, error: { code: 'MARKETPLACE_ITEM_CHANGED' } })
   })
 
+  it('retains the bundled generation when an older remote catalog is still online', async () => {
+    const fetcher = vi.fn<MarketplaceFetch>()
+      .mockResolvedValueOnce(Response.json({ schemaVersion: 1, items: [{ ...skill(md), id: 'document-handoff' }] }))
+      .mockResolvedValueOnce(Response.json(withItems(skill(md))))
+    const api = setup(fetcher)
+    const bundled = await api.list()
+    expect(bundled.offline).toBe(true)
+    expect(bundled.items.map(({ id }) => id)).toContain('academic-paper-to-slides')
+    expect(bundled.items.map(({ id }) => id)).not.toContain('document-handoff')
+    expect(await api.list(true)).toMatchObject({ offline: false, items: [{ id: 'demo' }] })
+    expect(() => parseMarketplaceCatalog({ ...withItems(skill(md)), generation: -1 })).toThrow('MARKETPLACE_CATALOG_INVALID')
+  })
+
   it('installs the bundled Skill offline and opens only selected catalog links', async () => {
     const api = setup(async () => {
       throw new Error('offline')
@@ -115,6 +141,9 @@ describe('extension marketplace', () => {
     const listing = await api.list()
     const item = listing.items.find((item) => item.kind === 'skill')!
     expect(listing.offline).toBe(true)
+    expect(item).toMatchObject({ id: 'academic-paper-to-slides', localizations: {
+      zh: { name: '学术论文转演示文稿' }, 'zh-TW': { name: '學術論文轉簡報' },
+    } })
     const command = { type: 'marketplace-install', id: item.id, revision: item.revision }
     expect(await api.invoke(command)).toMatchObject({
       ok: true,
@@ -133,11 +162,31 @@ describe('extension marketplace', () => {
     expect((await api.invoke({ type: 'skill-delete', skillId })).ok).toBe(true)
     expect((await api.invoke(command)).ok).toBe(true)
     expect(api.service.skills.list().find((skill) => skill.skillId === skillId)?.enabled).toBe(true)
+    const skills = new SkillCatalog(api.root, fileURLToPath(new URL('../../../skills/', import.meta.url)))
+    skills.pinRun('market-academic-guide')
+    const read = (id: string) => skills.read('market-academic-guide', id).text
+    expect(read(skillId)).toContain('skills_load({"skillId":"builtin:neuprose-ppt"})')
+    expect(read('builtin:neuprose-ppt')).toContain('Academic Native')
+    skills.releaseRun('market-academic-guide')
     await api.invoke({ type: 'marketplace-open' })
     expect(api.openExternal).toHaveBeenCalledWith(MARKETPLACE_SUBMIT_URL)
     expect((await api.invoke({ type: 'marketplace-open', url: 'https://example.org/' })).ok).toBe(
       false,
     )
+  })
+
+  it.each([
+    ['hugging-face', 'https://hf.co/mcp'],
+    ['papers-with-code', 'https://paperswithcode.co/mcp'],
+  ])('installs the public %s endpoint without requiring credentials', async (id, endpoint) => {
+    const api = setup(async () => Response.json(catalog))
+    const item = (await api.list()).items.find((entry) => entry.id === id)!
+    expect(item).toMatchObject({ endpoint, requiresToken: false })
+    await expect(api.invoke({ type: 'marketplace-install', id: item.id, revision: item.revision }))
+      .resolves.toMatchObject({ ok: true, value: { state: 'disconnected' } })
+    expect(api.authorize).toHaveBeenCalledWith(expect.objectContaining({ type: 'mcp-register', config: {
+      extensionId: `market-${id}`, version: item.version, enabled: true, transport: { kind: 'http', url: endpoint },
+    } }))
   })
 
   it('downloads a pinned community ZIP and keeps its supporting files', async () => {
@@ -182,6 +231,7 @@ describe('extension marketplace', () => {
     const accepted = setup(fetcher)
     for (const api of [denied, accepted]) {
       const item = (await api.list()).items.find(({ id }) => id === 'github')!
+      expect(item).toMatchObject({ endpoint: 'https://api.githubcopilot.com/mcp/readonly', requiresToken: true })
       const install = { type: 'marketplace-install', id: item.id, revision: item.revision }
       const response = await api.invoke(install)
       expect(api.authorize).toHaveBeenCalledWith(expect.objectContaining({ type: 'mcp-register' }))

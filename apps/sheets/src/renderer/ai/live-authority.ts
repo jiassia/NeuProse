@@ -449,10 +449,14 @@ export function createSheetsLiveAuthority(deps: SheetsLiveDependencies) {
         validate: (input) => {
           validate(range, input)
         },
-        read: (input) => {
+        read: async (input) => {
           const parsed = validate(range, input)
           checkStructure(parsed)
-          return deps.readRange(parsed)
+          const revision = deps.currentRevision()
+          const result = await deps.readRange(parsed)
+          checkStructure(parsed)
+          checkRevision(revision)
+          return { ...result as object, revision }
         },
       },
       {
@@ -527,7 +531,7 @@ export function createSheetsLiveAuthority(deps: SheetsLiveDependencies) {
         definition: {
           name: 'patch_cells',
           description:
-            'Apply literal values, formulas or content clearing through native workbook commands in one undo batch. Literal strings starting with = remain text. Read the affected range first. Protected, merged, spill and withheld cells are refused. For reviewed analysis patches pass the returned expectedRevision and, for a new output range, requireEmpty: true.',
+            'Apply literal values, formulas or content clearing through native workbook commands in one undo batch. Literal strings starting with = remain text. Read the affected range first. Use its revision verbatim as expectedRevision, never structureRevision. Protected, merged, spill and withheld cells are refused. For reviewed analysis patches pass the returned expectedRevision and, for a new output range, requireEmpty: true.',
           effect: 'write',
           inputSchema: z.toJSONSchema(sheetsLivePatchSchema) as Record<string, unknown>,
         },

@@ -20,7 +20,6 @@ import {
 import type { AgentTaskProjection } from '@neuprose/agent-runtime/ui-contracts'
 import {
   formatModules,
-  formatRuleKeys,
   FORMAT_TEMPLATES,
   paragraphAlignments,
   type FormatRuleKey,

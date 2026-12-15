@@ -135,6 +135,8 @@ export const zh = {
   appCommentReplied: '已回复批注,保存后写入文档',
   appCommentResolvedMsg: '批注已解决',
   appCommentReopenedMsg: '批注已重新打开',
+  appCommentDeletedMsg: '已删除批注',
+  appReplyDeletedMsg: '已删除回复',
   appCommentsTitle: '批注 ({n})',
   appCommentPlaceholder: '输入批注内容…',
   appCommentBtn: '批注',

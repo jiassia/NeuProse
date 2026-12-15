@@ -42,7 +42,26 @@ export const latexMathHover = [
       const source = view.state.sliceDoc(bodyFrom, bodyTo)
       const wrapped = environment ? `\\begin{${name}}${source}\\end{${name}}` : source
       if (!renderLatexFormula(wrapped, dom, displayMode)) return null
-      return { pos: from, end: to, above: true, create: () => ({ dom }) }
+      const selection = view.state.selection.main
+      const selected = !selection.empty && selection.from < to && selection.to > from
+      if (!selected) return { pos: from, end: to, above: true, create: () => ({ dom }) }
+
+      // Anchor on the hovered line, not the opening delimiter on a different
+      // line. Include the floating toolbar in the area CodeMirror must clear
+      // even when it flips the preview above the line near the viewport edge.
+      const getCoords = () => {
+        const line = view.coordsAtPos(pos, side)
+        if (!line) return { left: -1, right: -1, top: -1, bottom: -1 }
+        const bar = view.dom.closest('.latex-editor-host')?.querySelector<HTMLElement>('.latex-format-float')
+        if (!bar || getComputedStyle(bar).visibility === 'hidden') return line
+        const bounds = bar.getBoundingClientRect()
+        return {
+          left: line.left, right: line.right,
+          top: Math.min(line.top, bounds.top - 8),
+          bottom: Math.max(line.bottom, bounds.bottom + 8),
+        }
+      }
+      return { pos: from, end: to, above: false, create: () => ({ dom, getCoords }) }
     },
     { hideOn: (tr) => tr.docChanged },
   ),

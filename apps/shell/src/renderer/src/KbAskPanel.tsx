@@ -8,6 +8,7 @@ import {
 } from '@neuprose/ui'
 
 import { useI18n } from './locale'
+import { folderDraftTarget } from './home-agent-scope'
 
 /**
  * The Home window's Agent panel. It follows whatever the runtime has bound for this window: a folder
@@ -15,13 +16,16 @@ import { useI18n } from './locale'
  */
 export function KbAskPanel({
   onOpenPath,
+  onCollapse,
   onOpenModelSettings,
   handoff,
+  onDraftTarget,
 }: {
   onOpenPath: (path: string) => void
+  onCollapse: () => void
   onOpenModelSettings: () => void
-  /** A prompt written in the Home composer; each new nonce is sent once through the runtime. */
-  handoff?: { text: string; nonce: number } | null
+  handoff?: { text: string; nonce: number; autoRun: boolean } | null
+  onDraftTarget: (target: string | undefined) => void
 }): React.JSX.Element {
   const { lang } = useI18n()
   const modelBridge = useMemo<AiModelPickerBridge>(
@@ -39,8 +43,10 @@ export function KbAskPanel({
     <div className="kb-ask-companion">
       <AiV3RuntimePanel
         lang={lang}
+        onCollapse={onCollapse}
         navs={navs}
-        {...(handoff ? { presetPrompt: handoff.text, presetKey: handoff.nonce, autoRun: true } : {})}
+        onToolArgumentStreams={(_, snapshot) => onDraftTarget(folderDraftTarget(snapshot))}
+        {...(handoff ? { presetPrompt: handoff.text, presetKey: handoff.nonce, autoRun: handoff.autoRun } : {})}
         onOpenModelSettings={modelBridge.openModelSettings}
         renderModelPicker={() => <AiModelPicker bridge={modelBridge} lang={lang} />}
       />

@@ -2,6 +2,7 @@ import type { Node as PmNode } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
 import { BLANK_BULLET_NUM_ID, BLANK_ORDERED_NUM_ID, resolveCtxOf } from '@neuprose/docx-engine'
 import { prepareAgentSelectionQuote } from '@neuprose/agent-runtime/ui-contracts'
+import { AI_REVIEW_KEY, type AiReviewCommand } from '@neuprose/ui/ai-review'
 import { createLiveAuthorityHandler } from '../../../../../packages/electron-utils/src/agent-workspace-live'
 import {
   AgentWorkspaceAuthorityError,
@@ -45,7 +46,7 @@ import { createDocsNativeCheckpoint, DOCS_AUTHOR_KEYS } from './native-checkpoin
 import { createDocsNativeSave } from './native-save'
 import { withDocsSelectionFence } from './selection-fence'
 import { projectedSelectionText } from './selection-quote'
-import { chatFormatNeedsWordPreview, createFormatNativeTools, formatInspectDefinition, formatApplyDefinition, trackFormatUndo, effectiveFormatParagraph, endFormatTask, clearFormatTask, type FormatSectionAccess } from './format-task'
+import { DOCS_FORMAT_SAVE_REBASE, chatFormatNeedsWordPreview, createFormatNativeTools, formatInspectDefinition, formatApplyDefinition, trackFormatUndo, effectiveFormatParagraph, endFormatTask, clearFormatTask, type FormatSectionAccess } from './format-task'
 import { lineNumberingXmlOf } from '@neuprose/docx-engine'
 
 export interface DocsAuthorityDependencies {
@@ -136,6 +137,40 @@ function throwToolFailure(output: string, rev: string): never {
   throw new AgentWorkspaceAuthorityError(code, msg, 'none')
 }
 
+function isTextRewrite(tool: string, tr: Transaction): boolean {
+  if (tool === 'apply_ops' || tool === 'docs_batch_replace') {
+    const batch = tr.getMeta('docsOps') as { source: string; ops: string[] } | undefined
+    if (batch?.source !== 'ai' || !batch.ops.includes('findReplace')) return false
+  } else if (tool !== 'replace_selection' && tool !== 'replace_blocks') {
+    return false
+  }
+  // A replacement can change only marks or aiChanged, even in a mixed batch.
+  const text = (doc: PmNode) => doc.textBetween(0, doc.content.size, '\n', '\uFFFC')
+  return text(tr.before) !== text(tr.doc)
+}
+
+// Saving can clear review flags and assign fresh DOCX indices to split paragraphs.
+// Neither changes a PM position. Never exempt text, marks, or authored formatting.
+export function isMetadataOnlySave(tr: Transaction, context: FileActionContext): boolean {
+  if (tr.getMeta(DOCS_FORMAT_SAVE_REBASE) !== true || tr.before.childCount !== tr.doc.childCount ||
+      !tr.before.sameMarkup(tr.doc)) return false
+  for (let i = 0; i < tr.doc.childCount; i++) {
+    const before = tr.before.child(i), after = tr.doc.child(i)
+    if (before.eq(after)) continue
+    if (!before.isTextblock || !before.content.eq(after.content)) return false
+    const attrs = { ...after.attrs }
+    if (before.attrs.aiChanged === true && attrs.aiChanged === false) attrs.aiChanged = true
+    if (hasSingleSection(context) && before.type.name === 'docParagraph' && attrs.docxIndex === i)
+      attrs.docxIndex = before.attrs.docxIndex
+    if (!before.hasMarkup(after.type, attrs, after.marks)) return false
+  }
+  return true
+}
+
+function hasSingleSection(context: FileActionContext): boolean {
+  return context.sections.length === 1 && !context.sections[0]!.pendingBreak
+}
+
 export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
   const initialGeneration = deps.generation()
   const editor = deps.getContext().editor
@@ -145,6 +180,8 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
     disposed = false,
     lastDoc: PmNode | undefined,
     lastSide = ''
+  // Only the redacted body depends solely on the immutable ProseMirror document.
+  let snapshotBody: { doc: PmNode; html: string } | undefined
   const identity = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
   const scopes = new Map<
     string,
@@ -177,7 +214,13 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
   const revision = () => {
     const context = current()
     const side = JSON.stringify({
-      values: DOCS_AUTHOR_KEYS.map((key) => context[key]),
+      // The sole section ends at EOF. Its serialized index catches up on
+      // autosave, after the body edit has already advanced the revision.
+      values: DOCS_AUTHOR_KEYS.map((key) =>
+        key === 'sections' && hasSingleSection(context)
+          ? [{ ...context.sections[0], lastBlockIndex: undefined }]
+          : context[key],
+      ),
       locked: !deps.canWrite('apply_ops'),
     })
     if (editor.state.doc !== lastDoc || side !== lastSide) {
@@ -190,6 +233,18 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
   const onTransaction = ({ transaction }: { transaction: Transaction }) => {
     trackFormatUndo(editor, transaction)
     if (!transaction.docChanged) return
+    snapshotBody = undefined
+    if (lastDoc === transaction.before && isMetadataOnlySave(transaction, deps.getContext())) {
+      // Only save metadata changed. Positions are identical, including at
+      // paragraph boundaries which a ReplaceAroundStep would otherwise remap.
+      lastDoc = transaction.doc
+      for (const tokens of [focusTokens, referenceTokens, scopes]) {
+        for (const focus of tokens.values()) {
+          if (focus.doc === transaction.before) focus.doc = transaction.doc
+        }
+      }
+      return
+    }
     sequence++
     for (const [scopeRunId, frozen] of scopes) {
       if (frozen.doc !== transaction.before) continue
@@ -429,12 +484,17 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
       current()
       if (request) bindFocus(request)
       markDocSeen(editor)
+      const doc = editor.state.doc
+      if (snapshotBody?.doc !== doc) {
+        snapshotBody = { doc, html: serializeRangeToHtml(editor, 0, doc.childCount - 1) }
+      }
       return {
         title: deps.getContext().doc!.fileName,
         path: deps.getContext().doc!.filePath,
         generation: initialGeneration,
-        context: serializeRangeToHtml(editor, 0, editor.state.doc.childCount - 1),
+        context: snapshotBody.html,
         isBlank: isBlankDocument(editor),
+        blockCount: doc.childCount,
         selection: frozenScope(request),
         nativeCapabilities: [
           'text',
@@ -563,8 +623,29 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
             if (!deps.canWrite(tool.name))
               fail('CAPABILITY_DENIED', 'The Word document permission changed')
             const dispatch = editor.view.dispatch
+            const runId = request.guard?.runId
+            const operationId = request.guard?.operationId || request.requestId
+            let captured = false
             editor.view.dispatch = (transaction) => {
-              transaction.setMeta('docsAgentRunId', request.guard?.runId)
+              transaction.setMeta('docsAgentRunId', runId)
+              // These tools commit one body transaction. Don't capture follow-up dispatches.
+              if (!captured && transaction.docChanged) {
+                captured = true
+                transaction.setMeta('docsAgentOperationId', operationId)
+                const insert = tool.name === 'insert_content'
+                if (
+                  !deps.track() &&
+                  !editor.storage.trackChanges?.enabled &&
+                  (insert ? !transaction.before.eq(transaction.doc) : isTextRewrite(tool.name, transaction))
+                ) {
+                  transaction.setMeta(AI_REVIEW_KEY, {
+                    type: 'arm',
+                    callId: operationId,
+                    replace: !insert,
+                    meta: { runId, operationId },
+                  } satisfies AiReviewCommand)
+                }
+              }
               dispatch.call(editor.view, transaction)
             }
             try {
@@ -677,6 +758,7 @@ export function createDocsAgentAuthority(deps: DocsAuthorityDependencies) {
     revision,
     dispose() {
       disposed = true
+      snapshotBody = undefined
       clearFormatTask(editor)
       handler.dispose()
       nativeSave.dispose()

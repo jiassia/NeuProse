@@ -877,8 +877,9 @@ export const TabStopExtension = Extension.create({
         state: {
           init: () => DecorationSet.empty,
           apply(tr, old) {
-            const meta = tr.getMeta(tabStopPluginKey) as Decoration[] | undefined
-            if (meta) return DecorationSet.create(tr.doc, meta)
+            const meta = tr.getMeta(tabStopPluginKey) as readonly Decoration[] | undefined
+            // Preserve transaction metadata for the real dispatch after selection validation.
+            if (meta) return DecorationSet.create(tr.doc, [...meta])
             return old.map(tr.mapping, tr.doc)
           },
         },

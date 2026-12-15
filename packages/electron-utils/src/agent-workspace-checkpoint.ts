@@ -273,7 +273,7 @@ export class AgentWorkspaceCheckpointStore {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
         const current = await readFile(path)
         if (sha(current) !== sha(bytes))
-          throw new Error('IDEMPOTENCY_MISMATCH: immutable checkpoint bytes conflict')
+          throw new Error('IDEMPOTENCY_MISMATCH: immutable checkpoint bytes conflict', { cause: error })
       }
       await unlink(temporary)
     } catch (error) {

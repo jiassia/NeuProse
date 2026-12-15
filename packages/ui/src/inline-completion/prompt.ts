@@ -15,7 +15,6 @@ export interface PromptPredictionOptions {
 
 const MIN_TRIMMED_CHARS = 2
 const MAX_DRAFT_CHARS = 2000
-const IDLE_MS = 500
 
 function promptBridge(): InlineCompletionApi | undefined {
   if (typeof window === 'undefined') return undefined
@@ -70,7 +69,6 @@ export function usePromptPrediction({ ref, enabled = true, blocked = false, scop
       element,
       api,
       mode: 'prompt',
-      debounceMs: IDLE_MS,
       getDocumentKey: () => scopeRef.current,
       hasPriorityInteraction: () => blockedRef.current,
       canSuggest: canPredictPrompt,

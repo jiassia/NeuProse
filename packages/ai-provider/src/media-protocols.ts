@@ -316,7 +316,7 @@ function openAiImagesStyle(provider: ByokMediaProviderId, model: string): OpenAi
       return {
         size: (r) =>
           r
-            ? (/^gpt-image-2(?:[.\-]|$)/i.test(model) ? OPENAI_FLEXIBLE_SIZES : OPENAI_SIZES)[r]
+            ? (/^gpt-image-2(?:[.-]|$)/i.test(model) ? OPENAI_FLEXIBLE_SIZES : OPENAI_SIZES)[r]
             : undefined,
         bodyExtras: {},
         edits: 'multipart',

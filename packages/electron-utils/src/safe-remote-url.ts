@@ -162,6 +162,7 @@ export interface FetchWithSsrfGuardOptions {
   signal?: AbortSignal
 
   fetchImpl?: typeof fetch
+  allowUrl?: (url: string) => boolean
 }
 
 const PROXY_DISPATCHER_SYMBOLS: ReadonlySet<string> = new Set([
@@ -184,13 +185,14 @@ export async function fetchWithSsrfGuard(
   rawUrl: string,
   options: FetchWithSsrfGuardOptions = {},
 ): Promise<Response | null> {
-  const { maxRedirects = 5, headers, signal, fetchImpl } = options
+  const { maxRedirects = 5, headers, signal, fetchImpl, allowUrl } = options
 
   const hopBudget = Number.isFinite(maxRedirects)
     ? Math.min(Math.max(0, Math.floor(maxRedirects)), 10)
     : 5
   let current = rawUrl
   for (let hop = 0; hop <= hopBudget; hop++) {
+    if (allowUrl && !allowUrl(current)) return null
     const target = await resolveSafeRemoteTarget(current)
     if (!target) return null
 

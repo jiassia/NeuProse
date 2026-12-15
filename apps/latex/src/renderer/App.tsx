@@ -105,7 +105,7 @@ export default function App({ initialLanguage }: { initialLanguage: Lang }) {
   const { workspace, workspaceRef, tabs, tabsRef, activeId, activeRef, docsRef, entries, projectSerial,
     contentSerial, openSerial, saveSerial, savingRef, redraw, setWorkspaceNow, setTabsNow, setActiveNow, publish } = useLatexWorkspace()
   const { index, indexRef, indexRevisions, indexPaths, indexPartial, indexInputPartial, scheduleIndex, cacheDoc, scanProject, resetIndex, invalidateIndex } = useLatexIndex({ workspaceRef, docsRef, projectSerial, entries })
-  const { compilerStatus, setCompilerStatus, compilerStatusRef, compilerSetup, setCompilerSetup, compilerSetupRef,
+  const { compilerStatus, setCompilerStatus, compilerStatusRef, compilerWaiters, compilerSetup, setCompilerSetup, compilerSetupRef,
     autoCompile, setAutoCompile, compiling, setCompiling, compileSnapshotRef, compileResult, setCompileResult,
     previewDocument, setPreviewDocument, previewDocumentRef, displayedBuildId, displayedBuild, setDisplayedBuild,
     pdfSyncTarget, setPdfSyncTarget, syncRequest, previewOutdated, setPreviewOutdated, lastCompileKey,
@@ -264,6 +264,30 @@ export default function App({ initialLanguage }: { initialLanguage: Lang }) {
   useEffect(() => { localStorage.setItem('latex.mathHover', mathHover ? '1' : '0') }, [mathHover])
   useEffect(() => { localStorage.setItem('latex.fontSize', String(fontSize)) }, [fontSize])
   const showSource = () => setDocumentView((view) => view === 'pdf' ? (compactDocumentRef.current ? 'source' : 'split') : view)
+  useEffect(() => {
+    const surface = window as unknown as Record<string, unknown>
+    surface.__neuproseControl = (request: { cmd: string; target?: { kind: string; line?: number; sourceName?: string; sourceSha256?: string } }) => {
+      if (request.cmd !== 'goto' || request.target?.kind !== 'line')
+        return { status: 'error', error: { reason: 'unsupported', message: 'Expected a source line.' } }
+      const { line, sourceName, sourceSha256 } = request.target
+      const workspace = workspaceRef.current
+      const file = workspace?.files.find(item => item.id === activeRef.current)
+      const buffer = file && docsRef.current.get(file.id)
+      if (!buffer?.state || switching.current || projectOperation.current) return { status: 'not_ready' }
+      if (sourceSha256 && (workspace?.mode !== 'file' || file?.name !== sourceName || buffer.revision !== sourceSha256 ||
+          buffer.dirty || buffer.conflict || buffer.diskError))
+        return { status: 'error', error: { reason: 'source_changed', message: 'The opened source has a different revision.' } }
+      if (typeof line !== 'number' || !Number.isSafeInteger(line) || line < 1 || line > buffer.state.doc.lines)
+        return { status: 'error', error: { reason: 'out_of_range', message: 'Source line is not available.' } }
+      const editor = editorRef.current
+      const view = editor?.getView()
+      if (!editor || !view || !sameSourceBuffer(view.state, buffer.state)) { showSource(); return { status: 'not_ready' } }
+      const { from, to } = buffer.state.doc.line(line)
+      editor.goTo(from, to)
+      return { status: 'ok', result: { line } }
+    }
+    return () => { delete surface.__neuproseControl }
+  })
   const requestFind = (field: 'find' | 'replace') => {
     if (!activeRef.current || !docsRef.current.get(activeRef.current)?.state) return
     showSource()
@@ -1229,12 +1253,15 @@ export default function App({ initialLanguage }: { initialLanguage: Lang }) {
     compileSnapshotRef.current.compileSerial++
     if (compileSnapshotRef.current.compiling) void window.latexApi.cancelCompile().catch(() => {})
   }
+  const refreshCompiler = useRef<() => void>(() => {})
   useEffect(() => {
-    let alive = true
+    let alive = true, discovering = false
     const unsubscribe = window.latexApi.onCompilerStatusChanged((status) => {
       if (alive) setCompilerStatus(status)
     })
     const discover = async () => {
+      if (discovering || compilerSetupRef.current) return
+      discovering = true
       try {
         const status = await window.latexApi.discoverCompiler()
         if (!alive || compilerSetupRef.current) return
@@ -1246,12 +1273,17 @@ export default function App({ initialLanguage }: { initialLanguage: Lang }) {
       } catch (error) {
         if (alive && !compilerSetupRef.current)
           setCompilerStatus({ available: false, state: 'failed', message: errorText(error) })
+      } finally {
+        discovering = false
       }
     }
+    refreshCompiler.current = discover
     void discover()
     return () => {
       alive = false
       unsubscribe()
+      for (const wake of compilerWaiters.current) wake()
+      compilerWaiters.current.clear()
     }
   }, [])
   useEffect(() => {
@@ -1604,25 +1636,56 @@ export default function App({ initialLanguage }: { initialLanguage: Lang }) {
   }
   const compileAndWait = async ({ waitOnly = false, timeoutMs = 90000 }: { waitOnly?: boolean; timeoutMs?: number } = {}) => {
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 300000) throw new AgentWorkspaceAuthorityError('INVALID_ARGUMENT', '编译等待时间应为 1–300000 毫秒。')
-    const project = projectSerial.current, start = authoritySnapshot(), state = compileSnapshotRef.current
+    const project = projectSerial.current, state = compileSnapshotRef.current
+    const version = contentSerial.current, root = rootIdRef.current
     let timer: ReturnType<typeof setTimeout> | undefined
+    let wake: (() => void) | undefined
+    let expired = false
     const report = async () => {
       let job = state.currentJob
+      if (!job && !waitOnly && !compilerStatusRef.current?.available) {
+        const phase = compilerStatusRef.current?.state
+        if (phase !== 'unsupported' && !compilerSetupRef.current) {
+          // Subscribe before rechecking a missing installation. Preparation finishes via IPC.
+          await new Promise<void>((resolve) => {
+            wake = resolve
+            compilerWaiters.current.add(resolve)
+            if (phase === 'not-found' || phase === 'failed') refreshCompiler.current()
+          })
+          if (expired) return
+          if (project !== projectSerial.current) throw new AgentWorkspaceAuthorityError('HOST_EPOCH_STALE', '等待编译器期间项目已切换。')
+          if (version !== contentSerial.current || root !== rootIdRef.current)
+            throw new AgentWorkspaceAuthorityError('REVISION_CONFLICT', '等待编译器期间源码或主文件已改变。')
+        }
+        const status = compilerStatusRef.current
+        if (!status?.available) return {
+          status: 'unavailable', compilerState: status?.state, diagnostics: [], diagnosticsCurrent: false,
+          message: status?.message || (status?.state === 'not-found' ? s.compilerPromptDescription : status ? compilerLabels[status.state] : s.compilerChecking),
+          stalePreview: !!previewDocumentRef.current, compileState: 'failed',
+        }
+        job = state.currentJob
+      }
       if (!job && !waitOnly) {
-        if (modalRef.current || disabled || !compilerStatusRef.current?.available || !rootIdRef.current || switching.current || projectOperation.current || savingRef.current.size || composingRef.current)
-          throw new AgentWorkspaceAuthorityError('HOST_UNAVAILABLE', '当前不能启动编译，请检查主文件、编译器及编辑状态。')
+        if (!rootIdRef.current) throw new AgentWorkspaceAuthorityError('INVALID_ARGUMENT', s.selectMainFile)
+        if (authorityDepsRef.current.writeBlocked() || switching.current || projectOperation.current || savingRef.current.size || compilerSetupRef.current)
+          throw new AgentWorkspaceAuthorityError('HOST_UNAVAILABLE', '请先结束当前编辑、保存或项目操作。')
+        const serial = state.compileSerial
         job = compile('manual', true)
-        if (state.compileSerial === start.serial) throw new AgentWorkspaceAuthorityError('HOST_UNAVAILABLE', '编译未启动，请检查源码冲突或编译器状态。')
+        if (state.compileSerial === serial) throw new AgentWorkspaceAuthorityError('REVISION_CONFLICT', s.compileConflict)
       }
       if (job) await job
       if (project !== projectSerial.current) throw new AgentWorkspaceAuthorityError('HOST_EPOCH_STALE', '编译等待期间项目已切换。')
       const current = authoritySnapshot(), result = current.result
       const visual = await readVisual(pdfMetadata, { pageCount: 0, pages: [] })
-      return { status: result?.status ?? current.compileState, diagnostics: result?.diagnostics.slice(0, 100) ?? [], diagnosticsCurrent: current.diagnosticsCurrent,
+      return { status: result?.status ?? current.compileState, message: result?.message, diagnostics: result?.diagnostics.slice(0, 100) ?? [], diagnosticsCurrent: current.diagnosticsCurrent,
         buildId: result?.buildId, previewBuildId: visual.buildId, pageCount: visual.pageCount, stalePreview: visual.stalePreview, compileState: visual.compileState }
     }
     try { return await Promise.race([report(), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new AgentWorkspaceAuthorityError('TIMEOUT', '等待编译结果超时；未取消正在运行的编译。')), timeoutMs) })]) }
-    finally { clearTimeout(timer) }
+    finally {
+      expired = true
+      clearTimeout(timer)
+      if (wake) compilerWaiters.current.delete(wake)
+    }
   }
   const authorityDeps = {
     workspace: () => workspaceRef.current,

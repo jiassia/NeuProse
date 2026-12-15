@@ -2518,9 +2518,7 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
           } else if (
             imagePatch &&
             (imagePatch.posOffsetX !== undefined || imagePatch.posOffsetY !== undefined)
-          ) {
-
-          } else if (
+          ) { /* Keep the authored stacking order for a position-only change. */ } else if (
             harmonizeZOrders &&
             original.type === 'image' &&
             original.imageZOrderNormalized &&

@@ -8,7 +8,7 @@ import {
 } from '../../../../packages/agent-runtime/src/types'
 import type { FormatTaskIntent } from '../../../docs/src/shared/format-task'
 import { publicTemplateUrl, type WordTemplate } from '../../../docs/src/shared/word-templates'
-import { readPublic } from './agent-word-template-draft'
+import { readPublic } from './public-source-text'
 
 const toolNames = ['docs_format_inspect', 'docs_format_apply']
 export const isFormatNativeTool = (name: string) => toolNames.includes(name)

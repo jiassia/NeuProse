@@ -1,0 +1,27 @@
+import type { zh } from './zh'
+
+export const zhTW = {
+  ribbonTableStyleOptions: '表格樣式選項',
+  ribbonTableFirstRow: '標題列',
+  ribbonTableLastRow: '彙總列',
+  ribbonTableBandedRows: '帶狀列',
+  ribbonTableFirstColumn: '第一欄',
+  ribbonTableLastColumn: '最後一欄',
+  ribbonTableBandedColumns: '帶狀欄',
+  ribbonTablePresetGrid: '普通格線',
+  ribbonTablePresetBlueHeader: '藍標頭',
+  ribbonTablePresetBlueBanded: '藍斑馬',
+  ribbonTablePresetGrayBanded: '灰斑馬',
+  ribbonTablePresetGreenHeader: '綠標頭',
+  ribbonAutoFit: '自動調整',
+  ribbonAutoFitContents: '依內容調整',
+  ribbonAutoFitWindow: '依視窗調整',
+  ribbonFixedColumnWidth: '固定欄寬',
+  ribbonRepeatHeaderRows: '重複標題列',
+  ribbonTableProperties: '表格內容',
+  ribbonTableData: '表格',
+  ribbonHorizontalPosition: '水平位置',
+  ribbonVerticalPosition: '垂直位置',
+  ribbonDistanceFromText: '與本文距離',
+  ribbonCellMargins: '預設儲存格邊界',
+} satisfies Record<keyof typeof zh, string>

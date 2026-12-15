@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { homeDraftKind } from './agent-authoring'
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -18,6 +19,7 @@ import {
 } from '../../../../packages/agent-runtime/src/index'
 import type { AgentWorkspaceBinding } from '../../../../packages/electron-utils/src/agent-workspace-wire'
 import type { PresentationSourceSnapshot } from './agent-presentation-service'
+import { readResearchSourceSelection, type ResearchSourceSelection } from './research-source-roles'
 
 interface WorkflowLedger {
   getControl<T>(collection: string, key: string): T | undefined
@@ -60,7 +62,9 @@ export interface WorkflowTargetRecord {
   targetScope: ConversationScope
   targetRequestId: string
   targetRunId?: string
-  referenceId: string
+  // A self-contained Home request is already the first user message.
+  // It has no external source to attach or expose in the target editor.
+  referenceId: string | null
   phase: 'admitted' | 'provisioning' | 'ready' | 'running' | 'terminal' | 'unknown'
   state: 'created' | 'running' | 'completed' | 'partial' | 'cancelled' | 'failed' | 'unknown'
   receiptIds: string[]
@@ -90,9 +94,9 @@ function boundedText(value: unknown, name: string, max: number): string {
   if (typeof value !== 'string' || !value.trim() || value.length > max || value.includes('\0')) throw new RuntimeError('INVALID_ARGUMENT', `Invalid workflow ${name}`)
   return value.trim()
 }
-const kindTokens = /(?:pptx?|powerpoint|presentation|slide\s*deck|幻灯片|演示文稿|word|docx|文字文档|xlsx|excel|spreadsheet|工作簿|电子表格|markdown|\.md\b|pdf)/giu
+const kindTokens = /(?:pptx?|powerpoint|presentation|slide\s*deck|幻灯片|幻燈片|演示文稿|簡報|学术演示|word|docx|文字文档|xlsx|excel|spreadsheet|工作簿|电子表格|markdown|\.md\b|pdf)/giu
 function tokenKind(token: string): DocumentKind {
-  if (/ppt|powerpoint|presentation|slide|幻灯片|演示文稿/i.test(token)) return 'slides'
+  if (/ppt|powerpoint|presentation|slide|幻灯片|幻燈片|演示文稿|簡報|学术演示/i.test(token)) return 'slides'
   if (/word|docx|文字文档/i.test(token)) return 'docs'
   if (/xlsx|excel|spreadsheet|工作簿|电子表格/i.test(token)) return 'sheets'
   if (/markdown|\.md/i.test(token)) return 'markdown'
@@ -101,11 +105,20 @@ function tokenKind(token: string): DocumentKind {
 
 export function requestedWorkflowKinds(prompt: string): Set<DocumentKind> {
   const result = new Set<DocumentKind>()
-  const action = /(?:生成|制作|创建|新建|做成|转换成|转成|导出(?:为|成)?|另存为|create|generate|make|produce|export\s+(?:as|to)|convert\s+(?:to|into)|turn[\s\S]{0,50}?\s+into)\s*/giu
+  const action = /(?:生成|制作|製作|创建|建立|創建|新建|做成|做|转换成|转成|导出(?:为|成)?|另存为|create|generate|make|produce|export\s+(?:as|to)|convert\s+(?:to|into)|turn[\s\S]{0,50}?\s+into)\s*/giu
+  const explicitSlides = /^(?:一?[份个套]\s*)?(?:(?:基于|根据|依据|结合|参考|使用)[^，,。；;：:\n]{1,64}?的\s*)?(?:(?:[0-9一二两三四五六七八九十百]+\s*(?:页|张)|原生|可编辑|学术|科研|完整|中文)(?:的)?\s*)*(?:pptx?|powerpoint|幻灯片|幻燈片|演示文稿|簡報|学术演示)(?:\s*(?:文件|文稿))?(?=\s*(?:$|[，,。！？!?；;]))/iu
   for (const match of prompt.matchAll(action)) {
     const before = prompt.slice(Math.max(0, (match.index ?? 0) - 32), match.index ?? 0).split(/[，,。；;\n]/u).at(-1) ?? ''
-    if (/(?:不(?:要|需(?:要)?|必|允许)|禁止|无需|勿|never|do\s+not|don't)[^，,。；;\n]{0,16}$/iu.test(before)) continue
+    if (/(?:不|别|未|没(?:有)?)\s*$/u.test(before) ||
+        /(?:不(?:要|需(?:要)?|必|允许|允許)|禁止|无需|無需|請勿|勿|never|do\s+not|don't)[^，,。；;\n]{0,16}$/iu.test(before)) continue
     const tail = prompt.slice((match.index ?? 0) + match[0].length, (match.index ?? 0) + match[0].length + 80).split(/[。；;\n]/u)[0] ?? ''
+    const verb = match[0].trim()
+    // A source qualification can name several input formats before the requested deck.
+    if (/^(?:生成|制作|製作|创建|建立|創建|新建|做成|做)$/u.test(verb) && explicitSlides.test(tail)) {
+      result.add('slides')
+      continue
+    }
+    if (verb === '做') continue
     const token = [...tail.matchAll(kindTokens)][0]?.[0]
     if (token) result.add(tokenKind(token))
   }
@@ -161,6 +174,16 @@ export function createAgentWorkflowService(options: AgentWorkflowOptions) {
     const target = record?.targets.find(item => item.targetId === link?.targetId && sameScope(item.targetScope, scope))
     return record && target ? { record, target } : undefined
   }
+  function verifyPinnedReference(targetScope: ConversationScope, parent: NonNullable<ReturnType<typeof parentOf>>) {
+    const reference = options.index.listReferences(targetScope).find(ref => ref.referenceId === parent.target.referenceId && ref.status === 'active' && ref.canWrite === false && ref.providerDisclosure === 'allowed-by-task-policy')
+    const resource = options.ledger.getControl<{ contentHash: string }>('context-resources', parent.record.sourceResourceId)
+    if (!reference || !resource || reference.source.contentHash !== parent.record.sourceHash || resource.contentHash !== parent.record.sourceHash)
+      throw new RuntimeError('REFERENCE_REVOKED', 'The pinned source reference was revoked or no longer matches its authorized snapshot')
+  }
+  function pinnedSelection(record: WorkflowRecord, source: PresentationSourceSnapshot) {
+    return source.researchSourceSelection ?? (record.sourceScope.projectWorkspaceId
+      ? { mainManuscript: null, references: [] } : undefined)
+  }
   async function pin(context: RuntimeToolContext): Promise<WorkflowRecord> {
     const existing = get(context.runId)
     if (existing) { if (!sameScope(existing.sourceScope, context.scope)) throw new RuntimeError('CAPABILITY_DENIED', 'Workflow source ownership mismatch'); return existing }
@@ -171,6 +194,10 @@ export function createAgentWorkflowService(options: AgentWorkflowOptions) {
       const source = clean(await options.readSource(context.scope, context.runId))
       if (source.complete !== true || typeof source.text !== 'string') throw new RuntimeError('DATA_INVALID', 'Workflow source must be a complete live snapshot')
       if (source.binding.documentId !== context.documentId || source.binding.workspaceId !== context.workspaceId) throw new RuntimeError('CAPABILITY_DENIED', 'Workflow source snapshot belongs to another document')
+      if (context.scope.projectWorkspaceId) {
+        source.researchSourceSelection = readResearchSourceSelection(options.ledger, context.scope, context.runId)
+          ?? source.researchSourceSelection ?? { mainManuscript: null, references: [] }
+      }
       const serialized = JSON.stringify(source)
       if (Buffer.byteLength(serialized) > 256 * 1024 * 1024) throw new RuntimeError('PAYLOAD_LIMIT', 'Workflow source exceeds its snapshot budget')
       const resourceId = `workflow-source:${sha(`${scopeKey(context.scope)}:${context.runId}`)}`
@@ -199,7 +226,7 @@ export function createAgentWorkflowService(options: AgentWorkflowOptions) {
     return run
   }
   function project(target: WorkflowTargetRecord) {
-    return { targetId: target.targetId, documentId: target.targetScope.documentId, conversationId: target.targetScope.conversationId, title: target.title, kind: target.targetKind, runId: target.targetRunId, state: target.state, receiptIds: target.receiptIds, sourceReferenceId: target.referenceId, ...(target.error ? { error: target.error } : {}) }
+    return { targetId: target.targetId, documentId: target.targetScope.documentId, conversationId: target.targetScope.conversationId, title: target.title, kind: target.targetKind, runId: target.targetRunId, state: target.state, receiptIds: target.receiptIds, ...(target.referenceId ? { sourceReferenceId: target.referenceId } : {}), ...(target.error ? { error: target.error } : {}) }
   }
   function synchronize(sourceRunId: string, targetId: string): WorkflowTargetRecord {
     const record = get(sourceRunId), target = record?.targets.find(item => item.targetId === targetId)
@@ -243,18 +270,22 @@ export function createAgentWorkflowService(options: AgentWorkflowOptions) {
     const targetKind = input.targetKind as DocumentKind
     if (!['docs', 'slides', 'sheets', 'markdown', 'pdf'].includes(targetKind)) throw new RuntimeError('INVALID_ARGUMENT', 'Invalid workflow target kind')
     const title = boundedText(input.title, 'title', 200)
-    const creationKey = boundedText(input.creationKey ?? 'primary', 'creation key', 128)
+    const requestedKey = boundedText(input.creationKey ?? 'primary', 'creation key', 128)
     if (input.wait !== undefined && typeof input.wait !== 'boolean') throw new RuntimeError('INVALID_ARGUMENT', 'Invalid workflow wait flag')
     const parent = parentOf(context.scope)
     if (parent?.target.targetRunId === context.runId) throw new RuntimeError('CAPABILITY_DENIED', 'A generated target run cannot recursively create more workflow targets')
     const original = options.ledger.getInput(context.scope, context.runId).prompt
-    if (!requestedWorkflowKinds(original).has(targetKind)) throw new RuntimeError('TARGET_REQUIRED', '原始请求未授权创建此格式的目标文件。加载 Skill 不授予跨文件创建权限。')
+    const requested = requestedWorkflowKinds(original)
+    const draft = requested.size <= 1 && context.documentKind === 'workspace' && !context.scope.projectWorkspaceId &&
+      run.entryChannel === 'sidebar' && homeDraftKind(original)
+    const creationKey = draft ? 'primary' : requestedKey
+    if (draft ? draft !== targetKind : !requested.has(targetKind)) throw new RuntimeError('TARGET_REQUIRED', '原始请求未授权创建此格式的目标文件。加载 Skill 不授予跨文件创建权限。')
     const creationId = `${context.runId}:${creationKey}`
     const pending = creations.get(creationId)
     if (pending) return pending
     const create = (async () => {
       const pinned = await pin(context)
-      if (pinned.targets.some(target => !options.index.listReferences(target.targetScope).some(ref => ref.referenceId === target.referenceId && ref.status === 'active' && ref.providerDisclosure === 'allowed-by-task-policy'))) throw new RuntimeError('REFERENCE_REVOKED', 'A workflow source reference was explicitly revoked; this older run cannot grant it again to a new target')
+      if (pinned.targets.some(target => target.referenceId !== null && !options.index.listReferences(target.targetScope).some(ref => ref.referenceId === target.referenceId && ref.status === 'active' && ref.providerDisclosure === 'allowed-by-task-policy'))) throw new RuntimeError('REFERENCE_REVOKED', 'A workflow source reference was explicitly revoked; this older run cannot grant it again to a new target')
       if (context.documentKind === targetKind && !explicitNewFile(original)) {
         let populated = false
         if (targetKind === 'slides') {
@@ -277,8 +308,9 @@ export function createAgentWorkflowService(options: AgentWorkflowOptions) {
           if (context.scope.projectLocationVersion) targetScope.projectLocationVersion = context.scope.projectLocationVersion
         }
         const existingRef = options.index.listReferences(targetScope).find(ref => ref.source.resourceId === pinned.sourceResourceId && ref.source.contentHash === pinned.sourceHash && ref.status === 'active')
-        const reference = existingRef ?? options.index.attachReference(targetScope, { source: { kind: 'document-snapshot', resourceId: pinned.sourceResourceId, contentHash: pinned.sourceHash, version: pinned.source.revision }, purpose: 'Generate the explicitly requested target from the pinned source', scopeDescription: 'Complete source snapshot; read-only; source editor closure does not change this snapshot', providerDisclosure: 'allowed-by-task-policy' })
-        target = { targetId: `workflow-target:${sha(creationId)}`, creationKey, requestDigest: digest, targetKind, title, targetScope, targetRequestId: `workflow-request:${sha(creationId)}`, referenceId: reference.referenceId, phase: 'admitted', state: 'created', receiptIds: [] }
+        const promptOnly = draft && pinned.sourceHash === sha(original)
+        const reference = promptOnly ? null : existingRef ?? options.index.attachReference(targetScope, { source: { kind: 'document-snapshot', resourceId: pinned.sourceResourceId, contentHash: pinned.sourceHash, version: pinned.source.revision }, purpose: 'Generate the explicitly requested target from the pinned source', scopeDescription: 'Complete source snapshot; read-only; source editor closure does not change this snapshot', providerDisclosure: 'allowed-by-task-policy' })
+        target = { targetId: `workflow-target:${sha(creationId)}`, creationKey, requestDigest: digest, targetKind, title, targetScope, targetRequestId: `workflow-request:${sha(creationId)}`, referenceId: reference?.referenceId ?? null, phase: 'admitted', state: 'created', receiptIds: [] }
         const latest = get(context.runId)!
         latest.targets.push(target); save(latest)
       }
@@ -298,8 +330,22 @@ export function createAgentWorkflowService(options: AgentWorkflowOptions) {
       }
       if (!target.targetRunId && target.phase === 'ready') {
         subscribeTarget(context.runId, target)
-        const prompt = `${pinned.originalPrompt}\n\nNeuprose workflow target: ${title}. Work in this target document and conversation. Read the authorized source through context_reference_read using referenceId ${target.referenceId}; its pinned revision is ${pinned.source.revision}. Keep the source read-only. Use the global Skills needed for ${targetKind}, perform native target operations, and report only actual host receipts. Do not create another target for this workflow.`
-        const child = await options.router().start({ scope: target.targetScope, requestId: target.targetRequestId, prompt, entryChannel: 'workflow', options: { ...(run.options?.presentationMode ? { presentationMode: run.options.presentationMode } : {}), ...(run.options?.skillIds ? { skillIds: run.options.skillIds } : {}), budgetGroupId: budgetGroupId(pinned) } })
+        const roles = target.targetScope.projectWorkspaceId
+          ? ' Read the user-confirmed project source roles from that reference. Attribute the author’s contributions only to the designated manuscript, if one is present.'
+          : ''
+        const prompt = target.referenceId === null ? original : `${pinned.originalPrompt}\n\nRequested output: ${title}. Work in this target document and conversation. Authorized source snapshot available via context_reference_read using referenceId ${target.referenceId}; its pinned revision is ${pinned.source.revision}. Keep the source read-only.${roles} Choose tools for the requested ${targetKind} result. Report only actual host receipts. Do not create another target from this document.`
+        const child = await options.router().start({
+          scope: target.targetScope, requestId: target.targetRequestId, prompt, entryChannel: 'workflow',
+          options: {
+            ...(run.options?.presentationMode ? { presentationMode: run.options.presentationMode } : {}),
+            ...(run.options?.skillIds ? { skillIds: run.options.skillIds } : {}),
+            ...(run.options?.taskModel ? { taskModel: run.options.taskModel } : {}),
+            ...(run.options?.researchPresentation && context.scope.projectWorkspaceId &&
+              context.scope.projectWorkspaceId === target.targetScope.projectWorkspaceId
+              ? { researchPresentation: structuredClone(run.options.researchPresentation) } : {}),
+            budgetGroupId: budgetGroupId(pinned),
+          },
+        })
         target = replaceTarget(context.runId, target.targetId, entry => { entry.targetRunId = child.runId; entry.phase = 'running'; entry.state = targetState(child) })
       }
       if (target.targetRunId) { subscribeTarget(context.runId, target); target = synchronize(context.runId, target.targetId) }
@@ -322,7 +368,7 @@ export function createAgentWorkflowService(options: AgentWorkflowOptions) {
   }
   function tools(_target?: ResolvedScope): RuntimeToolDefinition[] {
     return [
-      { name: 'workflow_create_target', effect: 'write', description: 'Create a separately bound target document and conversation only for a format explicitly requested in the original user message. Pin the complete source read-only and start an independent DSH root through the same router. The returned sourceReferenceId is readable only in the returned target documentId and conversationId. The source coordinator reads its own document through its existing document tools and checks target results through workflow_inspect. Ordinary generation in an existing Slides document uses its current native target. Waits for target receipts by default.', inputSchema: { type: 'object', additionalProperties: false, required: ['targetKind', 'title'], properties: { targetKind: { enum: ['docs', 'slides', 'sheets', 'markdown', 'pdf'] }, title: { type: 'string', minLength: 1, maxLength: 200 }, creationKey: { type: 'string', minLength: 1, maxLength: 128 }, wait: { type: 'boolean' } } }, execute: async (input, context) => project(await ensureTarget(input, context)) },
+      { name: 'workflow_create_target', effect: 'write', description: 'Create a separately bound target document and conversation for an explicitly requested format or a standalone creation request from Home (letters and prose use docs). Pin the authorized source read-only and start an independent DSH root through the same router. The returned sourceReferenceId is readable only in the returned target documentId and conversationId. The source coordinator reads its own document through its existing document tools and checks target results through workflow_inspect. Ordinary generation in an existing Slides document uses its current native target. Waits for target receipts by default.', inputSchema: { type: 'object', additionalProperties: false, required: ['targetKind', 'title'], properties: { targetKind: { enum: ['docs', 'slides', 'sheets', 'markdown', 'pdf'] }, title: { type: 'string', minLength: 1, maxLength: 200 }, creationKey: { type: 'string', minLength: 1, maxLength: 128 }, wait: { type: 'boolean' } } }, execute: async (input, context) => project(await ensureTarget(input, context)) },
       { name: 'workflow_inspect', effect: 'read', description: 'Inspect only this run’s workflow targets, their real root statuses and actual native receipts. Independent target chat history stays in the target conversation.', inputSchema: { type: 'object', additionalProperties: false, properties: {} }, async execute(input, context) { inputObject(input, []); authorize(context); const record = get(context.runId); if (record) return { workflowId: record.workflowId, targets: record.targets.map(target => project(synchronize(record.sourceRunId, target.targetId))) }; const parent = parentOf(context.scope); return { targets: parent?.target.targetRunId === context.runId ? [project(synchronize(parent.record.sourceRunId, parent.target.targetId))] : [] } } },
       { name: 'workflow_cancel', effect: 'write', description: 'Cancel every target owned by the current source workflow, waiting for each target authority cancellation barrier. Already committed target work and receipts remain.', inputSchema: { type: 'object', additionalProperties: false, properties: {} }, async execute(input, context) { inputObject(input, []); const run = authorize(context); return cancelSource(run) } },
     ]
@@ -336,24 +382,41 @@ export function createAgentWorkflowService(options: AgentWorkflowOptions) {
       if (!record || !sameScope(record.sourceScope, run.scope) || !record.source.complete || !record.targets.length || record.targets.some(target => target.phase === 'unknown')) return false
       try {
         loadSnapshot(record, false)
-        return record.targets.every(target => options.index.listReferences(target.targetScope).some(ref => ref.referenceId === target.referenceId && ref.status === 'active' && ref.canWrite === false && ref.providerDisclosure === 'allowed-by-task-policy' && ref.source.contentHash === record.sourceHash))
+        return record.targets.every(target => target.referenceId === null
+          ? !record.sourceScope.projectWorkspaceId && homeDraftKind(record.originalPrompt) === target.targetKind &&
+            record.sourceHash === sha(record.originalPrompt)
+          : options.index.listReferences(target.targetScope).some(ref => ref.referenceId === target.referenceId && ref.status === 'active' && ref.canWrite === false && ref.providerDisclosure === 'allowed-by-task-policy' && ref.source.contentHash === record.sourceHash))
       } catch { return false }
     },
     readReference(targetScope: ConversationScope): PresentationSourceSnapshot | undefined {
       const parent = parentOf(targetScope)
-      if (!parent) return undefined
-      const reference = options.index.listReferences(targetScope).find(ref => ref.referenceId === parent.target.referenceId && ref.status === 'active' && ref.canWrite === false && ref.providerDisclosure === 'allowed-by-task-policy')
-      const resource = options.ledger.getControl<{ contentHash: string }>('context-resources', parent.record.sourceResourceId)
-      if (!reference || !resource || reference.source.contentHash !== parent.record.sourceHash || resource.contentHash !== parent.record.sourceHash) throw new RuntimeError('REFERENCE_REVOKED', 'The pinned source reference was revoked or no longer matches its authorized snapshot')
-      return { ...loadSnapshot(parent.record), authorizedTargetScope: clean(targetScope), sourceReferenceId: parent.target.referenceId }
+      if (!parent?.target.referenceId) return undefined
+      verifyPinnedReference(targetScope, parent)
+      const source = loadSnapshot(parent.record)
+      const selection = pinnedSelection(parent.record, source)
+      return { ...source, authorizedTargetScope: clean(targetScope), sourceReferenceId: parent.target.referenceId,
+        ...(selection ? { researchSourceSelection: selection } : {}) }
     },
-    readContextResource(targetScope: ConversationScope, resourceId: string): { text: string; contentHash: string } | undefined {
+    readReferenceSelection(targetScope: ConversationScope): ResearchSourceSelection | undefined {
       const parent = parentOf(targetScope)
-      if (!parent || parent.record.sourceResourceId !== resourceId) return undefined
-      const reference = options.index.listReferences(targetScope).find(ref => ref.referenceId === parent.target.referenceId && ref.status === 'active' && ref.canWrite === false && ref.providerDisclosure === 'allowed-by-task-policy')
-      if (!reference || reference.source.contentHash !== parent.record.sourceHash) throw new RuntimeError('REFERENCE_REVOKED', 'The workflow source reference is no longer authorized')
+      if (!parent?.target.referenceId) return undefined
+      if (parent.target.targetScope.projectWorkspaceId !== targetScope.projectWorkspaceId ||
+          parent.target.targetScope.projectLocationVersion !== targetScope.projectLocationVersion)
+        throw new RuntimeError('REFERENCE_REVOKED', 'Project source roles belong to a different folder binding')
+      verifyPinnedReference(targetScope, parent)
+      const selection = pinnedSelection(parent.record, loadSnapshot(parent.record, false))
+      return selection && structuredClone(selection)
+    },
+    readContextResource(targetScope: ConversationScope, resourceId: string): {
+      text: string; contentHash: string; researchSourceSelection?: ResearchSourceSelection
+    } | undefined {
+      const parent = parentOf(targetScope)
+      if (!parent?.target.referenceId || parent.record.sourceResourceId !== resourceId) return undefined
+      verifyPinnedReference(targetScope, parent)
       const source = loadSnapshot(parent.record, false)
-      return { text: source.text, contentHash: parent.record.sourceHash }
+      const selection = pinnedSelection(parent.record, source)
+      return { text: source.text, contentHash: parent.record.sourceHash,
+        ...(selection ? { researchSourceSelection: structuredClone(selection) } : {}) }
     },
     async verifyCompletion(run: RuntimeRun): Promise<{ status: 'completed' | 'partial'; detail?: string }> {
       const record = get(run.runId)

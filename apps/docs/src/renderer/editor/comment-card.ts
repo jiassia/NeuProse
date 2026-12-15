@@ -11,11 +11,16 @@ export function authorInk(name: string): string {
 }
 
 export function authorInitials(c: Pick<CommentInfo, 'author' | 'initials'>): string {
-  if (c.initials) return c.initials.slice(0, 2)
+  const initials = c.initials?.trim()
   const words = (c.author ?? '').trim().split(/\s+/).filter(Boolean)
-  if (words.length === 0) return '?'
-  const raw = words.length === 1 ? words[0].slice(0, 2) : words[0][0] + words[words.length - 1][0]
-  return raw.toUpperCase()
+  const first = initials || words[0]
+  if (!first) return '?'
+  // Word sometimes stores a full display name as initials. Use a single
+  // full-width glyph, or up to two Latin initials in the same space.
+  const chars = Array.from(first)
+  if (/[^\p{Script=Latin}\p{Number}]/u.test(chars[0])) return chars[0]
+  const second = !initials && words.length > 1 ? Array.from(words.at(-1)!)[0] : chars[1]
+  return (chars[0] + (second ?? '')).trim().toUpperCase()
 }
 
 export function absoluteDate(iso?: string | null): string {

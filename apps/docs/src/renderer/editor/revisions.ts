@@ -652,9 +652,7 @@ export function applyRevisions(
 
           const cur = mode === 'reject' ? null : ts
           if (cur) tr.addMark(from, to, cur.type.create({ ...cur.attrs, rawRPr: raw }))
-          else if (mode === 'reject') {
-
-          }
+          else if (mode === 'reject') { /* Leave document content unchanged in this branch. */ }
         }
       })
       const mf = tr.mapping.map(r.from, 1)
@@ -1253,9 +1251,7 @@ export const TrackChangesExtension = Extension.create<object, TrackChangesStorag
             insertedKey += sliceKey(step.slice.content)
           }
           let moveId: string | null = null
-          if (!storage.trackMoves) {
-
-          } else if (uiEvent === 'drop' && insertedKey && insertedKey === removedKey)
+          if (!storage.trackMoves) { /* Leave document content unchanged in this branch. */ } else if (uiEvent === 'drop' && insertedKey && insertedKey === removedKey)
             moveId = newMoveId()
           else if (uiEvent === 'paste' && lastCut && insertedKey === lastCut.key)
             moveId = newMoveId()

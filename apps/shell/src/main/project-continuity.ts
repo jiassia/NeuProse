@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, readdir } from 'node:fs/promises'
-import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, extname, relative, resolve, sep } from 'node:path'
 import type { ConversationIndex, DocumentIdentity } from '@neuprose/project-store'
 import type { ControlLedger } from '../../../../packages/agent-runtime/src/ledger'
 import type { ConversationScope } from '../../../../packages/agent-runtime/src/types'
@@ -71,6 +71,7 @@ function materialPath(value: unknown): string {
   const path = value.replaceAll('\\', '/')
   const parts = path.split('/')
   if (parts.some(part => !part || part.length > 180 || part.startsWith('.') || part.startsWith('~$') ||
+      // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
       /[<>:"|?*\x00-\x1f]/.test(part) || /[. ]$/.test(part) ||
       /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(part) ||
       /^(?:node_modules|credentials?|secrets?|tokens?|api[-_]?keys?|private[-_]?keys?)(?:\.|$)/i.test(part)) ||

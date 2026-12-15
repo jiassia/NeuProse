@@ -103,10 +103,11 @@ export async function askEditorControl(
   wc: WebContents,
   request: RendererControlRequest,
   readyTimeoutMs = 20_000,
+  canNavigate?: () => Promise<boolean>,
 ): Promise<ControlReply> {
   const deadline = Date.now() + readyTimeoutMs
   for (;;) {
-    const reply = await evaluateControl(wc, request)
+    const reply = !canNavigate || await canNavigate() ? await evaluateControl(wc, request) : { status: 'not_ready' as const }
     if (reply.status === 'ok') return { ok: true, result: reply.result }
     if (reply.status === 'error') return { ok: false, error: reply.error }
     if (Date.now() > deadline) {

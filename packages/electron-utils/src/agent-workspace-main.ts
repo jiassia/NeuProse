@@ -744,7 +744,7 @@ export async function agentWorkspaceTools(wc: WebContents, context: AgentWorkspa
           )
         const operationId = `${context.runId}:${executionContext.toolCallId ?? randomUUID()}`
         const canonical = canonicalWorkspaceInput({ tool: tool.name, input })
-        let guard = { ...run.guard, operationId }
+        const guard = { ...run.guard, operationId }
         let operation: AgentWorkspaceOperationRecord | undefined
         if (tool.effect === 'write') {
           if (!operationJournal)
@@ -1134,12 +1134,14 @@ export async function restoreAgentWorkspaceCheckpoint(
         typeof result.value !== 'object' ||
         (result.value as { fenced?: unknown }).fenced !== true
       )
+        // eslint-disable-next-line no-unsafe-finally -- A failed cleanup or fence must be reported to the caller.
         throw new Error('FENCE_PENDING: recovery authority did not revoke its lease')
       run.fencePending = false
     } catch {
       run.unknown = true
       runFaults.set(runId, 'A native checkpoint restoration fence is unresolved')
       if (committed)
+        // eslint-disable-next-line no-unsafe-finally -- A failed cleanup or fence must be reported to the caller.
         throw new Error(
           'COMMIT_OUTCOME_UNKNOWN: native checkpoint restored but lease revocation is unresolved',
         )

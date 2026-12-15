@@ -1,5 +1,5 @@
 import { AiModelPicker, type AiModelPickerBridge, AiV3RuntimePanel, type AiV3RuntimePanelProps, type AgentToolArgumentProjection } from '@neuprose/ui'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useDocsStreamPreview } from './stream-preview'
 import type { BackgroundWorkflowControls } from '@neuprose/ui'
 import { setAiReviewRunActive } from '@neuprose/ui/ai-review'
@@ -100,14 +100,7 @@ export function AiPanel(props: AiPanelProps): React.JSX.Element {
   const { lang } = useI18n()
   const { selection } = props
   const [argumentStreams, setArgumentStreams] = useState<readonly AgentToolArgumentProjection[]>([])
-  const streamNumIds = useMemo(
-    () => ({
-      bullet: props.numIdFallback?.bullet ?? null,
-      ordered: props.numIdFallback?.ordered ?? null,
-    }),
-    [props.numIdFallback?.bullet, props.numIdFallback?.ordered],
-  )
-  useDocsStreamPreview(props.editor, argumentStreams, streamNumIds)
+  useDocsStreamPreview(props.editor, argumentStreams)
 
   return (
     <AiV3RuntimePanel

@@ -1,4 +1,7 @@
-import { VIEWPORT_SAFE_MARGIN, V2Icon, clampMenuPosition, clampSubmenuPosition } from '@neuprose/ui'
+import {
+  VIEWPORT_SAFE_MARGIN, V2Icon, clampMenuPosition, clampSubmenuPosition,
+  useDismissablePopover, useEscapeToClose,
+} from '@neuprose/ui'
 import {
   createContext,
   useCallback,
@@ -402,26 +405,29 @@ export function EditorContextMenu({
     })
   }, [x, y])
 
-  useEffect(() => {
-    const close = (e: MouseEvent) => {
-      const target = e.target as Node
-      if (!ref.current?.contains(target) && !submenuElRef.current?.contains(target)) onClose()
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('mousedown', close)
-    window.addEventListener('keydown', onKey)
-    window.addEventListener('blur', onClose)
+  const closeSubmenu = useCallback(() => {
+    cancelSubmenuClose()
+    setSubmenu(null)
+  }, [cancelSubmenuClose])
+  useDismissablePopover(true, onClose, {
+    inside: () => [ref.current, submenuElRef.current],
+    escape: true,
+  })
+  useEscapeToClose(submenu !== null, closeSubmenu)
 
-    const offChrome = window.desktop?.onChromePressed?.(onClose)
-    return () => {
-      window.removeEventListener('mousedown', close)
-      window.removeEventListener('keydown', onKey)
-      window.removeEventListener('blur', onClose)
-      offChrome?.()
+  // A focused node view can change the selection before Escape bubbles to the shared stack.
+  useEffect(() => {
+    const onEditorEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229) return
+      if (!(e.target instanceof Node) || editor.isDestroyed || !editor.view.dom.contains(e.target)) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (submenu !== null) closeSubmenu()
+      else onClose()
     }
-  }, [onClose])
+    window.addEventListener('keydown', onEditorEscape, true)
+    return () => window.removeEventListener('keydown', onEditorEscape, true)
+  }, [editor, submenu, closeSubmenu, onClose])
 
   const run = (action: () => void) => () => {
     onClose()
@@ -503,8 +509,7 @@ export function EditorContextMenu({
         if (opts.submenuKey) {
           if (!opts.disabled) openSubmenu(opts.submenuKey)
         } else {
-          cancelSubmenuClose()
-          setSubmenu(null)
+          closeSubmenu()
         }
       }}
       onClick={
@@ -543,7 +548,8 @@ export function EditorContextMenu({
       className="ctx-menu as-v2-menu as-v2-context-menu"
       style={{ ...pos, visibility: pos ? undefined : 'hidden', minWidth: MENU_WIDTH }}
       onContextMenu={(e) => e.preventDefault()}
-      onScroll={() => setSubmenu(null)}
+      onMouseDown={(e) => { if ((e.target as Element).closest('button')) e.preventDefault() }}
+      onScroll={closeSubmenu}
     >
       {spell && (
         <>

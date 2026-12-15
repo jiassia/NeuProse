@@ -250,6 +250,7 @@ export function useAiPanelDock(open: boolean) {
       let moved = false
       let target: SnapEdge | null = null
       let latest = original.position
+      let frame: number | undefined
 
       const onMove = (pointer: PointerEvent) => {
         if (pointer.pointerId !== pointerId) return
@@ -287,10 +288,15 @@ export function useAiPanelDock(open: boolean) {
           y: g.height > g.panelHeight ? y / (g.height - g.panelHeight) : 0,
           edge: null,
         }
-        setSnap(target)
-        updateState({ placement: 'floating', position: latest })
+        if (frame !== undefined) return
+        frame = requestAnimationFrame(() => {
+          frame = undefined
+          setSnap(target)
+          updateState({ placement: 'floating', position: latest })
+        })
       }
       const cleanup = () => {
+        if (frame !== undefined) cancelAnimationFrame(frame)
         window.removeEventListener('pointermove', onMove)
         window.removeEventListener('pointerup', onUp)
         window.removeEventListener('pointercancel', onCancel)
@@ -370,6 +376,7 @@ export function useAiPanelDock(open: boolean) {
         panelWidthRef.current
       const startWidth = clampAiPanelWidth(measuredStart / (scale || 1))
       let latestWidth = startWidth
+      let frame: number | undefined
 
       const prevCursor = document.body.style.cursor
       const prevSelect = document.body.style.userSelect
@@ -382,11 +389,16 @@ export function useAiPanelDock(open: boolean) {
       const onMove = (move: PointerEvent) => {
         if (move.pointerId !== pointerId) return
         latestWidth = Math.round(clampAiPanelWidth(startWidth + (direction * (move.clientX - startX)) / (scale || 1)))
-        panelWidthRef.current = latestWidth
-        setPanelWidth(latestWidth)
-        writeCssPanelWidth(latestWidth, nodes.dock)
+        if (frame !== undefined) return
+        frame = requestAnimationFrame(() => {
+          frame = undefined
+          if (latestWidth === panelWidthRef.current) return
+          panelWidthRef.current = latestWidth
+          writeCssPanelWidth(latestWidth, nodes.dock)
+        })
       }
       const finish = (commit: boolean) => {
+        if (frame !== undefined) cancelAnimationFrame(frame)
         window.removeEventListener('pointermove', onMove)
         window.removeEventListener('pointerup', onUp)
         window.removeEventListener('pointercancel', onCancel)

@@ -723,6 +723,7 @@ export function TextEditOverlay({
 
     <div
       ref={frameRef}
+      className="slide-edit-frame"
       style={{
         position: 'absolute',
         left: box.x,
@@ -788,6 +789,7 @@ export function TextEditOverlay({
           }
         }}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
           if (e.key === 'Escape' || e.key === 'F2') {
 
             e.preventDefault()

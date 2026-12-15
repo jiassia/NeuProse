@@ -6,7 +6,7 @@ import {
   type CompletionContext,
   type CompletionSource,
 } from '@codemirror/autocomplete'
-import { defaultKeymap, toggleComment } from '@codemirror/commands'
+import {  toggleComment } from '@codemirror/commands'
 import {
   foldGutter,
   foldKeymap,
@@ -169,6 +169,7 @@ function* pathNames(data: LatexCompletionData, command: string): Iterable<string
       !extension.test(path) ||
       path.startsWith('/') ||
       /^[A-Za-z]:/.test(path) ||
+      // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
       /[\\{}%#\x00-\x1f]/.test(path) ||
       path.split('/').includes('..')
     )
@@ -366,7 +367,7 @@ function closeEnvironmentOnEnter(view: EditorView): boolean {
   const pos = state.selection.main.head
   const range = state.doc.lineAt(pos)
   const before = state.sliceDoc(range.from, pos)
-  const start = /^\s*\\begin\s*\{\s*([A-Za-z][A-Za-z0-9@*_.:-]*)\s*\}\s*(?:\[[^\[\]{}]*\])?$/.exec(
+  const start = /^\s*\\begin\s*\{\s*([A-Za-z][A-Za-z0-9@*_.:-]*)\s*\}\s*(?:\[[^[\]{}]*\])?$/.exec(
     before,
   )
   if (!start) return false

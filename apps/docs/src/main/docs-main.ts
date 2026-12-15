@@ -693,6 +693,7 @@ let rendererReady = false
 let pendingOpenPath = findOpenableDocPath(process.argv)
 
 const pendingWindowOpens = new Map<number, string>()
+const evidenceViews = new Set<number>()
 
 const pendingNewBlankIds = new Set<number>()
 
@@ -949,6 +950,13 @@ const pendingDocOpen = new Map<number, PendingDocOpen>()
 
 const openDocByWc = new Map<number, string>()
 const openDocEpochByWc = new Map<number, number>()
+// A native file open replaces the editor's document. Saving or renaming it
+// only changes the write epoch. Initial blanks may already own a workflow.
+const docsIdentityEpochs = new WeakMap<WebContents, number>()
+export function docsIdentityEpoch(wc: WebContents): number {
+  return docsIdentityEpochs.get(wc) ?? 0
+}
+
 let nextOpenDocEpoch = 0
 export function docsFilePath(webContentsId: number): string | undefined {
   return openDocByWc.get(webContentsId)
@@ -1029,6 +1037,9 @@ function dropDocWriter(wcId: number): void {
 }
 
 const docDiskStates = new Map<number, Map<string, DiskFileState>>()
+export function docsOpenedSourceSha256(wcId: number, path: string): string | undefined {
+  return openDocByWc.get(wcId) === path ? docDiskStates.get(wcId)?.get(path)?.hash : undefined
+}
 
 const sha256Hex = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
@@ -1395,10 +1406,11 @@ async function prepareDocumentForOpen(
 async function loadDocx(
   filePath: string,
   wcId: number,
-  options: { password?: string; compare?: boolean } = {},
+  options: { password?: string; compare?: boolean; sourcePreview?: boolean; evidenceOpen?: boolean } = {},
 ): Promise<OpenDocxResult> {
   if (typeof filePath !== 'string') return null
-  const importKind = options.compare ? docImportKindForPath(filePath) : null
+  const sourcePreview = options.sourcePreview === true && /\.doc$/i.test(filePath)
+  const importKind = options.compare || sourcePreview ? docImportKindForPath(filePath) : null
   if (!importKind && !/\.docx$/i.test(filePath)) return null
   const sender = webContents.fromId(wcId)
   if (!sender || sender.isDestroyed() || tornDownWcIds.has(wcId)) return null
@@ -1410,13 +1422,15 @@ async function loadDocx(
   if (!info?.isFile()) throw cannotRead()
   const { size, mtimeMs } = info
   // Comparing does not adopt lazy-media ownership or create an on-disk conversion.
-  const lazy = options.compare ? null : await prepareLazyDocx(filePath)
+  const lazy = options.compare || sourcePreview ? null : await prepareLazyDocx(filePath)
   if ((lazy?.bytes.length ?? size) > MAX_OPEN_BYTES) {
     const mb = MAX_OPEN_BYTES / 1024 / 1024
     await showOpenError(wcId, `${name}: ${tm('errTooLarge', { mb })}`)
     return null
   }
+  const sourceBytes = sourcePreview ? await readFile(filePath).catch(() => { throw cannotRead() }) : undefined
   const original = lazy?.bytes ?? await (
+    sourceBytes ? convertLegacyDocToDocx(sourceBytes).then(result => Buffer.from(result.docx)) :
     importKind ? convertDocumentForOpen(filePath, importKind) : readFile(filePath)
   ).catch(() => { throw cannotRead() })
   if (importKind && original.length > MAX_OPEN_BYTES) {
@@ -1433,12 +1447,12 @@ async function loadDocx(
   }
   const plainBytes = diskPassword ? await decryptDocx(original, diskPassword) : original
 
-  const hash = lazy?.hash ?? sha256Hex(original)
+  const hash = lazy?.hash ?? sha256Hex(sourceBytes ?? original)
   if (options.compare) {
     return { path: filePath, name, dataUrl: handOffBytes(plainBytes), hash, encrypted }
   }
-  await archiveOriginal(filePath, hash, size)
-  const recovery = await maybeRecoverDocBytes(filePath, plainBytes)
+  if (!sourcePreview) await archiveOriginal(filePath, hash, size)
+  const recovery = sourcePreview ? { bytes: plainBytes, recovered: false } : await maybeRecoverDocBytes(filePath, plainBytes)
   let bytes = recovery.bytes
   let recovered = recovery.recovered
 
@@ -1459,8 +1473,9 @@ async function loadDocx(
     commit() {
       adoptMedia?.(wcId)
       rememberDocPassword(wcId, filePath, diskPassword)
-      allowDocWrite(wcId, filePath)
+      if (!sourcePreview) allowDocWrite(wcId, filePath)
       rememberOpenDoc(wcId, filePath)
+      docsIdentityEpochs.set(sender, docsIdentityEpoch(sender) + 1)
       markDiskEncrypted(wcId, filePath, encrypted)
       setDocDiskState(wcId, filePath, { size, mtimeMs, hash })
       const epoch = openDocEpochByWc.get(wcId)
@@ -1478,6 +1493,8 @@ async function loadDocx(
     hash,
     encrypted,
     recovered: recovered || undefined,
+    ...(sourcePreview ? { sourcePreview: true } : {}),
+    ...(options.evidenceOpen ? { evidenceOpen: true } : {}),
   }
 }
 
@@ -2147,9 +2164,12 @@ export function registerDocsIpc(): void {
     const queued = pendingWindowOpens.get(event.sender.id)
     if (queued) {
       pendingWindowOpens.delete(event.sender.id)
+      const evidenceOpen = evidenceViews.delete(event.sender.id)
+      if (evidenceOpen && /\.doc$/i.test(queued))
+        return loadDocx(queued, event.sender.id, { sourcePreview: true, evidenceOpen })
       const prepared = await prepareDocumentForOpen(queued, dialogParent(event))
       if (!prepared) return null
-      return loadDocx(prepared, event.sender.id)
+      return loadDocx(prepared, event.sender.id, { evidenceOpen })
     }
     const filePath = pendingOpenPath
     pendingOpenPath = null
@@ -3972,7 +3992,7 @@ async function performDocsClose(
   return requestRendererSave(contents)
 }
 
-export function createDocsView(openPath?: string): WebContentsView {
+export function createDocsView(openPath?: string, sourcePreview = false): WebContentsView {
   const view = new WebContentsView({
     webPreferences: {
       preload: runtime.preloadPath,
@@ -3984,6 +4004,7 @@ export function createDocsView(openPath?: string): WebContentsView {
   })
 
   if (openPath) pendingWindowOpens.set(view.webContents.id, openPath)
+  if (sourcePreview && openPath) evidenceViews.add(view.webContents.id)
   grantInlineCompletion(view.webContents, 'word', rendererUrl(runtime.rendererUrl, 'docs', { mode: 'tab' }))
 
   view.webContents.setWindowOpenHandler(({ url }) => {
@@ -3997,6 +4018,7 @@ export function createDocsView(openPath?: string): WebContentsView {
   const wcId = view.webContents.id
   view.webContents.once('destroyed', () => {
     pendingWindowOpens.delete(wcId)
+    evidenceViews.delete(wcId)
     dropDocWriter(wcId)
     closeCheckWaiters.get(wcId)?.({ dirty: false, autoSave: false })
     closeCheckWaiters.delete(wcId)

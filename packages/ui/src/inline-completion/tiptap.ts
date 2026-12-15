@@ -84,7 +84,7 @@ export function attachTiptapInlineCompletion(options: TiptapInlineCompletionOpti
   }, () => controller.accept(), () => controller.candidate()?.acceptKey ?? 'Tab')
   controller = createInlineCompletionController(options, {
     capture, current,
-    show: (text, snapshot) => layer.show(text, snapshot),
+    show: (text, snapshot) => layer.show(text, snapshot, surface.continuing),
     clear: () => layer.clear(),
     visible: () => layer.visible(),
     insert(text, snapshot) {

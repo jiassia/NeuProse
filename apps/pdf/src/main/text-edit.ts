@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { PDFDict, PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from 'pdf-lib'
-import { fontCoversText } from './font-cmap'
+import { fontCoversText, fontGlyphIds } from './font-cmap'
 import { findFontCovering, findSystemFont, isTruetype } from './font-locate'
 import { identityCffCharset, subsetTtf } from './font-subset'
 import { pdfiumWasmPath } from './wasm-path'
@@ -60,7 +60,9 @@ export interface Pdfium {
   _FPDFText_GetCharOrigin(textPage: number, index: number, x: number, y: number): number
   _FPDFText_LoadFont(doc: number, data: number, size: number, fontType: number, cid: number): number
   _FPDFText_LoadStandardFont(doc: number, fontName: number): number
+  _FPDFText_SetCharcodes(textObj: number, charcodes: number, count: number): number
   _FPDFText_SetText(textObj: number, text: number): number
+  _FPDFFont_Close(font: number): void
   _FPDFPage_CountObjects(page: number): number
   _FPDFPage_GetObject(page: number, index: number): number
   _FPDFPage_RemoveObject(page: number, obj: number): number
@@ -1525,18 +1527,26 @@ async function rebuildRun(
       styleEdit: TextEditInput,
       text: string,
     ): Promise<{ font: number; synth: boolean }> => {
-      const standard = anchor.font
+      const originalStandard = anchor.font
         ? keptStandardFont(
             fontString(m, (b, l) => m._FPDFFont_GetBaseFontName(anchor.font, b, l)),
             !!m._FPDFFont_GetIsEmbedded(anchor.font),
-            styleEdit,
+            { newFont: styleEdit.newFont },
             (text.trim() ? text : 'x').replace(/\n/g, ''),
           )
         : null
-      if (standard) {
+      if (originalStandard) {
+        // The standard Latin families have real italic faces. A system substitution
+        // can silently lose both the requested slant and the original weight.
+        let standard = originalStandard
+        if (styleEdit.newItalic) {
+          const family = originalStandard.split('-')[0]!
+          const weight = styleEdit.newBold || originalStandard.includes('Bold') ? 'Bold' : ''
+          standard = `${family}-${weight}${family === 'Times' ? 'Italic' : 'Oblique'}`
+        }
         const f = loadStandardFont(m, doc, standard)
         if (!f) throw new Error('FPDFText_LoadStandardFont failed')
-        return { font: f, synth: !!styleEdit.newBold && !faceIsBold(m, anchor.font) }
+        return { font: f, synth: !!styleEdit.newBold && !standard.includes('Bold') }
       }
       const { bytes: fontBytes, syntheticBold } = await resolveRebuildFont(
         m,
@@ -1856,6 +1866,63 @@ export function chainPdfium<T>(fn: () => Promise<T>): Promise<T> {
   const run = applyChain.then(fn)
   applyChain = run.catch(() => undefined)
   return run
+}
+
+export function createTextAppearance(
+  fontBytes: Buffer,
+  text: string,
+  size: number,
+  color: [number, number, number],
+): Promise<{ bytes: Uint8Array; bounds: [number, number, number, number] }> {
+  return chainPdfium(async () => {
+    const m = await loadPdfium()
+    const truetype = isTruetype(fontBytes)
+    const subset = identityCffCharset(await subsetTtf(fontBytes, text))
+    const glyphs = fontGlyphIds(subset, text)
+    if (!glyphs.length || glyphs.includes(0)) throw new Error('The font subset is missing a text glyph')
+    const blank = await PDFDocument.create()
+    blank.addPage()
+    return withDocument(m, await blank.save(), async (doc) => {
+      const page = m._FPDF_LoadPage(doc, 0)
+      if (!page) throw new Error('Could not open the text appearance page')
+      const fontPtr = m._malloc(subset.length)
+      const codesPtr = m._malloc(glyphs.length * 4)
+      const boundsPtr = m._malloc(16)
+      let font = 0
+      try {
+        m.HEAPU8.set(subset, fontPtr)
+        font = m._FPDFText_LoadFont(
+          doc, fontPtr, subset.length, truetype ? FPDF_FONT_TRUETYPE : FPDF_FONT_TYPE1, 1,
+        )
+        const obj = font && m._FPDFPageObj_CreateTextObj(doc, font, size)
+        if (!obj) throw new Error('Could not create the text appearance')
+        m._FPDFPage_InsertObject(page, obj)
+        // The Identity-H font uses glyph IDs as character codes. Passing UTF-16
+        // to PDFium instead would lose code points represented by surrogate pairs.
+        m.HEAP32.set(glyphs, codesPtr >> 2)
+        if (!m._FPDFText_SetCharcodes(obj, codesPtr, glyphs.length)) {
+          throw new Error('Could not encode the text appearance')
+        }
+        m._FPDFPageObj_SetFillColor(obj, color[0], color[1], color[2], 255)
+        if (
+          !m._FPDFPageObj_GetBounds(obj, boundsPtr, boundsPtr + 4, boundsPtr + 8, boundsPtr + 12) ||
+          !m._FPDFPage_GenerateContent(page)
+        ) {
+          throw new Error('Could not write the text appearance')
+        }
+        const offset = boundsPtr >> 2
+        const bounds: [number, number, number, number] = [
+          m.HEAPF32[offset]!, m.HEAPF32[offset + 1]!, m.HEAPF32[offset + 2]!, m.HEAPF32[offset + 3]!,
+        ]
+        const bytes = saveDoc(m, doc)
+        return { bounds, bytes: truetype ? bytes : await relabelOpenTypeFontFiles(bytes) }
+      } finally {
+        for (const ptr of [fontPtr, codesPtr, boundsPtr]) m._free(ptr)
+        m._FPDF_ClosePage(page)
+        if (font) m._FPDFFont_Close(font)
+      }
+    })
+  })
 }
 
 const errMsg = (err: unknown) => (err instanceof Error ? err.message : String(err))

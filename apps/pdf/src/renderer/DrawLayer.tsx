@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactElement } from 'react'
-import { pdfToView, viewToPdf } from './annotations'
+import { pdfRectToCss, pdfToView, viewToPdf } from './annotations'
 import type { PageGeom } from './annotations'
 import { usePdfCanvasColors, type PdfCanvasChromeColors } from './canvas-colors'
 import type { DrawingInput } from '../shared/ipc'
@@ -37,6 +37,7 @@ export interface SavedNotePin {
   key: string
 
   at: [number, number]
+  appearanceRect?: [number, number, number, number]
   color: [number, number, number] | null
   contents: string
 }
@@ -59,6 +60,17 @@ const POLY_CLOSE_PX = 10
 function toView(geom: PageGeom, scale: number, x: number, y: number): [number, number] {
   const [vx, vy] = pdfToView(geom, x, y)
   return [vx * scale, vy * scale]
+}
+
+export function notePinBox(
+  geom: PageGeom,
+  scale: number,
+  at: SavedNotePin['at'],
+  appearanceRect?: SavedNotePin['appearanceRect'],
+) {
+  if (appearanceRect) return pdfRectToCss(geom, appearanceRect, scale)
+  const [x, y] = toView(geom, scale, at[0], at[1])
+  return { left: x, top: y - 20, width: 20, height: 20 }
 }
 
 function drawingShape(
@@ -627,6 +639,7 @@ export function DrawLayer({
         ...savedNotes.map((n) => ({
           key: n.key,
           at: n.at,
+          appearanceRect: n.appearanceRect,
           color: n.color ?? NOTE_FALLBACK_COLOR,
           contents: n.contents,
         })),
@@ -637,21 +650,25 @@ export function DrawLayer({
           )
           .map((d) => {
             const note = d.input as Extract<DrawingInput, { kind: 'note' }>
-            return { key: `P${d.id}`, at: note.at, color: note.color, contents: note.contents }
+            return { key: `P${d.id}`, at: note.at, color: note.color, contents: note.contents, appearanceRect: undefined }
           }),
       ].map((pin) => {
-        const [vx, vy] = toView(geom, scale, pin.at[0], pin.at[1])
+        // PDF.js already paints saved appearance streams on the page canvas.
+        // Keep the interactive target and selection outline over that same icon.
+        const box = notePinBox(geom, scale, pin.at, pin.appearanceRect)
         const tip = `${pin.contents}\n\n${noteOpenTitle}`
         return (
           <button
             key={pin.key}
             className={`pdf-note-pin${pin.key === activeNoteKey ? ' pdf-note-pin-selected' : ''}`}
-            style={{ left: vx, top: vy - 20, background: cssRgb(pin.color) }}
+            style={pin.appearanceRect
+              ? { ...box, background: 'transparent', boxShadow: 'none' }
+              : { ...box, background: cssRgb(pin.color) }}
             data-tip={tip}
             aria-label={tip}
             onClick={(e) => onNoteOpen(pin.key, e.clientX, e.clientY)}
           >
-            <svg
+            {!pin.appearanceRect && <svg
               width="11"
               height="11"
               viewBox="0 0 16 16"
@@ -661,7 +678,7 @@ export function DrawLayer({
               aria-hidden
             >
               <path d="M2.5 3.5h11v8h-6l-3 2.5V11.5h-2z" strokeLinejoin="round" />
-            </svg>
+            </svg>}
           </button>
         )
       })}

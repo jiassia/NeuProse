@@ -1,4 +1,5 @@
 import { confirmTabRecovery, refreshCleanView } from './tab-recovery'
+import { installHomeWeather } from './home-weather'
 import { basename, resolve } from 'node:path'
 import { realpathSync } from 'node:fs'
 import { app, BrowserWindow, WebContentsView } from 'electron'
@@ -71,6 +72,7 @@ export interface DetachedTab {
   kind: TabKind
   title: string
   filePath?: string
+  sourcePreview?: boolean
 }
 
 interface TabRecord {
@@ -86,6 +88,7 @@ interface TabRecord {
   pinned?: boolean
 
   dormant?: boolean
+  sourcePreview?: boolean
 
   /** Set while the tab's renderer has crashed, failed to load, or is stuck before its first DOM. */
   failure?: TabFailure
@@ -133,6 +136,7 @@ export class TabManager {
 
     private readonly uiScale: () => number = () => 1,
   ) {
+    installHomeWeather(shellWindow.webContents, () => this.activeId === HOME_ID)
 
     shellWindow.on('resize', () => {
       this.layout()
@@ -411,9 +415,9 @@ export class TabManager {
 
   openDocsTab(
     openPath?: string,
-    options?: { newBlank?: boolean; aiContent?: AiDocContent },
+    options?: { newBlank?: boolean; aiContent?: AiDocContent; sourcePreview?: boolean },
   ): string {
-    const view = createDocsView(openPath)
+    const view = options?.sourcePreview ? createDocsView(openPath, true) : createDocsView(openPath)
     const id = `t${this.nextId++}`
     if (options?.newBlank) markDocsNewBlank(view.webContents.id)
     if (options?.aiContent) queueDocsAiContent(view.webContents.id, options.aiContent)
@@ -427,6 +431,7 @@ export class TabManager {
       view,
       title: openPath ? basename(openPath) : this.untitled('docs', 'Neuprose Docs'),
       filePath: openPath,
+      sourcePreview: options?.sourcePreview,
     })
     this.activateTab(id)
     return id
@@ -525,7 +530,7 @@ export class TabManager {
     if (!tab?.failure || !tab.view) return false
     // A file-backed editor may already have consumed its one-shot "open this path" request, so a
     // plain reload could come back as a blank document under the file's tab title. Rebuild it.
-    const fresh = tab.filePath ? createViewFor(tab.kind, tab.filePath) : null
+    const fresh = tab.filePath ? createViewFor(tab.kind, tab.filePath, tab.sourcePreview) : null
     if (fresh) {
       const broken = tab.view
       this.shellWindow.contentView.addChildView(fresh)
@@ -649,6 +654,7 @@ export class TabManager {
   setTabFileFor(webContentsId: number, filePath: string): void {
     const tab = this.tabs.find((t) => t.view?.webContents.id === webContentsId)
     if (!tab) return
+    if (canonicalPath(tab.filePath) !== canonicalPath(filePath)) tab.sourcePreview = undefined
     tab.filePath = filePath
     tab.title = basename(filePath)
     this.onChanged()
@@ -853,7 +859,7 @@ export class TabManager {
   }
 
   private reviveTab(tab: TabRecord): void {
-    const view = createViewFor(tab.kind, tab.filePath)
+    const view = createViewFor(tab.kind, tab.filePath, tab.sourcePreview)
     if (!view) return
     this.shellWindow.contentView.addChildView(view)
     view.setVisible(false)
@@ -932,7 +938,7 @@ export class TabManager {
     } else {
       this.onChanged()
     }
-    return { view, kind: tab.kind, title: tab.title, filePath: tab.filePath }
+    return { view, kind: tab.kind, title: tab.title, filePath: tab.filePath, sourcePreview: tab.sourcePreview }
   }
 
   canDetachTab(id: string): boolean {
@@ -956,6 +962,7 @@ export class TabManager {
       view,
       title: record.title,
       filePath: record.filePath,
+      sourcePreview: record.sourcePreview,
       lastActiveAt: Date.now(),
     })
     this.activateTab(id)
@@ -1040,11 +1047,11 @@ export class TabManager {
   }
 }
 
-function createViewFor(kind: TabKind, filePath: string | undefined): WebContentsView | null {
+function createViewFor(kind: TabKind, filePath: string | undefined, sourcePreview?: boolean): WebContentsView | null {
   if (!filePath) return null
   switch (kind) {
     case 'docs':
-      return createDocsView(filePath)
+      return sourcePreview ? createDocsView(filePath, true) : createDocsView(filePath)
     case 'sheets': {
       const view = createSheetsView({ includeAiHandlers: false, openingWorkbook: true })
       queueWorkbookForView(view.webContents, filePath)

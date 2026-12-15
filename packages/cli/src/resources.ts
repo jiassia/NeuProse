@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { BundledSkillName } from './agent-skills'
 
 function scriptDir(): string {
   if (typeof __dirname === 'string') return __dirname
@@ -75,11 +76,12 @@ export function ocrHelperPath(): string | null {
   return candidates.find((p) => existsSync(p)) ?? null
 }
 
-export function bundledSkillPath(): string | null {
+export function bundledSkillPath(name: BundledSkillName = 'neuprose'): string | null {
   const packaged = packagedResourcesDir()
+  const root = repoRoot()
   const candidates = [
-    ...(packaged ? [join(packaged, 'cli', 'skills', 'neuprose', 'SKILL.md')] : []),
-    ...(repoRoot() ? [join(repoRoot()!, 'skills', 'neuprose', 'SKILL.md')] : []),
+    ...(packaged ? [join(packaged, 'cli', 'skills', name, 'SKILL.md')] : []),
+    ...(root ? [join(root, name === 'neuprose-ppt' ? 'packages/cli/skills' : 'skills', name, 'SKILL.md')] : []),
   ]
   return candidates.find((p) => existsSync(p)) ?? null
 }

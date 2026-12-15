@@ -9,6 +9,7 @@ import {
   type WithheldNode,
 } from '@neuprose/agent-core/redact-range'
 import { mathSource } from './math-source'
+import { isHtmlCommentJson } from './htmlComment'
 
 export const REDACT_MARK = 'redaction'
 
@@ -32,7 +33,9 @@ export function redactJson<T>(json: T): T {
 }
 
 function walk(node: unknown, insideMarked: boolean): unknown {
-  if (Array.isArray(node)) return node.map((child) => walk(child, insideMarked))
+  if (Array.isArray(node)) {
+    return node.filter((child) => !isHtmlCommentJson(child)).map((child) => walk(child, insideMarked))
+  }
   if (!node || typeof node !== 'object') return node
   const obj = node as Record<string, unknown>
 

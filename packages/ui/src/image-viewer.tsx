@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { MouseEvent as ReactMouseEvent, ReactNode, WheelEvent as ReactWheelEvent } from 'react'
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import { Download, Maximize, X, ZoomIn, ZoomOut } from 'lucide-react'
 import type { Lang } from '@neuprose/i18n'
 import { useImageViewerFocus } from './image-viewer-focus'
@@ -30,6 +30,7 @@ export function ImageViewer({
   onClose,
   onSave,
   lang = 'en',
+  ariaLabel,
 }: {
   src: string
   alt?: string
@@ -38,6 +39,7 @@ export function ImageViewer({
   onSave?: () => void
 
   lang?: Lang
+  ariaLabel?: string
 }) {
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null)
   const [scale, setScale] = useState(1)
@@ -100,10 +102,18 @@ export function ImageViewer({
 
   const focus = useImageViewerFocus(onClose, CLOSE_CONTROL)
 
-  const onWheel = (e: ReactWheelEvent) => {
-    e.preventDefault()
-    zoomBy(Math.exp(-e.deltaY * 0.002))
-  }
+  const { ref } = focus
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    function zoom(event: WheelEvent) {
+      event.preventDefault()
+      event.stopPropagation()
+      zoomBy(Math.exp(-event.deltaY * 0.002))
+    }
+    el.addEventListener('wheel', zoom, { passive: false })
+    return () => el.removeEventListener('wheel', zoom)
+  }, [ref, zoomBy])
 
   const onMouseDown = (e: ReactMouseEvent) => {
     if (e.button !== 0) return
@@ -153,7 +163,7 @@ export function ImageViewer({
       className="gs-imgview-mask"
       role="dialog"
       aria-modal="true"
-      aria-label={IMAGE_VIEWER_TITLES[lang]}
+      aria-label={ariaLabel ?? IMAGE_VIEWER_TITLES[lang]}
       tabIndex={-1}
       ref={focus.ref}
       onKeyDown={focus.onKeyDown}
@@ -161,7 +171,6 @@ export function ImageViewer({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
-      onWheel={onWheel}
     >
       <div className="gs-imgview-bar" onClick={(e) => e.stopPropagation()}>
         {button(

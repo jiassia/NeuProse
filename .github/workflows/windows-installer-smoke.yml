@@ -1,0 +1,73 @@
+name: Test the Windows x64 installer on a clean runner
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: 'Exact 40-character commit to install and test'
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      source_sha:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  install-and-uninstall:
+    runs-on: windows-2022
+    timeout-minutes: 100
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the checked-out revision
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          $revision = (git rev-parse HEAD).Trim()
+          if ($env:SOURCE_SHA -cnotmatch '^[a-f0-9]{40}$' -or $revision -cne $env:SOURCE_SHA -or $revision -cne $env:GITHUB_SHA) {
+            throw 'Select the reviewed commit at the tip of this ref.'
+          }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.11.1'
+      - name: Build the installer from this revision
+        run: |
+          $env:BUILD_DIR = Join-Path $env:RUNNER_TEMP 'neuprose-installer'
+          npm.cmd ci --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm.cmd run prepare:agent-runtime
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm.cmd run dist:win
+          exit $LASTEXITCODE
+      - name: Exercise installed PowerPoint, Word, PDF and Excel paths
+        run: ./tools/windows-installer-smoke.ps1
+      - name: Attach installer only after installed acceptance
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-x64-accepted-installer-${{ github.sha }}
+          path: ${{ runner.temp }}/neuprose-installer/Neuprose-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 7
+      - name: Attach only allowlisted synthetic test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-x64-install-evidence-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/neuprose-install-evidence/installer-receipt.json
+            ${{ runner.temp }}/neuprose-install-evidence/installed-package.json
+            ${{ runner.temp }}/neuprose-install-evidence/installed-demo.json
+            ${{ runner.temp }}/neuprose-install-evidence/desktop-demo-acceptance.json
+            ${{ runner.temp }}/neuprose-install-evidence/desktop-demo-timings.json
+            ${{ runner.temp }}/neuprose-install-evidence/cold-demo-ready.png
+          if-no-files-found: warn
+          retention-days: 7

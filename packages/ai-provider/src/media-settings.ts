@@ -1,9 +1,8 @@
 import type {
-  AiMediaProviderConfig,
+
   AiMediaProviderId,
   AiMediaProviderMeta,
   AiMediaSettings,
-  AiSettings,
 } from './types'
 
 export const OPENAI_IMAGES_BASE_URL = 'https://api.openai.com/v1'

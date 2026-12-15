@@ -1,3 +1,5 @@
+import type { Lang } from '../../i18n/src/index'
+
 export interface AgentMcpConfiguration {
   extensionId: string
   version: string
@@ -75,11 +77,17 @@ export type AgentExtensionReply =
   | { ok: true; value: unknown }
   | { ok: false; error: { code: string; message: string } }
 
-export interface MarketplaceItem {
-  id: string
-  kind: 'skill' | 'mcp'
+export interface MarketplaceCopy {
   name: string
   description: string
+}
+
+export type MarketplaceLocalizations = Partial<Record<Lang, MarketplaceCopy>>
+
+export interface MarketplaceItem extends MarketplaceCopy {
+  id: string
+  kind: 'skill' | 'mcp'
+  localizations?: MarketplaceLocalizations
   publisher: string
   official: boolean
   version: string

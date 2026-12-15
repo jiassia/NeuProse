@@ -4,27 +4,39 @@ on:
   workflow_dispatch:
     inputs:
       source_sha:
-        description: 'Full 40-character SHA of a reviewed commit on the default branch'
+        description: 'Full SHA of a reviewed default-branch commit, or the selected branch HEAD for a preview'
         required: true
         type: string
+      macos_arm64_preview:
+        description: 'Build an ad-hoc macOS arm64 preview of the selected branch in Actions'
+        type: boolean
+        default: false
+      windows_installer_preview:
+        description: 'Also exercise the x64 installer on a clean Windows runner (requires macOS arm64 preview)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   native:
-    # The build logic comes from the trusted default branch; the input selects the source only.
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    # Only the explicit preview accepts an unmerged branch. It builds that branch's event SHA.
+    if: >-
+      (!inputs.macos_arm64_preview && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+      || (inputs.macos_arm64_preview && github.ref_type == 'branch')
     name: Build ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {target: macos-arm64, runner: macos-15, arch: arm64, rust: '1.100.1', signing: adhoc-unnotarized}
-          - {target: macos-x64, runner: macos-15-intel, arch: x64, rust: '1.98.0', signing: adhoc-unnotarized}
-          - {target: linux-x64, runner: ubuntu-22.04, arch: x64, rust: '1.100.1', signing: unsigned}
+        include: >-
+          ${{ fromJSON(inputs.macos_arm64_preview
+            && '[{"target":"macos-arm64","runner":"macos-15","arch":"arm64","rust":"1.100.1","signing":"adhoc-unnotarized"}]'
+            || '[{"target":"macos-arm64","runner":"macos-15","arch":"arm64","rust":"1.100.1","signing":"adhoc-unnotarized"},
+                 {"target":"macos-x64","runner":"macos-15-intel","arch":"x64","rust":"1.98.0","signing":"adhoc-unnotarized"},
+                 {"target":"linux-x64","runner":"ubuntu-22.04","arch":"x64","rust":"1.100.1","signing":"unsigned"}]') }}
     defaults:
       run:
         shell: bash
@@ -32,12 +44,13 @@ jobs:
       NEUPROSE_PUBLIC_BUILD: '1'
       NODE_OPTIONS: --max-old-space-size=${{ matrix.target == 'macos-arm64' && '5632' || '8192' }}
       SOURCE_SHA: ${{ inputs.source_sha }}
+      MACOS_ARM64_PREVIEW: ${{ inputs.macos_arm64_preview }}
       TARGET: ${{ matrix.target }}
       TARGET_ARCH: ${{ matrix.arch }}
       RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
 
     steps:
-      - name: Check out default-branch history without keeping credentials
+      - name: Check out the workflow ref without keeping credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -47,26 +60,38 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git cat-file -t "$SOURCE_SHA")" = commit
-          git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_SHA"
+          if [[ "$MACOS_ARM64_PREVIEW" == true ]]; then
+            test "$SOURCE_SHA" = "$GITHUB_SHA"
+          else
+            git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_SHA"
+          fi
+          cp tools/check-native-package.cjs "$RUNNER_TEMP/neuprose-package-audit.cjs"
+          cp tools/verify-research-demo.py "$RUNNER_TEMP/neuprose-verify-research-demo.py"
           git checkout --detach "$SOURCE_SHA"
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           printf 'BUILD_DIR=%s\nARTIFACT_DIR=%s\n' \
             "$RUNNER_TEMP/neuprose-build" "$RUNNER_TEMP/neuprose-artifacts" >> "$GITHUB_ENV"
 
-      - name: Set up Node and cache only npm downloads
+      - name: Set up architecture-matched Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.11.1'
           architecture: ${{ matrix.arch }}
-          cache: npm
-          cache-dependency-path: package-lock.json
+          cache: ${{ !inputs.macos_arm64_preview && 'npm' || '' }}
+          cache-dependency-path: ${{ !inputs.macos_arm64_preview && 'package-lock.json' || '' }}
+          package-manager-cache: false
 
       - name: Resolve product version from the selected source
         id: version
         run: |
           set -euo pipefail
           test "$(node -p process.arch)" = "$TARGET_ARCH"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            expected_machine="$([[ "$TARGET_ARCH" == x64 ]] && echo x86_64 || echo arm64)"
+            test "$(uname -m)" = "$expected_machine"
+          fi
           node tools/product-version.mjs --check-build
           version="$(node tools/product-version.mjs --version)"
           tag="$(node tools/product-version.mjs --release-tag)"
@@ -74,6 +99,9 @@ jobs:
           printf 'PRODUCT_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
           printf '### %s\n\nSource: %s\n\nProduct: %s (%s)\n\nSigning: %s\n\nRust: %s\n' \
             "$TARGET" "$SOURCE_SHA" "$version" "$tag" "$SIGNING" "$RUSTUP_TOOLCHAIN" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$MACOS_ARM64_PREVIEW" == true ]]; then
+            printf '\nBuild lane: branch preview\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
         env:
           SIGNING: ${{ matrix.signing }}
 
@@ -87,6 +115,9 @@ jobs:
         run: |
           set -euo pipefail
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            rustup target add --toolchain "$RUSTUP_TOOLCHAIN" aarch64-apple-darwin x86_64-apple-darwin
+          fi
           dirname "$(rustup which --toolchain "$RUSTUP_TOOLCHAIN" cargo)" >> "$GITHUB_PATH"
 
       - name: Install locked dependencies and prepare the native Agent runtime
@@ -96,58 +127,15 @@ jobs:
           npm ci --no-audit --no-fund
           npm run prepare:agent-runtime
 
-      - name: Prepare one payload audit for all installer formats
-        run: |
-          cat > "$RUNNER_TEMP/neuprose-package-audit.cjs" <<'JS'
-          const { createRequire } = require('node:module')
-          const { readdirSync, readFileSync, statSync } = require('node:fs')
-          const path = require('node:path')
-          const fromRepo = createRequire(path.join(process.cwd(), 'package.json'))
-          const { extractFile, listPackage } = fromRepo('@electron/asar')
-          const [root, resources] = process.argv.slice(2)
-          const archive = path.join(resources, 'app.asar')
-          const blocked = /(?:^|\/)(?:\.git|\.env(?:\.[^/]+)?|credentials\.json|api[-_]?keys\.json|QA-only|id_(?:rsa|ed25519)|.+\.(?:p12|pfx))(?:\/|$)/i
-          const projectTest = /(?:^|\/)(?:__tests__|tests?|fixtures|\u6d4b\u8bd5)(?:\/|$)|\.(?:test|spec)\.[cm]?[jt]sx?$/i
-          const secret = /-----BEGIN (?:OPENSSH |RSA |EC |DSA |ENCRYPTED )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/=]{24,}|\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{70,}|sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,})\b/
-          const code = /\.(?:m?js|cjs|json|yaml|yml|map|txt)$/i
-          const keyLike = /\.(?:pem|key|p8)$/i
-          const reject = () => { throw Error('Unexpected private or project test material in packaged application; upload blocked') }
-          function audit(name, read) {
-            const own = !/(?:^|\/)node_modules\//.test(name)
-            if (blocked.test(name) || secret.test(name) || (own && projectTest.test(name))) reject()
-            if (read && (keyLike.test(name) || (own && code.test(name))) && secret.test(read())) reject()
-          }
-          for (const raw of listPackage(archive)) {
-            const entry = raw.replace(/^[\\/]+/, '')
-            audit(entry.split(path.sep).join('/'), () => extractFile(archive, entry).toString('utf8'))
-          }
-          function auditTree(dir) {
-            for (const entry of readdirSync(dir, { withFileTypes: true })) {
-              const full = path.join(dir, entry.name)
-              const name = path.relative(root, full).split(path.sep).join('/')
-              audit(name, entry.isFile() ? () => readFileSync(full, 'utf8') : null)
-              if (entry.isDirectory()) auditTree(full)
-            }
-          }
-          auditTree(root)
-          if (JSON.parse(extractFile(archive, 'package.json')).version !== process.env.PRODUCT_VERSION) throw Error('Wrong embedded product version')
-          for (const editor of ['docs', 'sheets', 'slides', 'pdf', 'markdown', 'latex']) {
-            for (const entry of ['renderer/index.html', 'preload/index.js']) {
-              const item = statSync(path.join(resources, 'modules', editor, entry))
-              if (!item.isFile() || !item.size) throw Error('Missing editor payload')
-            }
-          }
-          JS
-
       - name: Build and verify one native macOS architecture
         if: runner.os == 'macOS'
         env:
           NEUPROSE_MAC_ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          test "$(uname -m)" = "$([[ "$TARGET_ARCH" == x64 ]] && echo x86_64 || echo arm64)"
           npm run notices
           npm run build:all
+          npm run native:build:universal -w @neuprose/sheets
           # Reuse the normal builder/runtime hooks and adjust a runner-only plist for ad-hoc signing.
           plist="$RUNNER_TEMP/neuprose-adhoc-entitlements.plist"
           cp apps/shell/build/entitlements.mac.plist "$plist"
@@ -164,7 +152,12 @@ jobs:
           ditto -x -k "$zip" "$unpack"
           hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
           trap 'hdiutil detach "$mount"' EXIT
-          for outer in "$unpack" "$mount"; do
+          for format in mac-zip mac-dmg; do
+            if [[ "$format" == mac-zip ]]; then
+              outer="$unpack"
+            else
+              outer="$mount"
+            fi
             app="$outer/Neuprose.app"
             resources="$app/Contents/Resources"
             props="$app/Contents/Info.plist"
@@ -172,12 +165,38 @@ jobs:
             exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$props")"
             test "$(lipo -archs "$app/Contents/MacOS/$exe")" = "$(uname -m)"
             codesign --verify --deep --strict "$app"
-            codesign -dv --verbose=4 "$app" 2>&1 | grep -F 'Signature=adhoc'
-            lipo -archs "$resources/native/xlsx-sidecar" | grep -qw "$(uname -m)"
-            node "$RUNNER_TEMP/neuprose-package-audit.cjs" "$outer" "$resources"
+            codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx 'Signature=adhoc'
+            for helper in "$resources/native/xlsx-sidecar" "$resources/ocr/vision-ocr"; do
+              lipo -verify_arch arm64 x86_64 "$helper"
+            done
+            printf 'Auditing extracted %s\n' "$format"
+            node "$RUNNER_TEMP/neuprose-package-audit.cjs" "$outer" "$resources" "$format"
+            if [[ -d "$resources/demo-research-workspace" ]]; then
+              python3 "$RUNNER_TEMP/neuprose-verify-research-demo.py" "$resources/demo-research-workspace"
+            fi
             node tools/check-agent-runtime.cjs "$resources/agent-runtime" darwin "$TARGET_ARCH"
           done
           cmp "$unpack/Neuprose.app/Contents/Resources/app.asar" "$mount/Neuprose.app/Contents/Resources/app.asar"
+          if [[ "$MACOS_ARM64_PREVIEW" == true ]]; then
+            # Exercise a copy of the verified DMG application, not the development Electron binary.
+            smoke_root="$GITHUB_WORKSPACE/思路/NeuProse-v2/Phase-4/macos-arm64-dmg-smoke"
+            evidence="$RUNNER_TEMP/neuprose-macos-smoke"
+            test ! -e "$smoke_root"
+            mkdir -p "$smoke_root" "$evidence"
+            ditto "$mount/Neuprose.app" "$smoke_root/Neuprose.app"
+            smoke_app="$smoke_root/Neuprose.app"
+            smoke_bin="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$smoke_app/Contents/Info.plist")"
+            codesign --verify --deep --strict "$smoke_app"
+            printf '%s\n' "$SOURCE_SHA" > "$evidence/source-sha.txt"
+            shasum -a 256 "$dmg" > "$evidence/dmg-sha256.txt"
+            NEUPROSE_E2E_EXECUTABLE="$smoke_app/Contents/MacOS/$smoke_bin" \
+              NEUPROSE_E2E_EXPECT_APP_ARCH="$TARGET_ARCH" \
+              NEUPROSE_E2E_EXPECT_APP_VERSION="$PRODUCT_VERSION" \
+              NEUPROSE_RESEARCH_DEMO_QA_OUTPUT="$evidence" \
+              npm exec --offline -- playwright test --config e2e/playwright.config.ts \
+                phase-3-offline-demo.spec.ts --reporter=line --output "$RUNNER_TEMP/neuprose-macos-test-results"
+            test -s "$evidence/desktop-demo-acceptance.json"
+          fi
           mkdir "$ARTIFACT_DIR"
           cp "$dmg" "$zip" "$ARTIFACT_DIR/"
 
@@ -261,7 +280,7 @@ jobs:
       - name: Attach verified files to this Actions run, not a release
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: NeuProse-${{ steps.version.outputs.version }}-${{ matrix.target }}-${{ matrix.signing }}-${{ inputs.source_sha }}
+          name: NeuProse-${{ inputs.macos_arm64_preview && 'preview-' || '' }}${{ steps.version.outputs.version }}-${{ matrix.target }}-${{ matrix.signing }}-${{ inputs.source_sha }}
           path: |
             ${{ env.ARTIFACT_DIR }}/Neuprose-${{ steps.version.outputs.version }}-mac-${{ matrix.arch }}.dmg
             ${{ env.ARTIFACT_DIR }}/Neuprose-${{ steps.version.outputs.version }}-mac-${{ matrix.arch }}.zip
@@ -272,3 +291,22 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+
+      - name: Attach Apple Silicon desktop acceptance evidence
+        if: always() && inputs.macos_arm64_preview && runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-arm64-dmg-smoke-${{ github.sha }}
+          path: ${{ runner.temp }}/neuprose-macos-smoke
+          if-no-files-found: warn
+          retention-days: 7
+
+  windows-installer-preview:
+    if: >-
+      inputs.macos_arm64_preview && inputs.windows_installer_preview
+      && github.ref_type == 'branch' && inputs.source_sha == github.sha
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows-installer-smoke.yml
+    with:
+      source_sha: ${{ inputs.source_sha }}

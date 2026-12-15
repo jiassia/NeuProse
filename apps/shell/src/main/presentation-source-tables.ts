@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
 import { sourceTableHash, type SceneSourceTable } from '@neuprose/pipelines/slides'
 
-interface ParsedSourceTable {
+export interface ParsedSourceTable {
   table: SceneSourceTable
   rawRows: string[]
-  format: 'markdown' | 'csv' | 'tsv'
+  format: 'markdown' | 'csv' | 'tsv' | 'word'
 }
 
 const sha = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -134,6 +134,14 @@ export function sourceTableClaimMatchesRow(
 ): boolean {
   const raw = parsed.rawRows[rowIndex]
   if (raw === undefined) return false
+  if (parsed.format === 'word') {
+    try {
+      const cells: unknown = JSON.parse(text)
+      return Array.isArray(cells) && JSON.stringify(cells) === raw
+    } catch {
+      return false
+    }
+  }
   const variants = [raw]
   if (parsed.format === 'markdown')
     variants.push(raw.trim().replace(/^\|/, '').replace(/\|$/, '').trim())

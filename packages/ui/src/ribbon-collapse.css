@@ -24,29 +24,27 @@
   width: 30px;
   height: 30px;
   padding: 0;
-  border: 1px solid var(--as-chrome-stroke, var(--as-separator));
-  border-radius: var(--as-radius-capsule);
-  background: var(--as-surface);
+  border: 1px solid transparent;
+  border-radius: var(--as-radius-field);
+  background: transparent;
   color: var(--as-secondary);
   cursor: pointer;
-  box-shadow: var(--as-shadow-island);
   transition:
-    background var(--as-motion-fast) var(--as-ease-out),
-    color var(--as-motion-fast) var(--as-ease-out),
-    border-color var(--as-motion-fast) var(--as-ease-out),
-    transform var(--as-motion-fast) var(--as-spring-ease);
+    background-color var(--np-tool-fade),
+    color var(--np-tool-fade),
+    scale var(--np-tool-ease);
 }
 
 .ribbon-collapse-btn:hover,
 .ribbon-expand-btn:hover {
-  background: var(--as-surface-subtle);
-  color: var(--as-text);
-  border-color: var(--as-border);
+  background-color: var(--as-ribbon-tab-active);
+  color: var(--as-action-text);
 }
 
-.ribbon-collapse-btn:active,
-.ribbon-expand-btn:active {
-  transform: scale(0.96);
+.ribbon-collapse-btn:focus-visible,
+.ribbon-expand-btn:focus-visible {
+  outline: 2px solid var(--as-focus);
+  outline-offset: 1px;
 }
 
 .ribbon-expand-btn {
@@ -54,13 +52,17 @@
   align-self: center;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ribbon-collapse-btn,
-  .ribbon-expand-btn {
-    transition-duration: var(--as-motion-fast) !important;
+@media (prefers-reduced-motion: no-preference) {
+  .ribbon-collapse-btn > svg,
+  .ribbon-expand-btn > svg {
+    transition: translate var(--np-tool-ease);
   }
+  .ribbon-collapse-btn:hover > svg { translate: 0 -1px; }
+  .ribbon-expand-btn:hover > svg { translate: 0 1px; }
+
   .ribbon-collapse-btn:active,
   .ribbon-expand-btn:active {
-    transform: none;
+    scale: 0.98;
+    transition-duration: 90ms;
   }
 }

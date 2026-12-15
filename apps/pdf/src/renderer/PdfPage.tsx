@@ -21,13 +21,15 @@ export function useVisibleSet(
     const io = new IntersectionObserver(
       (entries) => {
         setVisible((prev) => {
-          const next = new Set(prev)
+          let next: Set<number> | undefined
           for (const e of entries) {
             const idx = Number((e.target as HTMLElement).dataset.idx)
+            if ((next ?? prev).has(idx) === e.isIntersecting) continue
+            next ??= new Set(prev)
             if (e.isIntersecting) next.add(idx)
             else next.delete(idx)
           }
-          return next
+          return next ?? prev
         })
       },
       { root, rootMargin },
@@ -74,6 +76,7 @@ export function PdfPage({
     onRenderState(doc, pageNo, true)
     let cancelled = false
     let renderTask: RenderTask | null = null
+    let textLayer: TextLayer | undefined
     void (async () => {
       const page = await doc.getPage(pageNo)
       if (cancelled) return
@@ -108,7 +111,7 @@ export function PdfPage({
       holder.replaceChildren(canvas, textDiv)
 
       onRenderState(doc, pageNo, false)
-      const textLayer = new TextLayer({
+      textLayer = new TextLayer({
         textContentSource: page.streamTextContent(),
         container: textDiv,
         viewport,
@@ -122,6 +125,7 @@ export function PdfPage({
     return () => {
       cancelled = true
       renderTask?.cancel()
+      textLayer?.cancel()
     }
   }, [doc, pageNo, scale, rotationDelta, visible, onRenderState])
   return <div ref={holderRef} className="pdf-page-content" />

@@ -24,6 +24,7 @@ import {
 } from '../univer-sync'
 import { journalSize, recordVisualAdd, removeVisualAdd } from '../edit-journal'
 import { effectiveSheetProtection } from '../sheet-protection'
+import type { UniverWorksheet } from '../univer-state'
 import type { SaveGate } from '../save-scheduler'
 import { createSheetsNativeSaveAdapter } from './live-save'
 import { createSheetsNativeCheckpoint } from './native-checkpoint'
@@ -56,7 +57,6 @@ import {
 } from './live-authority'
 import { WORKBOOK_TOOLS, executeWorkbookTool, type SheetsSkillDeps } from './tools'
 import { sheetsVisual } from './live-visual'
-import { rollbackSheetsStreamPreview } from './live-stream-preview'
 
 function refuse(code: string, message: string): never {
   throw new AgentWorkspaceAuthorityError(code, message)
@@ -103,6 +103,7 @@ export function createNativeSheetsLiveAuthority(options: {
   context(): WorkbookReadContext
   isEditing(): boolean
   changed(count: number): void
+  cellsCommitted?(location: string): void
   captureSavePayload?(): unknown
   saveGate?: SaveGate
   forceDirty?(): boolean
@@ -789,6 +790,12 @@ export function createNativeSheetsLiveAuthority(options: {
       ...(layout ? { layout } : {}),
     }
   }
+  const reportCellsCommitted = (sheet: UniverWorksheet, range: SheetsLiveRange) => {
+    const first = `${columnLabel(range.columnStart)}${range.rowStart + 1}`
+    const last = `${columnLabel(range.columnEnd - 1)}${range.rowEnd}`
+    const address = first === last ? first : `${first}:${last}`
+    options.cellsCommitted?.(`${sheet.getSheetName()} · ${address}`)
+  }
   const focus = createSheetsLiveFocus(() => {
     const { workbook } = live()
     return {
@@ -1136,7 +1143,6 @@ export function createNativeSheetsLiveAuthority(options: {
       preparedNative.set(patch, validatePatch(patch))
     },
     commitPatch: (patch) => {
-      rollbackSheetsStreamPreview()
       const { runtime, sheet, state } = preparedNative.get(patch) as ReturnType<
         typeof validatePatch
       >
@@ -1185,6 +1191,7 @@ export function createNativeSheetsLiveAuthority(options: {
         batch.settle()
       }
       options.changed(state ? journalSize(state.editJournal) : patch.cells.length)
+      if (patch.cells.length) reportCellsCommitted(sheet, patch.range)
       return {
         committed: true,
         cellCount: patch.cells.length,
@@ -1200,7 +1207,6 @@ export function createNativeSheetsLiveAuthority(options: {
       preparedNative.set(patch, validateFormat(patch))
     },
     commitFormat: (patch) => {
-      rollbackSheetsStreamPreview()
       const { runtime, sheet, state, entries } = preparedNative.get(patch) as ReturnType<
         typeof validateFormat
       >
@@ -1225,6 +1231,7 @@ export function createNativeSheetsLiveAuthority(options: {
         batch.settle()
       }
       options.changed(state ? journalSize(state.editJournal) : cellCount)
+      if (entries.length === 1) reportCellsCommitted(sheet, entries[0]!.range)
       return {
         committed: true,
         cellCount,

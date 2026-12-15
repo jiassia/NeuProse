@@ -1,0 +1,39 @@
+.neuprose-inline-completion-ghost {
+  opacity: 0.42;
+}
+
+.neuprose-inline-completion-ghost.is-floating {
+  opacity: 1;
+}
+
+.neuprose-inline-completion-ghost:not(.is-floating):hover {
+  opacity: 0.62;
+}
+
+.neuprose-inline-completion-ghost:not(.is-floating):active {
+  opacity: 0.8;
+}
+
+.neuprose-inline-completion-ghost.is-floating > span:hover {
+  color: var(--as-text);
+}
+
+.neuprose-inline-completion-ghost.is-floating > span:active {
+  color: var(--accent);
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  .neuprose-inline-completion-ghost:not(.is-floating) {
+    transition: opacity var(--as-motion-fast) var(--as-ease-out);
+  }
+
+  .neuprose-inline-completion-ghost.is-floating > span {
+    transition: color var(--as-motion-fast) var(--as-ease-out);
+  }
+}
+
+@media print {
+  .neuprose-inline-completion-ghost {
+    display: none !important;
+  }
+}

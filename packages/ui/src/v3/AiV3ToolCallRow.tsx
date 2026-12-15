@@ -4,6 +4,7 @@ import type { AgentToolCallItem, AgentToolCallPhase } from '../../../../packages
 import { ActivityRing, PanelIcon, type PanelIconName } from './panel-icons'
 import { extractToolFilePath, formatToolDisplay, type ToolStepCategory } from './tool-summary'
 import { tV3Panel } from './i18n/strings-panel'
+import { childToolLabel } from './subagent-group'
 import type { AiToolActivity } from './types'
 
 const CATEGORY_ICON: Record<ToolStepCategory, PanelIconName> = {
@@ -42,7 +43,7 @@ function formatBoundedJson(raw?: string): string {
   return raw.length > 6000 ? `${raw.slice(0, 6000)}\n…` : raw
 }
 
-export function childToolItemToActivity(item: AgentToolCallItem): AiToolActivity {
+export function childToolItemToActivity(item: AgentToolCallItem, lang: Lang = 'zh'): AiToolActivity {
   const running = item.phase === 'preparing' || item.phase === 'running'
   const isError = item.phase === 'failed'
   const display = formatToolDisplay({
@@ -55,7 +56,7 @@ export function childToolItemToActivity(item: AgentToolCallItem): AiToolActivity
   return {
     id: item.toolCallId,
     name: item.toolName,
-    label: display.label,
+    label: childToolLabel(item.toolName, display, lang),
     summary: display.summary,
     phase: item.phase,
     running,
@@ -104,8 +105,10 @@ export function AiV3ToolCallRow({
     arguments: tool.arguments,
     argumentsStreaming: phase === 'preparing',
   })
-  const action = tool.label && !display.detail ? tool.label : display.action
-  const detail = display.detail
+  const localizedChild = depth > 0 && lang !== 'zh'
+  const action = localizedChild ? childToolLabel(tool.name, display, lang)
+    : tool.label && !display.detail ? tool.label : display.action
+  const detail = localizedChild ? undefined : display.detail
   const filePath =
     phase !== 'preparing' && phase !== 'failed'
       ? (tool.filePath ?? extractToolFilePath(tool.arguments))
@@ -122,7 +125,8 @@ export function AiV3ToolCallRow({
   const isExpanded = hasDetails && expandedToolId === rowKey
   const subCalls = phase !== 'preparing' ? (tool.subCalls ?? []) : []
   const statusText =
-    phase === 'preparing' ? '准备中' : phase === 'running' ? '进行中' : phase === 'failed' ? tV3Panel(lang, 'toolErrorBadge') : ''
+    phase === 'preparing' ? tV3Panel(lang, 'subagentReady') : phase === 'running' ? tV3Panel(lang, 'subagentActive')
+      : phase === 'failed' ? tV3Panel(lang, 'toolErrorBadge') : ''
 
   const rowClassName = [
     'ai-v3-tool-row',
@@ -197,7 +201,7 @@ export function AiV3ToolCallRow({
           {!isTodoUpdate && tool.arguments !== undefined && (
             <section className="asp-io">
               <div className="asp-io-head">
-                <span>参数{tool.argumentsTruncated ? '（已截断）' : ''}</span>
+                <span>{tV3Panel(lang, tool.argumentsTruncated ? 'toolArgumentsTruncated' : 'toolArguments')}</span>
                 <span className="asp-io-name">{tool.name}</span>
               </div>
               <pre className="asp-io-body" tabIndex={0}>
@@ -208,14 +212,14 @@ export function AiV3ToolCallRow({
           {resultText !== undefined && (
             <section className="ai-v3-tool-output-details asp-io">
               <div className="asp-io-head">
-                <span>{phase === 'failed' ? '错误信息' : '结果'}</span>
+                <span>{tV3Panel(lang, phase === 'failed' ? 'toolErrorDetails' : 'toolResult')}</span>
                 {onCopy && resultText && (
                   <button
                     type="button"
                     className="ai-v3-msg-action-btn asp-text-btn"
                     onClick={() => onCopy(resultText)}
                   >
-                    拷贝
+                    {tV3Panel(lang, 'toolCopy')}
                   </button>
                 )}
               </div>

@@ -1,3 +1,4 @@
+import { applyChromeTheme } from '@neuprose/ui'
 import { createRoot } from 'react-dom/client'
 import { htmlDir, htmlLang } from '@neuprose/i18n'
 import { applyAiPanelPrefs, installScreenTips, V2SpriteRoot } from '@neuprose/ui'
@@ -24,10 +25,6 @@ import { language } from './strings'
 
 installScreenTips()
 
-function applyTheme(theme: 'light' | 'dark' | 'system'): void {
-  if (theme === 'system') document.documentElement.removeAttribute('data-theme')
-  else document.documentElement.setAttribute('data-theme', theme)
-}
 
 void (async () => {
   const [rawLanguage, theme] = await Promise.all([
@@ -37,8 +34,8 @@ void (async () => {
   const lang = language(rawLanguage)
   document.documentElement.lang = htmlLang(lang)
   document.documentElement.dir = htmlDir(lang)
-  applyTheme(theme)
-  window.latexApi.onThemeChanged(applyTheme)
+  applyChromeTheme(theme)
+  window.latexApi.onThemeChanged(applyChromeTheme)
   await window.latexApi
     .getAiPanelPrefs()
     .then(applyAiPanelPrefs)

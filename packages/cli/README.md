@@ -23,6 +23,8 @@ Local MCP clients can use `agent_start`, `agent_status`, `agent_stop`,
 `agent_history` and `agent_conversations`. These tools enter the same task
 service as the sidebars. The standalone HTTP CLI server omits them.
 
+## Document commands
+
 ```
 neuprose info report.docx
 neuprose convert scan.pdf --to docx
@@ -249,8 +251,17 @@ the selected Serper / Serply / SearchApi / Tavily / Parallel / Exa / Firecrawl /
 otherwise the default chain falls back through environment keys, Parallel's free
 Search MCP, and DuckDuckGo. Parallel, Tavily, Exa, Firecrawl and Keenable provide web search only. Image generation and media analysis use
 the BYOK provider chosen in the app's AI settings
-(`Neuprose/ai-settings.json` in the platform config directory, override with
+(`%APPDATA%/Neuprose/ai-settings.json` on Windows, or `Neuprose/ai-settings.json`
+in the platform config directory on other systems; override with
 `NEUPROSE_AI_SETTINGS`). `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` are honoured.
+Plaintext settings from older releases remain readable. A Windows-encrypted
+settings file can only be opened with a compatible NeuProse CLI under the
+Windows account on the machine that encrypted it. A locked or incompatible
+vault stops the cloud command; it does not switch to a default search provider.
+When moving to another machine or account, configure AI providers again there
+and keep the original file as a backup. Do not pass API keys on the command
+line or copy decrypted settings into scripts.
+
 Search results, image bytes and analysis text come back in the JSON `detail`;
 `image` also writes the file. These are the only commands that send data off
 the machine.

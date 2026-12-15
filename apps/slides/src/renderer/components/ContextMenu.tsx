@@ -1,4 +1,7 @@
-import { V2Icon, clampMenuPosition, clampSubmenuPosition } from '@neuprose/ui'
+import {
+  V2Icon, clampMenuPosition, clampSubmenuPosition,
+  useDismissablePopover, useEscapeToClose,
+} from '@neuprose/ui'
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useEscOverlay } from '../esc-overlay'
@@ -120,33 +123,38 @@ export function ContextMenu({ x, y, items, onClose, keepEdit }: Props) {
     })
   }, [x, y])
 
-  useEffect(() => {
+  const closeSubmenu = useCallback(() => {
+    cancelSubClose()
+    setOpenSub(null)
+  }, [cancelSubClose])
+  useDismissablePopover(true, onClose, {
+    inside: () => [ref.current, subRef.current],
+    escape: true,
+  })
+  useEscapeToClose(openSub !== null, closeSubmenu)
 
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+  // TextEditOverlay commits on Escape before the shared window bubble listener runs.
+  useEffect(() => {
+    if (!keepEdit) return
+    const onEditorEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229) return
+      if (!(e.target instanceof Element) || !e.target.closest('.slide-text-editor')) return
       e.preventDefault()
       e.stopPropagation()
-      onClose()
+      if (openSub !== null) closeSubmenu()
+      else onClose()
     }
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as Node
-      if (!ref.current?.contains(target) && !subRef.current?.contains(target)) onClose()
-    }
+    window.addEventListener('keydown', onEditorEscape, true)
+    return () => window.removeEventListener('keydown', onEditorEscape, true)
+  }, [keepEdit, openSub, closeSubmenu, onClose])
 
+  useEffect(() => {
     const onWheel = (e: WheelEvent) => {
       const target = e.target as Node
       if (!ref.current?.contains(target) && !subRef.current?.contains(target)) onClose()
     }
-    window.addEventListener('keydown', onKey, true)
-    window.addEventListener('mousedown', onDown)
     window.addEventListener('wheel', onWheel)
-    window.addEventListener('blur', onClose)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      window.removeEventListener('mousedown', onDown)
-      window.removeEventListener('wheel', onWheel)
-      window.removeEventListener('blur', onClose)
-    }
+    return () => window.removeEventListener('wheel', onWheel)
   }, [onClose])
 
   const swatchRow = (swatches: string[], onSwatch?: (color: string) => void) => (
@@ -185,10 +193,7 @@ export function ContextMenu({ x, y, items, onClose, keepEdit }: Props) {
         disabled={item.disabled}
         onMouseEnter={
           isRoot
-            ? () => {
-                cancelSubClose()
-                setOpenSub(null)
-              }
+            ? closeSubmenu
             : undefined
         }
         onClick={() => {
@@ -219,7 +224,7 @@ export function ContextMenu({ x, y, items, onClose, keepEdit }: Props) {
       className="as-v2-menu as-v2-context-menu ctx-menu"
       style={boxStyle}
       onContextMenu={(e) => e.preventDefault()}
-      onScroll={() => setOpenSub(null)}
+      onScroll={closeSubmenu}
       {...(keepEdit ? { 'data-keep-edit': '', onMouseDown: (e) => e.preventDefault() } : {})}
     >
       {items.map((item, i) => {

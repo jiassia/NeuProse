@@ -34,6 +34,8 @@ export interface ClampedMenuBox {
 export type MenuItemIcon = V2IconName | React.ReactNode
 
 export interface MenuLeafItem {
+  readonly testId?: string | undefined
+  readonly compactLabel?: string | undefined
   readonly type?: 'item' | undefined
   readonly id?: string | undefined
   readonly label: string
@@ -74,12 +76,7 @@ export interface MenuCustomItem {
   readonly render: (close: () => void) => React.ReactNode
 }
 
-export type SubmenuEntry =
-  | MenuLeafItem
-  | MenuSeparatorItem
-  | MenuHeaderItem
-  | MenuCustomItem
-  | null
+export type SubmenuEntry = MenuEntry
 
 export interface MenuSubmenuItem {
   readonly type?: 'submenu' | undefined
@@ -116,6 +113,8 @@ export type NormalizedMenuRow =
     }
   | {
       readonly kind: 'item'
+      readonly testId?: string | undefined
+      readonly compactLabel?: string | undefined
       readonly key: string
       readonly label: string
       readonly icon?: MenuItemIcon | undefined
@@ -236,6 +235,7 @@ export function clampSubmenuPosition(
     readonly gap?: number
     readonly margin?: number
     readonly padOffset?: number
+    readonly preferLeft?: boolean
   },
 ): ClampedMenuBox {
   const safeMargin = Math.max(0, options?.margin ?? VIEWPORT_SAFE_MARGIN)
@@ -246,16 +246,12 @@ export function clampSubmenuPosition(
   const w = Math.min(Math.max(0, subSize.width), maxWidth)
   const h = Math.min(Math.max(0, subSize.height), maxHeight)
 
-  let left = itemRect.right + gap
-  let flippedX = false
-  if (left + w > viewport.width - safeMargin) {
-    if (itemRect.left - gap - w >= safeMargin) {
-      left = itemRect.left - gap - w
-      flippedX = true
-    } else {
-      left = viewport.width - w - safeMargin
-    }
-  }
+  const spaceLeft = itemRect.left - gap - safeMargin
+  const spaceRight = viewport.width - safeMargin - itemRect.right - gap
+  const flippedX = spaceLeft >= w && spaceRight >= w
+    ? Boolean(options?.preferLeft)
+    : spaceLeft > spaceRight
+  let left = flippedX ? itemRect.left - gap - w : itemRect.right + gap
   left = Math.max(safeMargin, Math.min(left, Math.max(safeMargin, viewport.width - w - safeMargin)))
 
   const rawTop = itemRect.top - padOffset
@@ -295,11 +291,7 @@ function rawSubmenuOf(
   return Array.isArray(list) && list.length > 0 ? list : undefined
 }
 
-function normalizeLevel(
-  entries: ReadonlyArray<MenuEntry>,
-  allowSubmenu: boolean,
-): NormalizedMenuRow[] {
-
+export function normalizeMenuEntries(entries: ReadonlyArray<MenuEntry>): NormalizedMenuRow[] {
   const groupFlags: Array<{ hasCheck: boolean; hasIcon: boolean }> = []
   const itemGroupIndex = new Map<number, number>()
   let currentGroup = -1
@@ -341,9 +333,9 @@ function normalizeLevel(
       return
     }
     const flags = groupFlags[itemGroupIndex.get(index) ?? 0] ?? { hasCheck: false, hasIcon: false }
-    const subEntries = allowSubmenu ? rawSubmenuOf(entry) : undefined
-
-    const normalizedSub = subEntries ? normalizeLevel(subEntries, false) : undefined
+    const subEntries = rawSubmenuOf(entry)
+    const children = subEntries && normalizeMenuEntries(subEntries)
+    const normalizedSub = children?.length ? children : undefined
     const leaf = entry as MenuLeafItem
     const activatesDialog =
       leaf.ariaHasPopup === 'dialog' ||
@@ -351,6 +343,8 @@ function normalizeLevel(
       /(…|\.\.\.)$/.test(entry.label.trim())
     out.push({
       kind: 'item',
+      testId: leaf.testId,
+      compactLabel: leaf.compactLabel,
       key: entry.id ?? `item-${index}-${entry.label}`,
       label: entry.label,
       icon: entry.icon,
@@ -363,7 +357,7 @@ function normalizeLevel(
       keepOpenOnSelect: Boolean(leaf.keepOpenOnSelect),
       ariaHasPopup: !normalizedSub && activatesDialog ? 'dialog' : undefined,
       onActivate: normalizedSub ? undefined : (leaf.onSelect ?? leaf.onClick),
-      submenu: normalizedSub && normalizedSub.length > 0 ? normalizedSub : undefined,
+      submenu: normalizedSub,
     })
   })
 
@@ -371,10 +365,6 @@ function normalizeLevel(
     out.pop()
   }
   return out
-}
-
-export function normalizeMenuEntries(entries: ReadonlyArray<MenuEntry>): NormalizedMenuRow[] {
-  return normalizeLevel(entries, true)
 }
 
 export function nextEnabledMenuRow(
@@ -412,11 +402,34 @@ export interface MenuSurfaceProps {
   readonly onElementsChange?: ((elements: ReadonlyArray<HTMLElement | null>) => void) | undefined
   readonly menuRef?: React.RefObject<HTMLDivElement | null> | undefined
 
-  /** Exit phase: the surface stays mounted for `as-pop-out` but is inert and hidden from a11y. */
+  /** Exit phase: the surface stays mounted for its fade but is inert and hidden from a11y. */
   readonly closing?: boolean | undefined
 }
 
-export function MenuSurface({
+type ItemRow = Extract<NormalizedMenuRow, { kind: 'item' }>
+type MenuLevel = { rows: readonly NormalizedMenuRow[]; active: number }
+
+function firstKey(rows: readonly NormalizedMenuRow[]): string | null {
+  return rows[nextEnabledMenuRow(rows, 0, 1)]?.key ?? null
+}
+
+// Delay switching siblings only while travelling inside the triangle between
+// the last point on the open item and the near edge of its child panel.
+function aimsAtSubmenu(from: MenuPoint, to: MenuPoint, rect: MenuRect): boolean {
+  const edge = rect.left >= from.x ? rect.left : rect.right
+  const progress = (to.x - from.x) / (edge - from.x)
+  if (!(progress > 0 && progress <= 1)) return false
+  const y = from.y + (to.y - from.y) / progress
+  return y >= rect.top - 12 && y <= rect.bottom + 12
+}
+
+export function MenuSurface(props: MenuSurfaceProps): React.JSX.Element {
+  return <MenuPanels {...props} />
+}
+
+function MenuPanels({
+  anchorEl,
+  initialFocus,
   items,
   onClose,
   ariaLabel,
@@ -428,220 +441,192 @@ export function MenuSurface({
   onElementsChange,
   menuRef: externalRef,
   closing = false,
-}: MenuSurfaceProps): React.JSX.Element {
+}: MenuSurfaceProps & { anchorEl?: HTMLElement | null | undefined; initialFocus?: 'first' | 'last' | undefined }): React.JSX.Element {
   const internalRef = useRef<HTMLDivElement>(null)
   const rootRef = externalRef ?? internalRef
-  const subRef = useRef<HTMLDivElement>(null)
-  const itemRefs = useRef<Map<number, HTMLButtonElement>>(new Map())
-  const subItemRefs = useRef<Map<number, HTMLButtonElement>>(new Map())
-  const closeSubTimer = useRef<number | null>(null)
+  const panels = useRef<Array<HTMLDivElement | null>>([])
+  const returnFocus = useRef<HTMLElement | null>(null)
+  const focusNext = useRef(false)
+  const hoverTimer = useRef<number | undefined>(undefined)
+  const pointer = useRef<MenuPoint | null>(null)
+  const waitForPointerMove = useRef(false)
   const menuId = useId()
-
   const rows = useMemo(() => normalizeMenuEntries(items), [items])
-  const [activeIndex, setActiveIndex] = useState<number>(() => nextEnabledMenuRow(rows, 0, 1))
-  const [openSubIndex, setOpenSubIndex] = useState<number | null>(null)
-  const [activeSubIndex, setActiveSubIndex] = useState<number>(-1)
-  const [subBox, setSubBox] = useState<ClampedMenuBox | null>(null)
 
-  const clearSubCloseTimer = useCallback(() => {
-    if (closeSubTimer.current !== null) {
-      window.clearTimeout(closeSubTimer.current)
-      closeSubTimer.current = null
+  // Each key owns the next panel. The last key is the active item, or null
+  // while the pointer is still crossing into a newly opened submenu.
+  const [path, setPath] = useState<Array<string | null>>(() => [firstKey(rows)])
+  const levels = useMemo(() => {
+    const result: MenuLevel[] = []
+    let entries: readonly NormalizedMenuRow[] = rows
+    for (const key of path) {
+      const index = entries.findIndex(row => row.key === key && row.kind === 'item' && !row.disabled)
+      const active = index < 0 && key !== null ? nextEnabledMenuRow(entries, 0, 1) : index
+      result.push({ rows: entries, active })
+      const row = entries[index]
+      if (row?.kind !== 'item' || !row.submenu) break
+      entries = row.submenu
     }
+    return result
+  }, [rows, path])
+  const depth = levels.length - 1
+  const current = levels[depth]!
+  const branch = levels.slice(0, depth).map(level => level.active).join('/')
+  const clearHover = useCallback(() => {
+    window.clearTimeout(hoverTimer.current)
+    hoverTimer.current = undefined
   }, [])
 
-  useEffect(() => clearSubCloseTimer, [clearSubCloseTimer])
-
-  useEffect(() => {
-    setActiveIndex((prev) => {
-      const current = rows[prev]
-      if (current && current.kind === 'item' && !current.disabled) return prev
-      return nextEnabledMenuRow(rows, 0, 1)
-    })
-    setOpenSubIndex((prev) => {
-      if (prev === null) return null
-      const row = rows[prev]
-      return row && row.kind === 'item' && !row.disabled && row.submenu ? prev : null
-    })
-  }, [rows])
-
-  const openSubRow =
-    openSubIndex !== null && rows[openSubIndex]?.kind === 'item' ? rows[openSubIndex] : null
-  const subRows = openSubRow?.submenu ?? null
-
-  useEffect(() => {
-    onElementsChange?.([rootRef.current, subRows ? subRef.current : null])
-  }, [onElementsChange, rootRef, subRows])
+  useLayoutEffect(() => {
+    const elements = [rootRef.current, ...panels.current.slice(1, depth + 1)]
+    onElementsChange?.(depth ? elements : [rootRef.current, null])
+    if (closing || !depth) return
+    const position = () => {
+      const viewport = { width: window.innerWidth || 1024, height: window.innerHeight || 768 }
+      let preferLeft = false
+      for (let i = 1; i < elements.length; i++) {
+        const anchor = elements[i - 1]?.querySelector<HTMLElement>(':scope > .as-v2-menu-item.is-open')
+        const child = elements[i]
+        if (!anchor || !child) break
+        const rect = child.getBoundingClientRect()
+        const box = clampSubmenuPosition(
+          anchor.getBoundingClientRect(),
+          { width: child.offsetWidth || rect.width || 196, height: child.offsetHeight || rect.height || 160 },
+          viewport, { preferLeft },
+        )
+        anchor.toggleAttribute('data-opens-left', box.flippedX)
+        preferLeft = box.flippedX
+        Object.assign(child.style, {
+          left: `${box.left}px`, top: `${box.top}px`,
+          maxWidth: `${box.maxWidth}px`, maxHeight: `${box.maxHeight}px`,
+          transformOrigin: box.transformOrigin,
+        })
+      }
+    }
+    position()
+    window.addEventListener('resize', position)
+    return () => window.removeEventListener('resize', position)
+  }, [branch, depth, rows, closing, onElementsChange, rootRef, style?.left, style?.top])
 
   useLayoutEffect(() => {
-    if (openSubIndex === null || !subRows) {
-      setSubBox(null)
-      return
+    if (closing) return
+    const keys = levels.map(level => level.rows[level.active]?.key ?? null)
+    if (keys.length !== path.length || keys.some((key, i) => key !== path[i])) setPath(keys)
+    if (focusNext.current) {
+      focusNext.current = false
+      const menu = depth ? panels.current[depth] : rootRef.current
+      const button = menu?.querySelector<HTMLElement>(':scope > .as-v2-menu-item.is-active')
+      button?.scrollIntoView?.({ block: 'nearest' })
+      if (!keepFocus) (button ?? menu)?.focus({ preventScroll: true })
     }
-    const anchorEl = itemRefs.current.get(openSubIndex)
-    const subEl = subRef.current
-    if (!anchorEl || !subEl) return
-    const anchorRect = anchorEl.getBoundingClientRect()
-    const subRect = subEl.getBoundingClientRect()
-    const vw = window.innerWidth || 1024
-    const vh = window.innerHeight || 768
-    setSubBox(
-      clampSubmenuPosition(
-        anchorRect,
-        {
-          width: subEl.offsetWidth || subRect.width || 196,
-          height: subEl.offsetHeight || subRect.height || 160,
-        },
-        { width: vw, height: vh },
-      ),
-    )
-  }, [openSubIndex, subRows])
+    return clearHover
+  }, [levels, path, closing, keepFocus, clearHover, depth, rootRef])
 
   const shouldFocus = autoFocus ?? !keepFocus
-  useEffect(() => {
-    if (!shouldFocus) return
+  useLayoutEffect(() => {
     const el = rootRef.current
-    if (el && !el.contains(document.activeElement)) {
+    if (!closing && shouldFocus && el && !el.contains(document.activeElement)) {
+      returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
       el.focus({ preventScroll: true })
+      waitForPointerMove.current = !!initialFocus
+      if (initialFocus) {
+        const index = initialFocus === 'last' ? nextEnabledMenuRow(rows, rows.length - 1, -1) : nextEnabledMenuRow(rows, 0, 1)
+        focusNext.current = true
+        setPath([rows[index]?.key ?? null])
+      }
     }
-  }, [rootRef, shouldFocus])
+  }, [closing, rootRef, shouldFocus, initialFocus])
 
   useEffect(() => {
-    if (activeSubIndex >= 0) {
-      subItemRefs.current.get(activeSubIndex)?.scrollIntoView?.({ block: 'nearest' })
-    } else if (activeIndex >= 0) {
-      itemRefs.current.get(activeIndex)?.scrollIntoView?.({ block: 'nearest' })
+    if (closing) return
+    return installPopoverDismiss(onClose, { inside: () => [anchorEl, rootRef.current, ...panels.current] })
+  }, [closing, anchorEl, onClose, rootRef])
+
+  const closeMenu = useCallback(() => {
+    clearHover()
+    const target = anchorEl?.isConnected ? anchorEl : returnFocus.current
+    if (!keepFocus && target?.isConnected) target.focus({ preventScroll: true })
+    onClose()
+  }, [clearHover, keepFocus, onClose, anchorEl])
+
+  const move = useCallback((next: Array<string | null>, keyboard: boolean) => {
+    clearHover()
+    focusNext.current = keyboard
+    // A hovered sibling can replace the focused button even at the same depth.
+    if (!keyboard && !keepFocus && panels.current.some(el => el?.contains(document.activeElement))) {
+      rootRef.current?.focus({ preventScroll: true })
     }
-  }, [activeIndex, activeSubIndex])
+    setPath(next)
+  }, [clearHover, keepFocus, rootRef])
 
-  const triggerRow = useCallback(
-    (row: Extract<NormalizedMenuRow, { kind: 'item' }>, rowIndex: number, fromKeyboard: boolean) => {
-      if (row.disabled) return
-      if (row.submenu) {
-        setOpenSubIndex(rowIndex)
-        setActiveSubIndex(fromKeyboard ? nextEnabledMenuRow(row.submenu, 0, 1) : -1)
-        return
-      }
-      if (!row.keepOpenOnSelect) onClose()
-      row.onActivate?.()
-    },
-    [onClose],
-  )
+  const activate = useCallback((row: ItemRow, level: number, keyboard: boolean) => {
+    if (row.disabled) return
+    const next = [...path.slice(0, level), row.key]
+    if (row.submenu) {
+      move([...next, keyboard ? firstKey(row.submenu) : null], keyboard)
+      return
+    }
+    if (row.keepOpenOnSelect) move(next, keyboard)
+    else closeMenu()
+    row.onActivate?.()
+  }, [closeMenu, path, move])
 
-  const handleKeyNavigation = useCallback(
-    (e: KeyboardEvent | React.KeyboardEvent): boolean => {
-      if (subRows && activeSubIndex >= 0) {
-        if (e.key === 'ArrowDown') {
-          const next = nextEnabledMenuRow(subRows, activeSubIndex + 1, 1)
-          setActiveSubIndex(next >= 0 ? next : nextEnabledMenuRow(subRows, 0, 1))
-          return true
-        }
-        if (e.key === 'ArrowUp') {
-          const prev = nextEnabledMenuRow(subRows, activeSubIndex - 1, -1)
-          setActiveSubIndex(prev >= 0 ? prev : nextEnabledMenuRow(subRows, subRows.length - 1, -1))
-          return true
-        }
-        if (e.key === 'Home') {
-          setActiveSubIndex(nextEnabledMenuRow(subRows, 0, 1))
-          return true
-        }
-        if (e.key === 'End') {
-          setActiveSubIndex(nextEnabledMenuRow(subRows, subRows.length - 1, -1))
-          return true
-        }
-        if (e.key === 'ArrowLeft' || e.key === 'Escape') {
-          setOpenSubIndex(null)
-          setActiveSubIndex(-1)
-          return true
-        }
-        if (e.key === 'Enter' || e.key === ' ') {
-          const subItem = subRows[activeSubIndex]
-          if (subItem && subItem.kind === 'item' && !subItem.disabled) {
-            if (!subItem.keepOpenOnSelect) onClose()
-            subItem.onActivate?.()
-          }
-          return true
-        }
-        return false
-      }
-
-      if (e.key === 'Escape') {
-        if (openSubIndex !== null) {
-          setOpenSubIndex(null)
-          setActiveSubIndex(-1)
-        } else {
-          onClose()
-        }
-        return true
-      }
-      if (e.key === 'ArrowDown') {
-        const start = activeIndex < 0 ? 0 : activeIndex + 1
-        const next = nextEnabledMenuRow(rows, start, 1)
-        const resolved = next >= 0 ? next : nextEnabledMenuRow(rows, 0, 1)
-        setActiveIndex(resolved)
-        setOpenSubIndex(null)
-        setActiveSubIndex(-1)
-        return true
-      }
-      if (e.key === 'ArrowUp') {
-        const start = activeIndex < 0 ? rows.length - 1 : activeIndex - 1
-        const prev = nextEnabledMenuRow(rows, start, -1)
-        const resolved = prev >= 0 ? prev : nextEnabledMenuRow(rows, rows.length - 1, -1)
-        setActiveIndex(resolved)
-        setOpenSubIndex(null)
-        setActiveSubIndex(-1)
-        return true
-      }
-      if (e.key === 'Home') {
-        setActiveIndex(nextEnabledMenuRow(rows, 0, 1))
-        setOpenSubIndex(null)
-        setActiveSubIndex(-1)
-        return true
-      }
-      if (e.key === 'End') {
-        setActiveIndex(nextEnabledMenuRow(rows, rows.length - 1, -1))
-        setOpenSubIndex(null)
-        setActiveSubIndex(-1)
-        return true
-      }
-      if (e.key === 'ArrowRight') {
-        const current = rows[activeIndex]
-        if (current && current.kind === 'item' && !current.disabled && current.submenu) {
-          setOpenSubIndex(activeIndex)
-          setActiveSubIndex(nextEnabledMenuRow(current.submenu, 0, 1))
-          return true
-        }
-        return false
-      }
-      if (e.key === 'Enter' || e.key === ' ') {
-        const current = rows[activeIndex]
-        if (current && current.kind === 'item' && !current.disabled) {
-          triggerRow(current, activeIndex, true)
-          return true
-        }
-        return false
-      }
-      return false
-    },
-    [activeIndex, activeSubIndex, onClose, openSubIndex, rows, subRows, triggerRow],
-  )
+  const handleKeyNavigation = useCallback((e: KeyboardEvent | React.KeyboardEvent) => {
+    const event = 'nativeEvent' in e ? e.nativeEvent : e
+    if (closing || e.defaultPrevented || event.isComposing || event.keyCode === 229) return
+    const { key } = e
+    const { active, rows } = current
+    const row = rows[active]
+    if (key === 'Escape' || (key === 'ArrowLeft' && depth)) {
+      if (depth) move(path.slice(0, depth), true)
+      else closeMenu()
+    } else if (key === 'ArrowDown' || key === 'ArrowUp' || key === 'Home' || key === 'End') {
+      const step = key === 'ArrowDown' || key === 'Home' ? 1 : -1
+      const edge = step === 1 ? 0 : rows.length - 1
+      const start = active < 0 || key === 'Home' || key === 'End' ? edge : active + step
+      const next = nextEnabledMenuRow(rows, start, step)
+      const index = next < 0 ? nextEnabledMenuRow(rows, edge, step) : next
+      move([...path.slice(0, depth), rows[index]?.key ?? null], true)
+    } else if (key === 'ArrowRight' || key === 'Enter' || key === ' ') {
+      if (active < 0 && depth) move([...path.slice(0, depth), firstKey(rows)], true)
+      else if (row?.kind === 'item' && (row.submenu || key !== 'ArrowRight')) activate(row, depth, true)
+      else return
+    } else return
+    e.preventDefault()
+    e.stopPropagation()
+  }, [activate, closeMenu, closing, current, depth, move, path])
 
   useEffect(() => {
     if (!keepFocus || closing) return
-    const onWindowKeyDown = (e: KeyboardEvent) => {
-      if (handleKeyNavigation(e)) {
-        e.preventDefault()
-        e.stopPropagation()
-      }
-    }
-    window.addEventListener('keydown', onWindowKeyDown, true)
-    return () => window.removeEventListener('keydown', onWindowKeyDown, true)
+    window.addEventListener('keydown', handleKeyNavigation, true)
+    return () => window.removeEventListener('keydown', handleKeyNavigation, true)
   }, [closing, handleKeyNavigation, keepFocus])
+
+  const hover = (row: ItemRow, level: number, event: React.MouseEvent) => {
+    clearHover()
+    const point = { x: event.clientX, y: event.clientY }
+    const child = panels.current[level + 1]
+    const previous = pointer.current
+    if (path[level] === row.key && (child || !row.submenu)) {
+      pointer.current = point
+      return
+    }
+    const next = [...path.slice(0, level), row.disabled ? null : row.key]
+    if (row.submenu && !row.disabled) next.push(null)
+    const apply = () => move(next, false)
+    if (child && previous && aimsAtSubmenu(previous, point, child.getBoundingClientRect())) {
+      hoverTimer.current = window.setTimeout(apply, 300)
+    } else {
+      pointer.current = point
+      apply()
+    }
+  }
 
   const renderRow = (
     row: NormalizedMenuRow,
     index: number,
-    isSubmenu: boolean,
+    level: number,
+    selected: boolean,
   ): React.ReactNode => {
     if (row.kind === 'separator') {
       return <div key={row.key} role="separator" className="as-v2-menu-sep" />
@@ -657,30 +642,24 @@ export function MenuSurface({
       return (
         <div key={row.key} role="presentation" className="as-v2-menu-custom">
           {row.label ? <div className="as-v2-menu-header">{row.label}</div> : null}
-          {row.render(onClose)}
+          {row.render(closeMenu)}
         </div>
       )
     }
 
-    const hasSubmenu = !isSubmenu && Boolean(row.submenu)
-    const isOpen = hasSubmenu && openSubIndex === index
-    const isActive = isSubmenu
-      ? activeSubIndex === index
-      : activeIndex === index && activeSubIndex < 0
-    const role =
-      row.checked !== undefined ? 'menuitemcheckbox' : 'menuitem'
-    const subMenuDomId = hasSubmenu ? `${menuId}-sub-${index}` : undefined
+    const hasSubmenu = Boolean(row.submenu)
+    const isOpen = selected && level < depth
+    const isActive = selected && (level === depth || (isOpen && level + 1 === depth && current.active < 0))
+    const role = row.checked !== undefined ? 'menuitemcheckbox' : 'menuitem'
+    const subMenuDomId = `${menuId}-sub-${level + 1}-${index}`
 
     return (
       <button
         key={row.key}
-        ref={(el) => {
-          const map = isSubmenu ? subItemRefs.current : itemRefs.current
-          if (el) map.set(index, el)
-          else map.delete(index)
-        }}
         type="button"
         role={role}
+        data-testid={row.testId}
+        aria-label={row.compactLabel ? row.label : undefined}
         tabIndex={-1}
         disabled={row.disabled}
         aria-checked={row.checked !== undefined ? row.checked : undefined}
@@ -695,31 +674,24 @@ export function MenuSurface({
         ]
           .filter(Boolean)
           .join(' ')}
-        onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined}
-        onMouseEnter={() => {
-          clearSubCloseTimer()
-          if (isSubmenu) {
-            if (!row.disabled) setActiveSubIndex(index)
-            return
-          }
-          if (!row.disabled) setActiveIndex(index)
-          if (hasSubmenu && !row.disabled) {
-            setOpenSubIndex(index)
-            setActiveSubIndex(-1)
-          } else {
-            setOpenSubIndex(null)
-            setActiveSubIndex(-1)
-          }
+        onMouseEnter={e => {
+          const label = e.currentTarget.querySelector<HTMLElement>('.as-v2-menu-label')
+          if (label && label.scrollWidth > label.clientWidth + 1) e.currentTarget.title = row.label
+          else e.currentTarget.removeAttribute('title')
+          // Opening under a stationary cursor emits mouseenter. Keep keyboard
+          // selection until the pointer actually moves, even within this row.
+          if (waitForPointerMove.current) pointer.current = { x: e.clientX, y: e.clientY }
+          else hover(row, level, e)
         }}
-        onClick={() => {
-          if (row.disabled) return
-          if (isSubmenu) {
-            if (!row.keepOpenOnSelect) onClose()
-            row.onActivate?.()
-            return
-          }
-          triggerRow(row, index, false)
+        onMouseMove={e => {
+          if (waitForPointerMove.current) {
+            const last = pointer.current
+            if (!e.movementX && !e.movementY && last?.x === e.clientX && last.y === e.clientY) return
+            waitForPointerMove.current = false
+            hover(row, level, e)
+          } else if (selected) pointer.current = { x: e.clientX, y: e.clientY }
         }}
+        onClick={e => activate(row, level, e.detail === 0)}
       >
         {row.reserveCheck ? (
           <span className="as-v2-menu-check" aria-hidden="true">
@@ -732,6 +704,7 @@ export function MenuSurface({
           </span>
         ) : null}
         <span className="as-v2-menu-label">{row.label}</span>
+        {row.compactLabel && <span className="as-v2-menu-label-compact" hidden>{row.compactLabel}</span>}
         {row.shortcut ? (
           <span className="as-v2-menu-shortcut" aria-hidden="true">
             {row.shortcut}
@@ -739,7 +712,7 @@ export function MenuSurface({
         ) : null}
         {hasSubmenu ? (
           <span className="as-v2-menu-submenu-arrow" aria-hidden="true">
-            <V2Icon name="chevron-right" size={12} />
+            <V2Icon name="chevron-right" size={13} strokeWidth={1.8} />
           </span>
         ) : null}
       </button>
@@ -748,84 +721,42 @@ export function MenuSurface({
 
   return (
     <>
-      <div
-        ref={rootRef}
-        role="menu"
-        aria-label={ariaLabel}
-        tabIndex={-1}
-        className={`as-v2-menu${className ? ` ${className}` : ''}${closing ? ' is-closing' : ''}`}
-        style={style}
-        inert={closing || undefined}
-        aria-hidden={closing || undefined}
-        onContextMenu={(e) => e.preventDefault()}
-        onScroll={() => {
-          if (openSubIndex !== null) {
-            setOpenSubIndex(null)
-            setActiveSubIndex(-1)
-          }
-        }}
-        onMouseEnter={clearSubCloseTimer}
-        onMouseLeave={() => {
-          if (openSubIndex === null) return
-          clearSubCloseTimer()
-          closeSubTimer.current = window.setTimeout(() => {
-            setOpenSubIndex(null)
-            setActiveSubIndex(-1)
-          }, 120)
-        }}
-        onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined}
-        onKeyDown={
-          keepFocus
-            ? undefined
-            : (e) => {
-                if (handleKeyNavigation(e)) {
-                  e.preventDefault()
-                  e.stopPropagation()
-                }
-              }
-        }
-      >
-        {header}
-        {rows.map((row, index) => renderRow(row, index, false))}
-      </div>
-      {subRows && openSubIndex !== null ? (
-        <div
-          ref={subRef}
-          id={`${menuId}-sub-${openSubIndex}`}
-          role="menu"
-          aria-label={openSubRow?.label}
-          tabIndex={-1}
-          className={`as-v2-menu as-v2-submenu${closing ? ' is-closing' : ''}`}
-          inert={closing || undefined}
-          aria-hidden={closing || undefined}
-          style={
-            subBox
-              ? {
-                  left: subBox.left,
-                  top: subBox.top,
-                  maxWidth: subBox.maxWidth,
-                  maxHeight: subBox.maxHeight,
-                  transformOrigin: subBox.transformOrigin,
-                }
-              : { left: VIEWPORT_SAFE_MARGIN, top: VIEWPORT_SAFE_MARGIN, visibility: 'hidden' }
-          }
-          onContextMenu={(e) => e.preventDefault()}
-          onMouseEnter={clearSubCloseTimer}
-          onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined}
-          onKeyDown={
-            keepFocus
-              ? undefined
-              : (e) => {
-                  if (handleKeyNavigation(e)) {
-                    e.preventDefault()
-                    e.stopPropagation()
-                  }
-                }
-          }
-        >
-          {subRows.map((subRow, subIdx) => renderRow(subRow, subIdx, true))}
-        </div>
-      ) : null}
+      {levels.map(({ rows, active }, level) => {
+        const parent = levels[level - 1]
+        const owner = parent?.rows[parent.active]
+        const isRoot = level === 0
+        return (
+          <div
+            key={level}
+            ref={isRoot ? rootRef : el => { panels.current[level] = el }}
+            id={parent ? `${menuId}-sub-${level}-${parent.active}` : undefined}
+            role="menu"
+            data-menu-level={level}
+            aria-label={owner?.kind === 'item' ? owner.label : ariaLabel}
+            tabIndex={-1}
+            className={['as-v2-menu', isRoot ? className : 'as-v2-submenu', closing && 'is-closing']
+              .filter(Boolean).join(' ')}
+            style={isRoot ? style : undefined}
+            inert={closing || undefined}
+            aria-hidden={closing || undefined}
+            onContextMenu={e => e.preventDefault()}
+            onScroll={() => {
+              if (level < depth) move(path.slice(0, level + 1), false)
+            }}
+            onMouseEnter={clearHover}
+            onMouseLeave={() => {
+              if (!depth) return
+              clearHover()
+              hoverTimer.current = window.setTimeout(() => move(path.slice(0, 1), false), 300)
+            }}
+            onMouseDown={keepFocus ? e => e.preventDefault() : undefined}
+            onKeyDown={keepFocus ? undefined : handleKeyNavigation}
+          >
+            {isRoot && header}
+            {rows.map((row, index) => renderRow(row, index, level, active === index))}
+          </div>
+        )
+      })}
     </>
   )
 }
@@ -880,9 +811,6 @@ export function ContextMenu({
   }, [recomputeBox, items.length])
 
   useEffect(() => {
-    const teardown = installPopoverDismiss(onClose, {
-      inside: () => [menuRef.current, ...insideElements.current],
-    })
     const onWheel = (e: WheelEvent) => {
       const target = e.target as Node | null
       if (target) {
@@ -896,7 +824,6 @@ export function ContextMenu({
     window.addEventListener('wheel', onWheel, { passive: true })
     window.addEventListener('resize', onResize)
     return () => {
-      teardown()
       window.removeEventListener('wheel', onWheel)
       window.removeEventListener('resize', onResize)
     }
@@ -925,25 +852,10 @@ export function ContextMenu({
   )
 }
 
-/** Fallback exit length when the computed animation cannot be read (matches `--as-motion-exit`). */
-const MENU_EXIT_FALLBACK_MS = 160
-
-/** Length of the running exit animation (`as-pop-out`), read from the element's computed style. */
-function menuExitMs(el: Element | null): number {
-  if (!el || typeof getComputedStyle !== 'function') return 0
-  const style = getComputedStyle(el)
-  if (!style.animationName || style.animationName === 'none') return 0
-  const parse = (value: string): number => {
-    const v = Number.parseFloat(value)
-    if (!Number.isFinite(v)) return 0
-    return value.trim().endsWith('ms') ? v : v * 1000
-  }
-  const duration = style.animationDuration ? parse(style.animationDuration.split(',')[0]!) : NaN
-  if (!Number.isFinite(duration)) return MENU_EXIT_FALLBACK_MS
-  return Math.min(1000, duration + parse((style.animationDelay || '0s').split(',')[0]!))
-}
-
 export interface MenuPopoverProps {
+  /** When space permits, leave this whole control visible above or below the popover. */
+  readonly avoidOverlap?: HTMLElement | null | undefined
+  readonly initialFocus?: 'first' | 'last' | undefined
   readonly open: boolean
   readonly anchorEl?: HTMLElement | null | undefined
   readonly anchorRect?: MenuRect | null | undefined
@@ -958,6 +870,8 @@ export interface MenuPopoverProps {
 
 export function MenuPopover({
   open,
+  initialFocus,
+  avoidOverlap,
   anchorEl,
   anchorRect,
   align = 'start',
@@ -969,27 +883,51 @@ export function MenuPopover({
   header,
 }: MenuPopoverProps): React.JSX.Element | null {
   const menuRef = useRef<HTMLDivElement>(null)
-  const insideElements = useRef<ReadonlyArray<HTMLElement | null>>([])
   const [box, setBox] = useState<ClampedMenuBox | null>(null)
 
   const recomputeBox = useCallback(() => {
     const resolvedAnchor = anchorRect ?? anchorEl?.getBoundingClientRect() ?? null
     if (!resolvedAnchor) return
     const el = menuRef.current
-    const rect = el?.getBoundingClientRect()
     const vw = window.innerWidth > 0 ? window.innerWidth : 1024
     const vh = window.innerHeight > 0 ? window.innerHeight : 768
-    const width = el?.offsetWidth || rect?.width || 196
-    const height = el?.offsetHeight || rect?.height || 180
-    setBox(
-      clampAnchorMenuPosition(
-        resolvedAnchor,
-        { width, height },
-        { width: vw, height: vh },
-        { align },
-      ),
-    )
-  }, [align, anchorEl, anchorRect])
+    const bounds = avoidOverlap?.getBoundingClientRect()
+    const host = avoidOverlap?.closest('[data-menu-bounds]')
+    const panel = host?.getBoundingClientRect()
+    const top = host?.querySelector('[data-menu-header]')?.getBoundingClientRect().bottom ?? panel?.top ?? 0
+    const bottom = Math.min(vh, panel?.bottom || vh)
+    // The dock may be much shorter than the viewport. Size the menu before
+    // measuring it, including when the panel is resized while it is open.
+    const compact = !!panel && bottom - top < 350
+    if (panel) el?.toggleAttribute('data-compact', compact)
+    const width = el?.offsetWidth || el?.getBoundingClientRect().width || 196
+    const height = el?.offsetHeight || el?.getBoundingClientRect().height || 180
+    const box = clampAnchorMenuPosition(resolvedAnchor, { width, height }, { width: vw, height: vh }, { align })
+    if (!bounds || !panel) return setBox(box)
+
+    // Prefer the entire card, then protect the draft and trigger while
+    // allowing the menu to cover the context row in a short panel.
+    const margin = VIEWPORT_SAFE_MARGIN
+    const fits = (y: number) => y >= Math.max(margin, top + 4) && y + height <= bottom - 4
+    let y = [bounds.bottom + 4, bounds.top - height - 4].find(fits)
+    if (y == null) {
+      const input = avoidOverlap?.querySelector('[data-menu-input]')?.getBoundingClientRect()
+      y = [(input?.top ?? resolvedAnchor.top) - height - 4, resolvedAnchor.bottom + 4].find(fits)
+    }
+    if (y == null) {
+      // An unusually short floating panel may have no free row at all.
+      const side = [panel.right + 4, panel.left - width - 4].find(x => x >= margin && x + width <= vw - margin)
+      return setBox(side == null ? box : { ...box, left: side })
+    }
+    const left = Math.max(0, panel.left) + margin
+    const right = Math.min(vw, panel.right) - margin
+    const flippedY = y < resolvedAnchor.top
+    const x = compact ? (left + right - width) / 2 : box.left
+    setBox({
+      ...box, top: y, flippedY, left: Math.max(left, Math.min(x, right - width)),
+      maxWidth: right - left, transformOrigin: (flippedY ? 'bottom ' : 'top ') + (compact ? 'center' : 'left'),
+    })
+  }, [align, anchorEl, anchorRect, avoidOverlap])
 
   useLayoutEffect(() => {
     if (!open) return
@@ -998,35 +936,53 @@ export function MenuPopover({
 
   useEffect(() => {
     if (!open) return
-    const teardown = installPopoverDismiss(onClose, {
-      inside: () => [anchorEl ?? null, menuRef.current, ...insideElements.current],
-    })
-    window.addEventListener('resize', recomputeBox)
-    return () => {
-      teardown()
-      window.removeEventListener('resize', recomputeBox)
+    const follow = (event: Event) => {
+      if (event instanceof TransitionEvent && !['width', 'height', 'transform', 'translate'].includes(event.propertyName)) return
+      if (anchorEl && event.target instanceof Node && event.target.contains(anchorEl)) recomputeBox()
     }
-  }, [anchorEl, onClose, open, recomputeBox])
+    const observer = avoidOverlap && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(recomputeBox) : null
+    if (observer && avoidOverlap) {
+      observer.observe(avoidOverlap)
+      const host = avoidOverlap.closest('[data-menu-bounds]')
+      if (host) observer.observe(host)
+    }
+    window.addEventListener('resize', recomputeBox)
+    window.addEventListener('scroll', follow, true)
+    window.addEventListener('transitionend', follow, true)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', recomputeBox)
+      window.removeEventListener('scroll', follow, true)
+      window.removeEventListener('transitionend', follow, true)
+    }
+  }, [open, anchorEl, avoidOverlap, recomputeBox])
 
-  // `present` keeps the menu mounted for its `as-pop-out` exit after `open` goes false.
+  // Follow the actual opacity transition, including a short reversed exit.
+  // Reopening invalidates the pending unmount without restarting the fade.
   const [present, setPresent] = useState(open)
   if (open && !present) setPresent(true)
   const closing = present && !open
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!closing) return
-    const ms = menuExitMs(menuRef.current)
-    if (ms <= 0) {
+    const fade = menuRef.current?.getAnimations?.().find(
+      animation => 'transitionProperty' in animation && animation.transitionProperty === 'opacity',
+    )
+    if (!fade) {
       setPresent(false)
       return
     }
-    const timer = window.setTimeout(() => setPresent(false), ms)
-    return () => window.clearTimeout(timer)
+    let cancelled = false
+    const finish = () => { if (!cancelled) setPresent(false) }
+    void fade.finished.then(finish, finish)
+    return () => { cancelled = true }
   }, [closing])
 
   if (!present) return null
 
   return (
-    <MenuSurface
+    <MenuPanels
+      anchorEl={anchorEl}
+      initialFocus={initialFocus}
       menuRef={menuRef}
       items={items}
       closing={closing}
@@ -1034,9 +990,6 @@ export function MenuPopover({
       ariaLabel={ariaLabel}
       keepFocus={keepFocus}
       header={header}
-      onElementsChange={(els) => {
-        insideElements.current = els
-      }}
       className={`as-v2-menu--fixed${className ? ` ${className}` : ''}`}
       style={
         box

@@ -55,7 +55,7 @@ export interface SourceAssetSnapshot extends SourceImageMetadata {
   readonly byteLength: number
   readonly bytesBase64: string
   readonly semanticSource: {
-    readonly documentKind: 'docs' | 'slides' | 'sheets' | 'markdown' | 'pdf'
+    readonly documentKind: 'docs' | 'slides' | 'sheets' | 'markdown' | 'pdf' | 'image'
     readonly documentId: string
     readonly revision: string
     readonly slideId?: string
@@ -322,7 +322,7 @@ export function freezeSourceAsset(
   const semanticSource = Object.freeze({
     documentKind: oneOf(
       semantic.documentKind,
-      ['docs', 'slides', 'sheets', 'markdown', 'pdf'],
+      ['docs', 'slides', 'sheets', 'markdown', 'pdf', 'image'],
       'document kind',
     ),
     documentId: string(semantic.documentId, 'documentId', 512),

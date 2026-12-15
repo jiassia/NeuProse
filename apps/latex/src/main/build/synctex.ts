@@ -88,6 +88,7 @@ export function parseSynctexEnvironment(firstStderrLine: string): SynctexEnviron
 }
 
 function pathKey(input: string, drive: string, buildId: string): string | null {
+  // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
   if (!input || input.length > 1024 || /[\x00-\x1f\x7f]/.test(input)) return null
   let path = input.replace(/\\/g, '/')
   const prefix = /^([a-z]):\/+/i.exec(path)

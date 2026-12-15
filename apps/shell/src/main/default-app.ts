@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, posix } from 'node:path'
+import { dirname, posix } from 'node:path'
 import type { DefaultAppStatus } from '../shared/home-api'
 
 interface OfficeType {

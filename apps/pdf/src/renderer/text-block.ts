@@ -150,7 +150,7 @@ export function reflowOverflows(
 export function groupPageBlocks(entry: PageEntry): TextBlock[] {
   const frags: Frag[] = []
   for (const it of entry.items) {
-    if (it.rot || !(it.w > 0) || !(it.h > 0)) continue
+    if (it.direction || !(it.w > 0) || !(it.h > 0)) continue
     const text = entry.text.slice(it.start, it.end)
     if (!text.trim()) continue
     frags.push({ x: it.x, y: it.y, w: it.w, h: it.h, text, font: it.font })

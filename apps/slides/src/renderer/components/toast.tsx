@@ -8,17 +8,11 @@ export function ToastHost() {
   useEffect(() => {
     let hideTimer: number | undefined
     let clearTimer: number | undefined
-    let raf = 0
     setToastEmitter((next) => {
       window.clearTimeout(hideTimer)
       window.clearTimeout(clearTimer)
-      window.cancelAnimationFrame(raf)
       setToast(next)
-
-      setVisible(false)
-      raf = window.requestAnimationFrame(() => {
-        raf = window.requestAnimationFrame(() => setVisible(true))
-      })
+      setVisible(true)
       const shownMs = next.kind === 'error' ? 4000 : 2000
       hideTimer = window.setTimeout(() => setVisible(false), shownMs)
 
@@ -28,7 +22,6 @@ export function ToastHost() {
       setToastEmitter(null)
       window.clearTimeout(hideTimer)
       window.clearTimeout(clearTimer)
-      window.cancelAnimationFrame(raf)
     }
   }, [])
   if (!toast) return null

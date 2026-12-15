@@ -20,7 +20,7 @@ export function AppFrame() {
       {/* docs/sheets tabs render as WebContentsView children of this window, positioned
        * by the main process to cover this area — only Home paints its own content here.
        * When an editor view crashed or never loaded, main hides it and we show recovery. */}
-      <div className="app-frame-content" style={{ visibility: homeActive ? 'visible' : 'hidden' }}>
+      <div className="app-frame-content" data-home-active={homeActive} style={{ visibility: homeActive ? 'visible' : 'hidden' }}>
         <Home />
         {activeTab && !homeActive && activeTab.failure ? (
           <TabRecoveryPanel tabId={activeTab.id} failure={activeTab.failure} />

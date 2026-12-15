@@ -33,17 +33,36 @@
   position: fixed;
   z-index: 1200;
   padding: 12px 14px 10px;
-  border: 1px solid var(--as-glass-border);
-  border-radius: var(--as-radius-smallCard);
-  background: var(--as-glass-card);
-  backdrop-filter: var(--as-glass-blur-popover);
-  -webkit-backdrop-filter: var(--as-glass-blur-popover);
+  border: 1px solid var(--as-glass-edge);
+  border-radius: var(--as-radius-inspector);
+  background: var(--as-glass-fill);
+  backdrop-filter: var(--as-glass-filter);
   color: var(--as-text);
-  box-shadow: var(--as-shadow-popover);
+  box-shadow: var(--as-glass-shadow);
   display: flex;
   flex-direction: column;
   gap: 8px;
   animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
+}
+
+/* A picker embedded in a submenu must contribute its size to collision detection. */
+.as-v2-menu-custom:has(> .gcp-palette) {
+  padding: 0;
+}
+
+.as-v2-menu-custom > .gcp-palette.gcp-palette {
+  position: static;
+  z-index: auto;
+  padding: 4px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gcp-palette.gcp-palette { animation: none; }
 }
 
 .gcp-palette .gcp-section-title,
@@ -81,7 +100,7 @@
   width: 28px;
   height: 28px;
   padding: 0;
-  border: 4px solid transparent;
+  border: 3px solid transparent;
   background-clip: padding-box;
   box-shadow: inset 0 0 0 1px var(--as-glass-border);
   border-radius: var(--as-radius-field);
@@ -140,6 +159,11 @@
   font-size: var(--as-text-compact);
   font-weight: 500;
   cursor: pointer;
+}
+
+.as-v2-menu-custom > .gcp-palette .gcp-more {
+  margin: 4px -4px -4px;
+  padding-inline: 8px;
 }
 
 .gcp-palette.gcp-palette .gcp-more:hover {

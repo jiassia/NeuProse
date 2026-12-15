@@ -84,7 +84,7 @@ export const galleryZh = {
   evidence: '规则出处与待补项',
   origin: '来源',
   officialLimits: '内置规则仅含短公文段落排版，正文固定 28 磅。未声明符合完整国标。',
-  researchLimits: '内置科研稿段落规则含 1.5 倍正文行距，不对应特定期刊。',
+  researchLimits: '正文使用 1.5 倍行距。此模板不对应特定期刊。',
   privacy: '点击模板在本机套用全文，手动保存才写回文件。仅在选择 Agent 复核时发送页图。',
   tracked: '请在可编辑且未开启修订跟踪的文档中应用模板。',
   saved: '已保存到模板库。',

@@ -10,13 +10,14 @@ const validRect = (r: unknown): r is PdfReviewedRegion['rect'] => Array.isArray(
   r.every(value => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1_000_000) && r[0] < r[2] && r[1] < r[3]
 function validRegion(value: unknown): value is PdfReviewedRegion {
   if (!value || typeof value !== 'object') return false
-  const { id, page, rect, text, recognition, feedback } = value as PdfReviewedRegion
+  const { id, page, rect, label, text, recognition, feedback } = value as PdfReviewedRegion
   if (feedback !== undefined && (!feedback || typeof feedback.unreadable !== 'boolean' ||
       typeof feedback.target !== 'string' || feedback.target.length > 2048 ||
       !['pending', 'modified', 'responded', 'retained'].includes(feedback.status))) return false
+  if (label !== undefined && (typeof label !== 'string' || !label.trim() || label.length > 128 || /[\r\n]/.test(label))) return false
   if (typeof id !== 'string' || !regionId.test(id) || !Number.isSafeInteger(page) || page < 1 || page > 999999 ||
       !validRect(rect) || typeof text !== 'string' || text.length > 4000 ||
-      (feedback?.unreadable ? text !== '' : !text.trim())) return false
+      (feedback?.unreadable ? text !== '' : !text.trim() && label === undefined)) return false
   if (recognition === undefined) return true
   return !!recognition && ['recognized', 'empty', 'unavailable'].includes(recognition.status) && Array.isArray(recognition.lines) &&
     recognition.lines.length <= 100 && recognition.lines.every(line => line && typeof line.text === 'string' && line.text.length <= 400 &&
@@ -83,7 +84,7 @@ function writeReview(userData: string, path: string, sha: string, expectedRevisi
   try { fd = openSync(lock, 'wx', 0o600) } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
     const owner = Number(readFileSync(lock, 'utf8'))
-    if (!Number.isSafeInteger(owner) || owner <= 0) throw new Error('PDF reading notes are busy')
+    if (!Number.isSafeInteger(owner) || owner <= 0) throw new Error('PDF reading notes are busy', { cause: error })
     try { process.kill(owner, 0) } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ESRCH') unlinkSync(lock)
     }

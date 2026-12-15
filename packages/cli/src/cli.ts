@@ -20,6 +20,7 @@ import { mcpCommand } from './commands/mcp'
 import { openCommand } from './commands/open'
 import { pdfCommand } from './commands/pdf'
 import { renderCommand } from './commands/render'
+import { researchCommand } from './commands/research'
 import { sheetCommand } from './commands/sheet'
 import { skillCommand } from './commands/skill'
 import { slidesCommand } from './commands/slides'
@@ -56,6 +57,7 @@ export function defaultRegistry(): CommandRegistry {
     .register(convertCommand)
     .register(createCommand)
     .register(slidesCommand)
+    .register(researchCommand)
     .register(sheetCommand)
     .register(docsCommand)
     .register(mergeCommand)

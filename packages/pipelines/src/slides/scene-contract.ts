@@ -190,13 +190,23 @@ export interface SceneAnimation {
   motionPath?: string
 }
 
+export interface AcademicSlideNotes {
+  locale?: 'en' | 'zh' | 'zh-TW'
+  questions?: {
+    question: string
+    /** A verbatim passage contained in a host-verified excerpt bound to this slide. */
+    answer: string
+    source: { sha256: string; anchor: string }
+  }[]
+}
+
 export interface SceneSlide {
   id: string
   title: string
   purpose: string
   sourceIds: string[]
   claimIds: string[]
-  notes: { text: string; sourceIds: string[] }
+  notes: { text: string; sourceIds: string[]; academic?: AcademicSlideNotes }
   elements: SceneElement[]
   animations?: SceneAnimation[]
   intentionalOverlapPairs?: [string, string][]
@@ -293,6 +303,7 @@ function strictJson(input: string, limits: SceneLimits): unknown {
   let i = 0,
     nodes = 0
   const white = () => {
+    // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
     while (i < input.length && /[\x20\x09\x0a\x0d]/.test(input[i])) i++
   }
   const string = (): string => {
@@ -1311,6 +1322,38 @@ const sceneSchema: Schema = {
           },
           uniqueItems: true,
           maxItems: 10000,
+        },
+        academic: {
+          type: 'object',
+          description:
+            'Adds a timed rehearsal section after the authored script. Optional defense answers must quote an admitted passage at the specified source revision and anchor.',
+          properties: {
+            locale: { enum: ['en', 'zh', 'zh-TW'] },
+            questions: {
+              type: 'array',
+              minItems: 1,
+              maxItems: 2,
+              items: {
+                type: 'object',
+                properties: {
+                  question: { type: 'string', minLength: 1, maxLength: 500 },
+                  answer: { type: 'string', minLength: 1, maxLength: 1200 },
+                  source: {
+                    type: 'object',
+                    properties: {
+                      sha256: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+                      anchor: { type: 'string', minLength: 1, maxLength: 256 },
+                    },
+                    required: ['sha256', 'anchor'],
+                    additionalProperties: false,
+                  },
+                },
+                required: ['question', 'answer', 'source'],
+                additionalProperties: false,
+              },
+            },
+          },
+          additionalProperties: false,
         },
       },
       required: ['text', 'sourceIds'],

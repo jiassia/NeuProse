@@ -9,15 +9,17 @@ import { PanelIcon } from './panel-icons'
 import type { AiV3PanelProps, SubagentTask } from './types'
 import { tV3Panel } from './i18n/strings-panel'
 import { FILE_NAV_SCHEME, fileNavHref } from '../file-nav'
-import { AiV3ConversationMenu } from './AiV3ConversationMenu'
+import { AiV3ConversationMenu, type ScopeMenuHandle } from './AiV3ConversationMenu'
 import { AiV3MessageList } from './AiV3MessageList'
 import { AiV3SubagentCatalog, AiV3SubagentTranscriptDrawer } from './AiV3SubagentCatalog'
 import { AiV3Composer } from './AiV3Composer'
-import { AgentAttachmentRail } from './AgentAttachmentRail'
+import { useAttachmentTransfer } from './useAttachmentTransfer'
+import { AgentAttachmentRail, useAttachmentPreviews } from './AgentAttachmentRail'
 import { AiV3GlobalSkillsList } from './AiV3GlobalSkillsList'
 import { AiV3ExtensionsManager } from './AiV3ExtensionsManager'
 import { extensionManagerTitle } from '../i18n/strings-extension-manager'
-import { Boxes, Settings } from 'lucide-react'
+import { AgentStarters } from './AgentStarters'
+import { Boxes, History, Settings, SquarePen, X } from 'lucide-react'
 import {
   AgentDockContext,
   type AgentDockControls,
@@ -30,7 +32,7 @@ import './v3-messages.css'
 import './v3-docking.css'
 import './agent-panel.css'
 
-function resolvePanelLang(propLang?: Lang): Lang {
+export function resolvePanelLang(propLang?: Lang): Lang {
   if (propLang) return propLang
   if (typeof document !== 'undefined') {
     const raw = document.documentElement.lang?.trim()
@@ -44,7 +46,9 @@ const MENU_ITEM_SELECTOR = '[role="menuitemradio"], [role="menuitemcheckbox"], [
 function AgentPositionMenu({
   dock,
   lang,
+  onCheckpoints,
 }: {
+  onCheckpoints?: (() => void) | undefined
   dock: AgentDockControls | null
   lang: Lang
 }): React.JSX.Element {
@@ -75,7 +79,7 @@ function AgentPositionMenu({
     }
   }, [open])
 
-  const menuTitle = '更多'
+  const menuTitle = tV3Panel(lang, 'agentMore')
   const showChangesLabel = tV3Panel(lang, 'showAiChanges')
   const options: ReadonlyArray<{ placement: AgentPanelPlacement; label: string }> = [
     { placement: 'left', label: tV3Panel(lang, 'dockLeft') },
@@ -136,6 +140,16 @@ function AgentPositionMenu({
             buttons[next]?.focus()
           }}
         >
+          {onCheckpoints && (
+            <button type="button" className="asp-menu-item" role="menuitem" onClick={() => {
+              setOpen(false)
+              triggerRef.current?.focus()
+              onCheckpoints()
+            }}>
+              <History size={16} aria-hidden="true" />
+              {tV3Panel(lang, 'agentCheckpoints')}
+            </button>
+          )}
           {dock && (
             <>
               <div className="asp-menu-label">{tV3Panel(lang, 'panelOptions')}</div>
@@ -191,8 +205,10 @@ const MODULE_KIND_LABELS: Record<string, string> = {
   pdf: 'PDF',
   markdown: 'Markdown',
   latex: 'LaTeX',
-  workspace: '知识库',
 }
+
+const MessageFeed = React.memo(AiV3MessageList)
+const noSubagents: readonly SubagentTask[] = []
 
 export function AiV3Panel({
   chatOnly = false,
@@ -240,6 +256,8 @@ export function AiV3Panel({
   onSearchConversations,
   onSearchSkills,
   attachments,
+  importing,
+  onImportAttachments,
   onPickAttachments,
   onPickDirectory,
   onListTools,
@@ -251,6 +269,8 @@ export function AiV3Panel({
   commandMode,
   onChangeCommandMode,
   headerExtra,
+  composerStart,
+  onCheckpoints,
   utilityStrip,
   topBanner,
   conversationExtra,
@@ -264,7 +284,7 @@ export function AiV3Panel({
   className = '',
 }: AiV3PanelProps): React.JSX.Element {
   const [skillsModalOpen, setSkillsModalOpen] = useState(false)
-  const files = references.filter(ref => ref.attachment && ref.status === 'active')
+  const files = useMemo(() => references.filter(ref => ref.attachment && ref.status === 'active'), [references])
   const otherReferences = references.filter(ref => !ref.attachment && ref.status === 'active')
   const [extensionsOpen, setExtensionsOpen] = useState(false)
   const extensionsRequest = useRef(false)
@@ -288,25 +308,113 @@ export function AiV3Panel({
     }
   }, [])
   const [selectedTranscriptChild, setSelectedTranscriptChild] = useState<SubagentTask | null>(null)
+  const scopeMenuRef = useRef<ScopeMenuHandle>(null)
   const panelRef = useRef<HTMLElement>(null)
+  // The document ribbon preserves editor focus on pointer down. Transfer it
+  // only on opening, never when restoring an already-visible sidebar at startup.
+  const wasOpen = useRef(open)
+  React.useLayoutEffect(() => {
+    const opening = open && !wasOpen.current
+    wasOpen.current = open
+    if (!opening) return
+    const previous = document.activeElement
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === previous || document.activeElement === document.body)
+        panelRef.current?.querySelector<HTMLTextAreaElement>('.asp-input')?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [open])
+  const lastSuggestion = useRef<{ conversation: string; before: string; result: string } | null>(null)
+  function focusComposer(caret?: number) {
+    const input = panelRef.current?.querySelector<HTMLTextAreaElement>('.asp-input')
+    input?.focus()
+    if (input) input.setSelectionRange(caret ?? input.value.length, caret ?? input.value.length)
+  }
+  const selected = lastSuggestion.current?.conversation === activeConversationId &&
+    lastSuggestion.current.result === composerPrompt ? lastSuggestion.current : null
   function suggestPrompt(text: string) {
-    const current = composerPrompt.trimEnd()
-    onComposerPromptChange(current ? current + '\n' + text : text)
-    panelRef.current?.querySelector<HTMLTextAreaElement>('.ai-v3-textarea')?.focus()
+    const before = selected?.before ?? composerPrompt
+    const prefix = before && !before.endsWith('\n') ? before + '\n' : before
+    const result = prefix + text
+    const undo = result === selected?.result
+    lastSuggestion.current = undo ? null : { conversation: activeConversationId, before, result }
+    onComposerPromptChange(undo ? before : result)
+    requestAnimationFrame(() => focusComposer())
+  }
+  const intentLines = composerStart ? composerPrompt.split('\n') : []
+  function toggleIntent(instruction: string) {
+    const index = intentLines.lastIndexOf(instruction)
+    const input = panelRef.current?.querySelector<HTMLTextAreaElement>('.asp-input')
+    const caret = input?.selectionStart ?? composerPrompt.length
+    const next = index >= 0
+      ? intentLines.filter((_, i) => i !== index).join('\n')
+      : `${composerPrompt}\n${instruction}`
+    const removedFrom = index > 0
+      ? intentLines.slice(0, index).join('\n').length
+      : 0
+    const nextCaret = index < 0 || caret <= removedFrom
+      ? caret
+      : Math.max(removedFrom, caret - (composerPrompt.length - next.length))
+    onComposerPromptChange(next)
+    requestAnimationFrame(() => focusComposer(nextCaret))
   }
   const dock = useContext(AgentDockContext)
   const resolvedLang = resolvePanelLang(propLang)
+  const transfer = useAttachmentTransfer(resolvedLang, activeConversationId, open, onImportAttachments)
+  const previews = useAttachmentPreviews(files, docScope.documentId, activeConversationId)
+  const draftFiles = useMemo(() => files.filter(ref => !ref.pendingMessageId && !ref.attachment?.runId), [files])
+  const draftImages = draftFiles.filter(file => file.attachment?.image)
+  // Steering an active turn accepts text only. Keep new files with their draft until the next turn.
+  const waitingForTurn = busy && draftFiles.length > 0
+  const attachmentNotice = transfer.error || (transfer.pending || importing ? tV3Panel(resolvedLang, 'agentAttaching')
+    : waitingForTurn ? tV3Panel(resolvedLang, 'agentAttachNextTurn') : '')
   const extensionsLabel = extensionManagerTitle(resolvedLang)
   const folder = workspaceNavigation?.view === 'workspace'
     ? workspaceNavigation.workspaces.find(item => item.projectWorkspaceId === workspaceNavigation.projectWorkspaceId) : undefined
+  const starting = messages.length === 0 && !task && !busy
+  const starterScope = docScope.kind === 'workspace' && folder && !folder.unavailable ? 'folder' : docScope.kind
   const fileNavigator = navs?.find(item => item.scheme === FILE_NAV_SCHEME)
   const selectedSourcePaths = conversations.find(item => item.conversationId === activeConversationId)?.sourceSelection?.paths
-  const attachmentActions = { lang: resolvedLang, load: onLoadReferenceImage, open: onViewReference, remove: onRemoveReference }
-  const settingsLabel = resolvedLang === 'zh' || resolvedLang === 'zh-TW' ? '设置' : 'Settings'
-  const catalogSubagents = allSubagents.length > 0 ? allSubagents : (task?.subagents ?? [])
-  const kindLabel = folder && docScope.kind === 'workspace' ? tV3Panel(resolvedLang, 'folderHeader') : docScope.documentId
-    ? (MODULE_KIND_LABELS[docScope.kind] ?? docScope.kind)
-    : '连接中'
+  const attachmentActions = {
+    lang: resolvedLang, previews, load: onLoadReferenceImage, open: onViewReference,
+    remove: onRemoveReference && ((id: string) => {
+      onRemoveReference(id)
+      panelRef.current?.querySelector<HTMLTextAreaElement>('.asp-input')?.focus({ preventScroll: true })
+    }),
+  }
+  const historyAttachments = useMemo(() => {
+    if (!files.length) return undefined
+    const owners = new Map<string, string>()
+    for (const msg of messages) {
+      if (msg.role === 'user' && msg.runId && !owners.has(msg.runId)) owners.set(msg.runId, msg.id)
+    }
+    const byMessage = new Map<string, typeof files>()
+    for (const file of files) {
+      const runId = file.attachment?.runId
+      const id = file.pendingMessageId ?? (runId && owners.get(runId))
+      if (!id) continue
+      const group = byMessage.get(id) ?? []
+      group.push(file)
+      byMessage.set(id, group)
+    }
+    return (messageId: string) => {
+      const group = byMessage.get(messageId)
+      return group ? <AgentAttachmentRail history files={group} lang={resolvedLang} previews={previews}
+        load={onLoadReferenceImage} open={onViewReference} remove={group[0]?.pendingMessageId ? undefined : onRemoveReference} /> : null
+    }
+  }, [files, messages, previews, resolvedLang, onLoadReferenceImage, onViewReference, onRemoveReference])
+  const settingsLabel = tV3Panel(resolvedLang, 'agentSettings')
+  const catalogSubagents = allSubagents.length > 0 ? allSubagents : (task?.subagents ?? noSubagents)
+  const kindLabel = docScope.kind === 'workspace'
+    ? tV3Panel(resolvedLang, folder ? 'folderHeader' : 'agentStarred')
+    : MODULE_KIND_LABELS[docScope.kind] ?? docScope.kind
+  const scopeName = docScope.kind === 'workspace'
+    ? kindLabel
+    : editTarget === null ? tV3Panel(resolvedLang, 'agentNoTarget') : docScope.title || kindLabel
+  const modelNotice = bridgeNotice === '当前提供商缺少 API Key。'
+    ? tV3Panel(resolvedLang, 'agentMissingKey')
+    : bridgeNotice === '请先配置当前提供商的模型。' ? tV3Panel(resolvedLang, 'agentMissingModel') : undefined
+  const canConfigure = !!modelNotice && !!onOpenModelSettings
 
   const attachedSkillItems = useMemo(
     () =>
@@ -327,8 +435,8 @@ export function AiV3Panel({
             type="button"
             className="ai-v3-icon-btn"
             onClick={onExpand}
-            title="展开 Neuprose 面板"
-            aria-label="展开 Neuprose 面板"
+            title={tV3Panel(resolvedLang, 'agentExpand')}
+            aria-label={tV3Panel(resolvedLang, 'agentExpand')}
           >
             <PanelIcon name="sidebar" size={17} />
           </button>
@@ -336,14 +444,19 @@ export function AiV3Panel({
       )}
       <aside
         ref={panelRef}
+        {...transfer.handlers}
         className={`ai-v3-panel asp-panel ${className}`}
-        aria-label="Neuprose 面板"
+        aria-label={tV3Panel(resolvedLang, 'agentPanel')}
         data-testid="agent-runtime-panel"
+        data-agent-conversation={activeConversationId}
+        data-menu-bounds=""
         data-agent-module={docScope.kind || 'workspace'}
+        data-start={starting}
         data-open={open ? 'true' : 'false'}
         aria-hidden={!open}
         inert={!open ? true : undefined}
       >
+        {transfer.hover && <div className="asp-file-drop">{tV3Panel(resolvedLang, 'agentAttachDrop')}</div>}
         <header className="ai-v3-header asp-bar">
           <div className="asp-bar-row">
             {dock && (
@@ -351,8 +464,8 @@ export function AiV3Panel({
                 type="button"
                 className="ai-v3-drag-handle asp-grabber"
                 data-testid="agent-drag-handle"
-                title="拖动面板"
-                aria-label="拖动面板；也可在“更多”菜单中选择位置"
+                title={tV3Panel(resolvedLang, 'agentDrag')}
+                aria-label={tV3Panel(resolvedLang, 'agentDragHint')}
                 onPointerDown={dock.beginDrag}
               >
                 <PanelIcon name="grabber" size={14} />
@@ -360,7 +473,9 @@ export function AiV3Panel({
             )}
             <div className="asp-bar-title">
               <AiV3ConversationMenu
+                scopeMenuRef={scopeMenuRef}
                 lang={resolvedLang}
+                homeScope={docScope.kind === 'workspace'}
                 activeConversationId={activeConversationId}
                 conversations={conversations}
                 onSelectConversation={onSelectConversation}
@@ -373,12 +488,14 @@ export function AiV3Panel({
                 {...(onExportConversation ? { onExportConversation } : {})}
                 {...(onDeleteConversation ? { onDeleteConversation } : {})}
               />
-              <div className="asp-bar-subtitle" title={folder?.directory ?? (docScope.title || kindLabel)}>
-                <span className={`ai-v3-doc-kind-badge asp-kind kind-${docScope.kind || 'workspace'}`}>{kindLabel}</span>
-                {(folder || docScope.title) && <span className="ai-v3-header-doc-name asp-doc-name">{folder ? [folder.title, folder.unavailable ? tV3Panel(resolvedLang, 'folderUnavailable') : '', docScope.kind === 'workspace' ? '' : docScope.title].filter(Boolean).join(' / ') : docScope.title}</span>}
-              </div>
             </div>
             <div className="ai-v3-header-actions asp-bar-actions">
+              <button type="button" className="ai-v3-icon-btn asp-bar-btn asp-bar-new" disabled={workspaceNavigation?.pending}
+                onClick={() => { onCreateConversation(); requestAnimationFrame(() => focusComposer()) }}
+                title={tV3Panel(resolvedLang, 'agentNew')} aria-label={tV3Panel(resolvedLang, 'agentNew')}
+                data-testid="agent-conversation-new">
+                <SquarePen size={16} strokeWidth={1.75} aria-hidden="true" />
+              </button>
               {!chatOnly && <AiV3SubagentCatalog
                 subagents={catalogSubagents}
                 lang={resolvedLang}
@@ -390,16 +507,6 @@ export function AiV3Panel({
                 renderDrawer={false}
               />}
               {headerExtra}
-              <button
-                type="button"
-                className="ai-v3-icon-btn ai-v3-header-icon-only asp-bar-btn"
-                onClick={onCreateConversation}
-                title="新对话"
-                aria-label="新对话"
-                data-testid="agent-conversation-new"
-              >
-                <PanelIcon name="compose" size={17} />
-              </button>
               {!chatOnly && <button
                 type="button"
                 className="ai-v3-icon-btn ai-v3-header-icon-only asp-bar-btn"
@@ -409,7 +516,7 @@ export function AiV3Panel({
                 aria-haspopup="dialog"
                 data-testid="agent-extensions"
               >
-                <Boxes size={17} aria-hidden="true" />
+                <Boxes size={17} strokeWidth={1.65} aria-hidden="true" />
               </button>}
               {onOpenModelSettings && (
                 <button
@@ -425,16 +532,17 @@ export function AiV3Panel({
                   <span>{settingsLabel}</span>
                 </button>
               )}
-              <AgentPositionMenu dock={dock} lang={resolvedLang} />
+              <AgentPositionMenu dock={dock} lang={resolvedLang} onCheckpoints={onCheckpoints} />
               {onCollapse && (
                 <button
                   type="button"
                   className="ai-v3-icon-btn ai-v3-header-icon-only asp-bar-btn"
                   onClick={onCollapse}
-                  title="收起面板"
-                  aria-label="收起面板"
+                  data-testid="agent-collapse"
+                  title={tV3Panel(resolvedLang, 'agentClose')}
+                  aria-label={tV3Panel(resolvedLang, 'agentClose')}
                 >
-                  <PanelIcon name="sidebar" size={17} />
+                  <X size={17} aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -446,15 +554,21 @@ export function AiV3Panel({
           <div
             className="ai-v3-bridge-status-bar asp-banner"
             role={bridgeStatus === 'error' ? 'alert' : 'status'}
+            data-menu-header=""
             data-testid="agent-notice"
           >
-            <span>{bridgeNotice || '正在连接 AI 服务'}</span>
+            <span>{modelNotice || bridgeNotice || tV3Panel(resolvedLang, bridgeStatus === 'error' ? 'agentOffline' : 'agentWaiting')}</span>
+            {canConfigure && (
+              <button type="button" onClick={() => void onOpenModelSettings()} data-testid="agent-setup">
+                {tV3Panel(resolvedLang, 'agentConfigure')}
+              </button>
+            )}
           </div>
         )}
 
 
         {otherReferences.length > 0 && (
-          <div className="ai-v3-references-bar asp-refs" aria-label="已引用资料">
+          <div className="ai-v3-references-bar asp-refs" aria-label={tV3Panel(resolvedLang, 'agentRefs')}>
             {otherReferences.map((ref) => (
               <div key={ref.referenceId} className="ai-v3-ref-chip asp-chip" title={ref.title}>
                 <span>{ref.title}</span>
@@ -467,7 +581,7 @@ export function AiV3Panel({
                       className="ai-v3-msg-action-btn"
                       onClick={() => onViewReference(ref.referenceId)}
                     >
-                      查看
+                      {tV3Panel(resolvedLang, 'agentView')}
                     </button>
                   )}
                 {onRemoveReference && ref.status === 'active' && (
@@ -475,8 +589,8 @@ export function AiV3Panel({
                     type="button"
                     className="ai-v3-ref-chip-remove"
                     onClick={() => onRemoveReference(ref.referenceId)}
-                    title="移除引用"
-                    aria-label="移除引用"
+                    title={tV3Panel(resolvedLang, 'agentRemoveRef')}
+                    aria-label={tV3Panel(resolvedLang, 'agentRemoveRef')}
                   >
                     <PanelIcon name="xmark" size={11} />
                   </button>
@@ -493,14 +607,14 @@ export function AiV3Panel({
         {topBanner}
 
 
-        <AiV3MessageList
+        <MessageFeed
           documentId={docScope.documentId}
           documentKind={docScope.kind}
           conversationId={activeConversationId}
           messages={messages}
           runUsage={runUsage}
-          renderAttachments={runId => <AgentAttachmentRail history files={files.filter(ref => ref.attachment?.runId === runId)} {...attachmentActions} />}
-          conversationExtra={<>{conversationExtra}{projectFileTasks?.map(item => (
+          {...(historyAttachments ? { renderAttachments: historyAttachments } : {})}
+          conversationExtra={!projectFileTasks?.length ? conversationExtra : <>{conversationExtra}{projectFileTasks?.map(item => (
             <details key={item.taskId} className="ai-v3-project-files">
               <summary>{tV3Panel(resolvedLang, 'folderTaskFiles')} · {item.title}</summary>
               <ul>{item.projectFiles?.map(file => (
@@ -524,8 +638,6 @@ export function AiV3Panel({
           {...(onStopSubtask ? { onStopSubtask } : {})}
           onOpenTranscript={setSelectedTranscriptChild}
           {...(onOpenFile ? { onOpenFile } : {})}
-          onPromptSuggestion={suggestPrompt}
-          {...(folder && !folder.unavailable ? { folderTitle: folder.title } : {})}
           {...(navs ? { navs } : {})}
           {...(onUndoLastAction ? { onUndo: onUndoLastAction } : {})}
           {...(onBranchFromMessage ? { onBranchFromMessage } : {})}
@@ -543,13 +655,38 @@ export function AiV3Panel({
 
 
         <AiV3Composer
-          fileRail={<AgentAttachmentRail files={files.filter(ref => !ref.attachment?.runId)} {...attachmentActions} />}
+          onOpenScope={workspaceNavigation ? button => scopeMenuRef.current?.openScope(button) : undefined}
+          heading={starting ? composerStart?.heading ?? tV3Panel(resolvedLang,
+            docScope.kind === 'workspace' ? 'agentStart' : 'agentDocumentStart') : undefined}
+          placeholder={starting ? composerStart?.placeholder : undefined}
+          starters={starting && (
+            <AgentStarters
+              scope={composerStart?.starterScope ?? starterScope}
+              lang={resolvedLang}
+              onPick={composerStart ? toggleIntent : suggestPrompt}
+              isSelected={instruction => composerStart
+                ? intentLines.includes(instruction)
+                : Boolean(selected?.result.endsWith(instruction))}
+            />
+          )}
+          fileRail={<>
+            {attachmentNotice && (
+              <div className="asp-file-notice" role={transfer.error ? 'alert' : 'status'}>
+                {attachmentNotice}
+              </div>
+            )}
+            <AgentAttachmentRail files={draftFiles} {...attachmentActions} />
+          </>}
+          attachmentPrompt={draftFiles.length ? tV3Panel(resolvedLang,
+            draftFiles.length === draftImages.length ? 'agentDescribeImages' : 'agentReadFiles') : undefined}
           prompt={composerPrompt}
           onPromptChange={onComposerPromptChange}
-          onSend={onSend}
+          onSend={transfer.pending || waitingForTurn ? () => {} : onSend}
           {...(onStopTask ? { onStop: onStopTask } : {})}
+          stopping={task?.status === 'stopping'}
           busy={busy}
-          disabled={!canSend}
+          disabled={!canSend || transfer.pending || waitingForTurn}
+          scopeName={folder?.unavailable ? tV3Panel(resolvedLang, 'folderUnavailable') : scopeName}
           editTarget={editTarget}
           activeEditTarget={activeEditTarget}
           {...(folder && !folder.unavailable

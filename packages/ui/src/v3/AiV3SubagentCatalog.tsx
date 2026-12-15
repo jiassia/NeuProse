@@ -1,3 +1,4 @@
+import { useAgentClock } from './useAgentClock'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import type { Lang } from '@neuprose/i18n'
@@ -253,7 +254,6 @@ export function AiV3SubagentCatalog({
   renderDrawer = true,
 }: AiV3SubagentCatalogProps): React.JSX.Element | null {
   const [open, setOpen] = useState(false)
-  const [nowMs, setNowMs] = useState(() => Date.now())
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
 
@@ -263,12 +263,7 @@ export function AiV3SubagentCatalog({
   )
   const treeItems = useMemo(() => buildTreeOrder(subagents), [subagents])
 
-  useEffect(() => {
-    if (!open || runningCount === 0) return
-    setNowMs(Date.now())
-    const timer = window.setInterval(() => setNowMs(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [open, runningCount])
+  const nowMs = useAgentClock(open && runningCount > 0)
 
   useEffect(() => {
     if (!open) return

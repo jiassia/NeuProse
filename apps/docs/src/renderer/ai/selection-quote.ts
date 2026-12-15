@@ -5,6 +5,7 @@ import { placeholderSource } from './redact'
 
 function safeAlt(value: unknown): string {
   if (typeof value !== 'string') return ''
+  // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
   const text = value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim()
   if (!text || /(?:[a-z][a-z0-9+.-]*:\/\/|\b(?:data|https?|file|ftp|blob|mailto):|\bwww\.|\b[a-z]:\S+|\\\\|[^\s]+[\\/][^\s]+|(?:^|\s)(?:[a-z0-9-]+\.)+[a-z]{2,}(?=\s|$)|^[^\s]+\.(?:png|jpe?g|gif|webp|svg|bmp)$)/i.test(text)) return ''
   return text

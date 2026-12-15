@@ -1,6 +1,6 @@
 # Windows LaTeX isolation helper
 
-Build with `build.ps1`. The resulting `out/NeuProseLatexSandbox.exe` requires Windows x64 and runs a pinned XeLaTeX and xdvipdfmx in two successive AppContainer processes. The broker must verify and provision the complete trusted toolchain snapshot, including DLLs, configuration, formats, fonts and package files. The executable digests passed to the helper do not authenticate the rest of that snapshot.
+Build with `build.ps1`. The resulting `out/NeuProseLatexSandbox.exe` requires Windows x64 and runs pinned XeLaTeX and xdvipdfmx in successive AppContainer processes. When LaTeX reports changed cross-references, the helper runs up to three XeLaTeX passes in the same private build directory and under the same total timeout, then converts the final XDV. The broker must verify and provision the complete trusted toolchain snapshot, including DLLs, configuration, formats, fonts and package files. The executable digests passed to the helper do not authenticate the rest of that snapshot.
 
 The caller supplies a fresh private build directory and a separately provisioned toolchain under an application-owned root:
 

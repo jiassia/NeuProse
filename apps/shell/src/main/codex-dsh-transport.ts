@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto'
+import { deliveryHint, QUICK_WORD_PROMPT } from './agent-authoring'
 import { createServer } from 'node:http'
 import { isFetchBadPort } from '@neuprose/agent-runtime'
 import { streamCodexAppServer } from '@neuprose/ai-provider/codex-app-server'
@@ -130,6 +131,36 @@ export function omitReviewedWordImages(messages: AgentMessage[]): AgentMessage[]
   })
 }
 
+// Do not offer an identical, already answered context query in the next
+// decision. A new user message, mutation or error immediately restores it.
+export function nextEditorTools(messages: AgentMessage[], tools: AgentToolDef[]): AgentToolDef[] {
+  const last = messages.at(-1)
+  if (last?.role !== 'tool' || last.results.length !== 1) return tools
+  const result = last.results[0]!
+  if (result.isError || !['office_get_context', 'get_document_context', 'get_workbook_context'].includes(result.name))
+    return tools
+  try {
+    const receipt = JSON.parse(result.output)
+    if (!receipt?.revision || receipt.mutated || receipt.error) return tools
+  } catch { return tools }
+  const remaining = tools.filter(t => t.name !== result.name)
+  return remaining.length ? remaining : tools
+}
+
+// DSH appends runtime reminders as user messages. Never carry an earlier
+// request's tool requirement across a model response, tool result or follow-up.
+const docsDelivery = deliveryHint('docs')
+function startsWordDraft(messages: AgentMessage[], tools: AgentToolDef[]): boolean {
+  if (!tools.some(t => t.name === 'insert_content') || !tools.some(t => t.name === 'office_get_context')) return false
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!
+    if (message.role !== 'user') break
+    if (message.text.includes(docsDelivery)) return true
+    if (!/^(?:<system-reminder>|Current runtime context\.|Time sampled while preparing turn )/.test(message.text)) break
+  }
+  return false
+}
+
 /** Private DSH transport. The API key is a process-local capability, never a Codex credential. */
 export function createCodexDshTransport(run = streamCodexAppServer) {
   type Profile = { key: string; model: AiProviderConfig; maxTokens: number }
@@ -166,11 +197,18 @@ export function createCodexDshTransport(run = streamCodexAppServer) {
         if (size > MAX_BYTES) return error(413, 'Codex request exceeds the byte limit')
         chunks.push(chunk)
       }
+      let sessionId: string | undefined
+      let facts: string | undefined
       let parsed: ReturnType<typeof parseCodexDshRequest>
       try {
         const body = object(JSON.parse(Buffer.concat(chunks).toString('utf8')))
         if (body.model !== profile.model.model || body.stream !== true)
           return error(400, 'Unexpected Codex model or stream mode')
+        const turn = object(body.neuproseTurn)
+        if (/^[a-f0-9-]{36}$/i.test(string(turn.id))) {
+          sessionId = 'dsh-run:' + turn.id
+          facts = string(turn.facts)
+        }
         parsed = parseCodexDshRequest(body)
       } catch {
         return error(400, 'Invalid Codex document request')
@@ -181,9 +219,15 @@ export function createCodexDshTransport(run = streamCodexAppServer) {
         parsed.system.includes('This run is a Word formatting task.') &&
         parsed.system.includes('docs_format_observe')
       const messages = reviewsWordPages ? omitReviewedWordImages(parsed.messages) : parsed.messages
+      const drafting = startsWordDraft(messages, parsed.tools)
+      const turnTools = reviewsWordPages ? parsed.tools : nextEditorTools(messages, parsed.tools)
       await run(profile.model, parsed.system, messages, parsed.tools, profile.maxTokens, {
+        ...(turnTools !== parsed.tools ? { allowedTools: turnTools } : {}),
         signal: controller.signal,
-        ...(reviewsWordPages ? { reasoningEffort: 'low' } : {}),
+        ...(sessionId && !reviewsWordPages ? { sessionId, editorTurn: true } : {}),
+        ...(facts ? { editorFacts: facts } : {}),
+        ...(drafting ? { requireTool: true } : {}),
+        ...(reviewsWordPages || drafting || parsed.system.includes(QUICK_WORD_PROMPT) ? { reasoningEffort: 'low' } : {}),
         onDelta: (part) => {
           answer += part
         },

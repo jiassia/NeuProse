@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ColorPicker } from '@neuprose/ui'
+import { ColorPicker, useDismissablePopover } from '@neuprose/ui'
 
 import { t } from './i18n/locale'
 
@@ -101,25 +101,10 @@ export function ColorDropdown({
       window.removeEventListener('scroll', position, true)
     }
   }, [open, portal])
-  useEffect(() => {
-    if (!open) return
-    const onDown = (event: MouseEvent): void => {
-      const target = event.target as Node
-      if (!wrapRef.current?.contains(target) && !popRef.current?.contains(target)) setOpen(false)
-    }
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setOpen(false)
-    }
-
-    window.addEventListener('pointerdown', onDown, true)
-    window.addEventListener('keydown', onKey)
-    const offChrome = window.desktopApi?.onChromePressed?.(() => setOpen(false))
-    return () => {
-      window.removeEventListener('pointerdown', onDown, true)
-      window.removeEventListener('keydown', onKey)
-      offChrome?.()
-    }
-  }, [open])
+  useDismissablePopover(open, () => setOpen(false), {
+    inside: () => [wrapRef.current, popRef.current],
+    escape: true,
+  })
   return (
     <div ref={wrapRef} className={`menu-select${split ? ' color-split' : ''}`}>
       <button

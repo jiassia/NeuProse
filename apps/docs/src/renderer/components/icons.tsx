@@ -48,7 +48,6 @@ import {
   IndentIncrease,
   KeyRound,
   Languages,
-  Layers,
   LayoutGrid,
   Library,
   Link2,
@@ -58,7 +57,6 @@ import {
   Lock,
   Mail,
   Maximize2,
-  MessageSquare,
   MessageSquarePlus,
   MessagesSquare,
   Moon,
@@ -99,7 +97,6 @@ import {
   Table,
   TextCursorInput,
   Trash2,
-  Type,
   Undo2,
   Wand2,
   WrapText,
@@ -229,7 +226,7 @@ export function IconHighlight({ size = 18 }: IconProps) {
   return <Lucide icon={Highlighter} size={size} />
 }
 
-const PAGE = <path d="M4.92 3h4.62l1.93 1.93v8.09h-6.55z" />
+
 
 function TextGlyph({
   x,
@@ -1084,23 +1081,7 @@ export function IconNewChat(props: IconProps) {
   return <Lucide icon={MessageSquarePlus} size={props.size ?? 20} />
 }
 
-function SvgRatio({ size = 24, children }: IconProps & { children: ReactNode }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      {children}
-    </svg>
-  )
-}
+
 
 export function IconSave({ size = 18 }: IconProps) {
   return <Lucide icon={Save} size={size} />

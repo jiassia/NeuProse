@@ -126,7 +126,7 @@
 @keyframes as-pop-in {
   from {
     opacity: 0;
-    transform: scale(0.97);
+    transform: scale(0.985);
   }
   to {
     opacity: 1;
@@ -137,7 +137,7 @@
 @keyframes as-pop-up-in {
   from {
     opacity: 0;
-    transform: scale(0.97);
+    transform: scale(0.985);
   }
   to {
     opacity: 1;
@@ -152,7 +152,7 @@
   }
   to {
     opacity: 0;
-    transform: scale(0.985);
+    transform: scale(0.99);
   }
 }
 
@@ -198,36 +198,59 @@
 }
 
 .as-v2-menu {
-  box-sizing: border-box;
   min-width: 184px;
   max-width: min(320px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
+}
+
+/* Nested commands and pickers share chrome, not placement or sizing. */
+:is(.as-v2-menu, .gs-dd-pop, .ctx-menu, .context-menu, .menu-popover,
+    .rb-menu, .layout-menu, .ribbon-dropdown-menu, .asp-menu, .asp-popover) {
+  background: var(--as-glass-fill);
+  backdrop-filter: var(--as-glass-filter);
+  color: var(--as-text);
+  border: 1px solid var(--as-glass-edge);
+  border-radius: var(--as-radius-inspector);
+  box-shadow: var(--as-glass-shadow);
+  font-family: var(--as-font-ui);
+}
+
+.as-v2-menu,
+.gs-dd-pop {
+  box-sizing: border-box;
+  overscroll-behavior: contain;
   overflow-x: hidden;
   overflow-y: auto;
   padding: var(--as-menu-padding);
   margin: 0;
   list-style: none;
-  background: var(--as-glass-card);
-  backdrop-filter: var(--as-glass-blur-popover);
-  -webkit-backdrop-filter: var(--as-glass-blur-popover);
-  color: var(--as-text);
-  border: 1px solid var(--as-glass-border);
-  border-radius: var(--as-radius-smallCard);
-  box-shadow: var(--as-shadow-popover);
   display: flex;
   flex-direction: column;
   gap: var(--as-space-micro);
   z-index: 1200;
-  font-family: var(--as-font-ui);
   user-select: none;
   -webkit-app-region: no-drag;
-  transform-origin: top left;
-  animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
+  transition:
+    opacity var(--as-motion-medium) var(--as-spring-ease),
+    scale var(--as-motion-medium) var(--as-spring-ease);
+}
+
+@starting-style {
+  .as-v2-menu,
+  .gs-dd-pop {
+    opacity: 0;
+    scale: 0.985;
+  }
 }
 
 .as-v2-menu.is-closing,
+.gs-dd-pop.is-closing,
 .as-v2-menu.as-pop-exit {
-  animation: as-pop-out var(--as-motion-exit) var(--as-ease-exit) both;
+  pointer-events: none;
+  opacity: 0;
+  scale: 0.99;
+  transition-duration: var(--as-motion-exit);
+  transition-timing-function: var(--as-ease-exit);
 }
 
 .as-v2-context-menu,
@@ -264,8 +287,11 @@
   flex-shrink: 0;
 }
 
-.as-v2-menu-item {
+.as-v2-menu-item,
+.gs-dd-item,
+.asp-menu-item {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: var(--as-space-sm);
   box-sizing: border-box;
@@ -280,7 +306,7 @@
   font-size: var(--as-text-control);
   font-weight: 400;
   line-height: 1.35;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   flex-shrink: 0;
   transition:
@@ -289,6 +315,7 @@
     transform var(--as-motion-fast) var(--as-spring-press);
 }
 
+.asp-menu-item:is(:hover, :focus-visible):not(:disabled),
 .as-v2-menu-item:hover:not(:disabled):not([aria-disabled='true']),
 .as-v2-menu-item.is-active:not(:disabled):not([aria-disabled='true']),
 .as-v2-menu-item.is-open:not(:disabled):not([aria-disabled='true']),
@@ -298,12 +325,6 @@
 
 .as-v2-menu-item:active:not(:disabled):not([aria-disabled='true']) {
   background: var(--pressed);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .as-v2-menu-item:active:not(:disabled):not([aria-disabled='true']) {
-    transform: scale(0.985);
-  }
 }
 
 .as-v2-menu-item:focus-visible {
@@ -410,8 +431,6 @@
   box-sizing: border-box;
   padding: var(--as-space-xl);
   background: var(--color-bg-overlay);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
   -webkit-app-region: no-drag;
   animation: as-v2-backdrop-in var(--as-motion-fast) var(--as-ease-exit) both;
 }
@@ -527,16 +546,10 @@
   background-color: var(--as-surface);
   background-image: none;
   color: var(--as-text);
-  box-shadow: var(--as-shadow-card);
   font: inherit;
   line-height: 0;
   cursor: pointer;
-  transition:
-    background-color var(--as-motion-fast) var(--as-ease-exit),
-    border-color var(--as-motion-fast) var(--as-ease-exit),
-    box-shadow var(--as-motion-fast) var(--as-ease-exit),
-    color var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+  transition: background-color var(--as-motion-fast) var(--as-ease-out);
 }
 
 .as-v2-modal-close > svg {
@@ -547,15 +560,11 @@
 }
 
 .as-v2-modal-close:hover:not(:disabled) {
-  background-image: linear-gradient(var(--hover), var(--hover));
-  border-color: var(--as-glass-border);
-  box-shadow: var(--as-shadow-popover);
-  color: var(--as-text);
+  background-color: var(--hover);
 }
 
 .as-v2-modal-close:active:not(:disabled) {
-  background-image: linear-gradient(var(--pressed), var(--pressed));
-  box-shadow: var(--as-shadow-card);
+  background-color: var(--pressed);
 }
 
 .as-v2-modal-close:focus-visible {
@@ -566,16 +575,6 @@
 .as-v2-modal-close:disabled {
   opacity: 0.4;
   cursor: default;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .as-v2-modal-close:hover:not(:disabled) {
-    transform: translateY(-1px);
-  }
-
-  .as-v2-modal-close:active:not(:disabled) {
-    transform: translateY(0) scale(0.95);
-  }
 }
 
 .as-v2-modal-body {
@@ -1259,11 +1258,16 @@ button.as-v2-inset-row:disabled {
   font-weight: 600;
 }
 
-/* Menus are deliberately absent here: they keep `as-pop-in` / `as-pop-out`, which collapse to a
-   60ms fade above. Forcing a transition-duration on them would animate their initial
-   `transition-property: all`, so every JS placement update (placeholder -> measured box,
-   flip near an edge) would glide across the screen instead of landing in place. */
 @media (prefers-reduced-motion: reduce) {
+  .as-v2-menu,
+  .gs-dd-pop,
+  .gs-dd-pop.is-closing,
+  .as-v2-menu.is-closing,
+  .as-v2-menu.as-pop-exit {
+    scale: none;
+    transition-property: opacity;
+  }
+
   .as-v2-backdrop,
   .as-v2-modal,
   .as-v2-btn,

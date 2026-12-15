@@ -181,11 +181,11 @@ export function resolvePipelineRoute(
     )
   }
 
-  if (requested === 'native') {
+  if (requested === 'native' || requested === 'auto') {
     return {
       route: 'native',
       degraded: false,
-      reason: 'Native Route A explicitly requested.',
+      reason: requested === 'native' ? 'Native Route A explicitly requested.' : 'Academic presentations default to native Route A.',
       missingCapabilities: [],
     }
   }
@@ -225,16 +225,7 @@ export function resolvePipelineRoute(
   }
 
   const gapMessage = `Image-guided Route B unavailable because ${reasons.join(' and ')}.`
-  if (requested === 'image-guided') {
-    throw new PipelineCapabilityError('CAPABILITY_MISSING', gapMessage, missingMedia)
-  }
-
-  return {
-    route: 'native',
-    degraded: true,
-    reason: `${gapMessage} Automatically degraded to pure-LLM native Route A.`,
-    missingCapabilities: missingMedia,
-  }
+  throw new PipelineCapabilityError('CAPABILITY_MISSING', gapMessage, missingMedia)
 }
 
 export interface PipelineStateStore {

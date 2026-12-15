@@ -17,6 +17,7 @@ export interface PdfiumModule {
   _FPDF_GetPageWidthF(page: number): number
   _FPDF_GetPageHeightF(page: number): number
   _FPDFPage_GetRotation(page: number): number
+  _FPDF_GetPageBoundingBox(page: number, rect: number): number
 
   _FPDFPage_GetMediaBox(page: number, l: number, b: number, r: number, t: number): number
   _FPDFPage_GetCropBox(page: number, l: number, b: number, r: number, t: number): number

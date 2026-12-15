@@ -1934,9 +1934,7 @@ function mergeCellIntoEntry(
 
     const isCalculationResult = previous?.formula !== undefined && !('f' in data)
     const raw = plainCellValue(data.v, data.t)
-    if (isCalculationResult) {
-
-    } else if (raw === null || raw === undefined) {
+    if (isCalculationResult) { /* Recalculation does not change the authored cell. */ } else if (raw === null || raw === undefined) {
       hasValue = true
       value = null
       formula = undefined

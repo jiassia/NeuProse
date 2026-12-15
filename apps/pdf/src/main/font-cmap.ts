@@ -63,6 +63,11 @@ function glyphId(font: Buffer, sub: Subtable, cp: number): number {
 
 const hasGlyph = (font: Buffer, sub: Subtable, cp: number): boolean => glyphId(font, sub, cp) !== 0
 
+export function fontGlyphIds(font: Buffer, text: string): number[] {
+  const sub = cmapSubtable(font)
+  return sub ? [...text].map((char) => glyphId(font, sub, char.codePointAt(0)!)) : []
+}
+
 export function fontCoversText(font: Buffer, text: string): boolean {
   const chars = [...text.replace(/[\r\n]/g, '')]
   if (chars.length === 0) return true

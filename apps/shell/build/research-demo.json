@@ -1,0 +1,12 @@
+{
+  "directory": "demo-research-workspace",
+  "maxBytes": 8000000,
+  "files": {
+    "paper": "paper.pdf",
+    "manuscript": "manuscript-draft.docx",
+    "dataset": "experiment-results.xlsx",
+    "template": "lab-template.pptx",
+    "presentation": "Lab-Meeting-Demo.pptx",
+    "license": "LICENSE-DEMO.txt"
+  }
+}

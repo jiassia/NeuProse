@@ -55,7 +55,7 @@ export function tableCriteria(criteria: Record<string, unknown>) {
   return Object.fromEntries(Object.entries(criteria).filter(([key, value]) => Object.hasOwn(tableSummarySchema.properties, key) && value !== null))
 }
 
-const escape = (value: unknown) => String(value).replace(/[\r\n]+/g, ' ').replace(/[\\|`*_\[\]<>&]/g, '\\$&')
+const escape = (value: unknown) => String(value).replace(/[\r\n]+/g, ' ').replace(/[\\|`*_[\]<>&]/g, '\\$&')
 const displayChange = (change: number) => Number(change.toFixed(6)) + '%'
 const sourceLink = (output: string, path: string, criteria: Record<string, unknown>) =>
   '[' + [path, criteria.sheet, criteria.range].filter(Boolean).map(escape).join(' · ') + '](<' +

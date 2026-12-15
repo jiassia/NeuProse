@@ -42,7 +42,7 @@ const visionFromModalities = (v: unknown): boolean | undefined => {
   const items = v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
   if (items.length === 0) return undefined
   return items.some((x) => {
-    const lower = x.toLowerCase()
+    const lower = x.trim().toLowerCase()
     return lower === 'image' || lower === 'images' || lower === 'vision'
   })
 }
@@ -78,7 +78,9 @@ function profileOf(entry: unknown): AiCustomModelProfile | undefined {
       : typeof capabilities?.vision === 'boolean'
         ? capabilities.vision
         : (visionFromModalities(e.input_modalities) ??
-          visionFromModalities(architecture?.input_modalities))
+          visionFromModalities(e.inputModalities) ??
+          visionFromModalities(architecture?.input_modalities) ??
+          visionFromModalities(e.input))
   const maxTokens =
     posInt(e.max_output_tokens) ??
     posInt(e.outputTokenLimit) ??

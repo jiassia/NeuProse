@@ -171,6 +171,20 @@ export interface InstalledVisualFrame {
 }
 
 const installedFrames = new Map<string, InstalledVisualFrame[]>()
+const chartReveals = new WeakMap<UniverRuntime, { workbookId: string; visualIds: Set<string> }>()
+
+export function queueChartReveal(
+  runtime: UniverRuntime,
+  workbookId: string,
+  visualId: string,
+): void {
+  const pending = chartReveals.get(runtime)
+  if (pending?.workbookId === workbookId) {
+    pending.visualIds.add(visualId)
+  } else {
+    chartReveals.set(runtime, { workbookId, visualIds: new Set([visualId]) })
+  }
+}
 
 export function installedVisualFrames(sheetId: string): readonly InstalledVisualFrame[] {
   return installedFrames.get(sheetId) ?? []
@@ -187,6 +201,8 @@ export function installWorkbookVisuals(
   if (!workbook) return []
   const disposables: Disposable[] = []
   const frames: InstalledVisualFrame[] = []
+  const pending = chartReveals.get(runtime)
+  const pendingReveals = pending?.workbookId === workbook.getId() ? pending.visualIds : undefined
   installedFrames.set(sheetId, frames)
   for (const visual of file.visuals.filter((candidate) => candidate.sheetId === sheetId)) {
     const worksheet = workbook.getSheetBySheetId(visual.sheetId)
@@ -292,31 +308,46 @@ export function installWorkbookVisuals(
         })
       : {}
     const frame = framed ? { width: frameWidth, height: frameHeight } : undefined
-    const component =
-      shapeEditing && editable
-        ? () => (
-            <div className="xlsx-print-visual" data-print-visual={visual.id}>
-              <EditableShapeVisual
-                file={file}
-                visual={visual}
-                worksheet={worksheet}
-                allowText={isEditableShape(visual)}
-                chartEditing={chartEditing}
-                onEdit={shapeEditing.onEdit}
-                frame={frame}
-              />
-            </div>
-          )
-        : () => (
-            <div className="xlsx-print-visual" data-print-visual={visual.id}>
-              <WorkbookVisual
-                file={file}
-                visual={visual}
-                chartEditing={chartEditing}
-                frame={frame}
-              />
-            </div>
-          )
+    const reveal = visual.kind === 'chart' && pendingReveals?.has(visual.id)
+    const component = () => (
+      <div
+        className="xlsx-print-visual"
+        data-print-visual={visual.id}
+        ref={
+          reveal
+            ? (node) => {
+                // Consume on mount because Univer can dispose and reinstall the same chart.
+                if (!node || !pendingReveals?.delete(visual.id)) return
+                if (!window.matchMedia('(prefers-reduced-motion: no-preference)').matches) return
+
+                const finishReveal = (event: AnimationEvent): void => {
+                  if (event.animationName !== 'sheets-chart-reveal') return
+                  delete node.dataset['chartReveal']
+                  node.removeEventListener('animationend', finishReveal)
+                  node.removeEventListener('animationcancel', finishReveal)
+                }
+                node.addEventListener('animationend', finishReveal)
+                node.addEventListener('animationcancel', finishReveal)
+                node.dataset['chartReveal'] = ''
+              }
+            : undefined
+        }
+      >
+        {shapeEditing && editable ? (
+          <EditableShapeVisual
+            file={file}
+            visual={visual}
+            worksheet={worksheet}
+            allowText={isEditableShape(visual)}
+            chartEditing={chartEditing}
+            onEdit={shapeEditing.onEdit}
+            frame={frame}
+          />
+        ) : (
+          <WorkbookVisual file={file} visual={visual} chartEditing={chartEditing} frame={frame} />
+        )}
+      </div>
+    )
     disposables.push(runtime.univerAPI.registerComponent(componentKey, component))
     const floating = worksheet.addFloatDomToRange(
       range,
@@ -1013,7 +1044,7 @@ function EditableShapeVisual({
 
   return (
     <div
-      className={`shape-editable${isSelected ? ' selected' : ''}`}
+      className={`shape-editable${isChart ? ' chart-editable' : ''}${isSelected ? ' selected' : ''}`}
       tabIndex={0}
       ref={(node) => {
         hostNodeRef.current = node
@@ -3914,78 +3945,80 @@ export function LineChart({
             : undefined
         }
       />
-      {seriesList.map((series, seriesIndex) => {
-        const stroke = lineStroke(series, seriesIndex)
-        if (stroke === null) return null
-        const width = series.lineWidth ?? 3
-        const values = displayValues(seriesIndex)
-        const denominator = Math.max(1, values.length - 1)
-        const pointAt = (index: number): string =>
-          `${60 + (index / denominator) * 500},${
-            280 - Math.max(0, Math.min(1, ((values[index] ?? 0) - bounds.min) / (span || 1))) * 240
-          }`
-        return seriesSegments(series).map((segment, segmentIndex) => (
-          <polyline
-            key={`${seriesIndex}-${segmentIndex}`}
-            points={segment.map(pointAt).join(' ')}
-            fill="none"
-            stroke={stroke}
-            strokeWidth={
-              selectedEl?.kind === 'series' && selectedEl.seriesIndex === seriesIndex
-                ? Math.max(5, width + 2)
-                : width
-            }
-            onClick={
-              onElement
-                ? (event) => {
-                    event.stopPropagation()
-                    onElement({ kind: 'series', seriesIndex })
-                  }
-                : undefined
-            }
-          />
-        ))
-      })}
-      {seriesList.map((series, seriesIndex) => {
+      <g className="chart-reveal-series">
+        {seriesList.map((series, seriesIndex) => {
+          const stroke = lineStroke(series, seriesIndex)
+          if (stroke === null) return null
+          const width = series.lineWidth ?? 3
+          const values = displayValues(seriesIndex)
+          const denominator = Math.max(1, values.length - 1)
+          const pointAt = (index: number): string =>
+            `${60 + (index / denominator) * 500},${
+              280 -
+              Math.max(0, Math.min(1, ((values[index] ?? 0) - bounds.min) / (span || 1))) * 240
+            }`
+          return seriesSegments(series).map((segment, segmentIndex) => (
+            <polyline
+              key={`${seriesIndex}-${segmentIndex}`}
+              points={segment.map(pointAt).join(' ')}
+              fill="none"
+              stroke={stroke}
+              strokeWidth={
+                selectedEl?.kind === 'series' && selectedEl.seriesIndex === seriesIndex
+                  ? Math.max(5, width + 2)
+                  : width
+              }
+              onClick={
+                onElement
+                  ? (event) => {
+                      event.stopPropagation()
+                      onElement({ kind: 'series', seriesIndex })
+                    }
+                  : undefined
+              }
+            />
+          ))
+        })}
+        {seriesList.map((series, seriesIndex) => {
+          if (series.marker === 'none') return null
+          if (lineMarkers !== true && series.marker === undefined) return null
+          const symbol =
+            series.marker !== undefined && series.marker !== 'auto'
+              ? series.marker
+              : (AUTO_MARKER_SYMBOLS[seriesIndex % AUTO_MARKER_SYMBOLS.length] ?? 'circle')
+          const values = displayValues(seriesIndex)
+          const pointCount = Math.max(1, values.length - 1)
 
-        if (series.marker === 'none') return null
-        if (lineMarkers !== true && series.marker === undefined) return null
-        const symbol =
-          series.marker !== undefined && series.marker !== 'auto'
-            ? series.marker
-            : (AUTO_MARKER_SYMBOLS[seriesIndex % AUTO_MARKER_SYMBOLS.length] ?? 'circle')
-        const values = displayValues(seriesIndex)
-        const pointCount = Math.max(1, values.length - 1)
-
-        const color = lineStroke(series, seriesIndex) ?? seriesColor(series, seriesIndex)
-        return (
-          <g key={`markers-${seriesIndex}`}>
-            {values.map((value, index) =>
-              isSkippedBlank(series, index) ? null : (
-                <MarkerGlyph
-                  key={index}
-                  x={60 + (index / pointCount) * 500}
-                  y={280 - Math.max(0, Math.min(1, (value - bounds.min) / (span || 1))) * 240}
-                  symbol={symbol}
-                  color={color}
-                />
-              ),
-            )}
-          </g>
-        )
-      })}
-      {seriesList.map((series, seriesIndex) =>
-        series.trendline === 'linear' ? (
-          <TrendLine
-            key={`trend-${seriesIndex}`}
-            values={displayValues(seriesIndex)}
-            minimum={bounds.min}
-            maximum={bounds.max}
-            color={seriesColor(series, seriesIndex)}
-            xFor={(index) => 60 + (index / Math.max(1, series.values.length - 1)) * 500}
-          />
-        ) : null,
-      )}
+          const color = lineStroke(series, seriesIndex) ?? seriesColor(series, seriesIndex)
+          return (
+            <g key={`markers-${seriesIndex}`}>
+              {values.map((value, index) =>
+                isSkippedBlank(series, index) ? null : (
+                  <MarkerGlyph
+                    key={index}
+                    x={60 + (index / pointCount) * 500}
+                    y={280 - Math.max(0, Math.min(1, (value - bounds.min) / (span || 1))) * 240}
+                    symbol={symbol}
+                    color={color}
+                  />
+                ),
+              )}
+            </g>
+          )
+        })}
+        {seriesList.map((series, seriesIndex) =>
+          series.trendline === 'linear' ? (
+            <TrendLine
+              key={`trend-${seriesIndex}`}
+              values={displayValues(seriesIndex)}
+              minimum={bounds.min}
+              maximum={bounds.max}
+              color={seriesColor(series, seriesIndex)}
+              xFor={(index) => 60 + (index / Math.max(1, series.values.length - 1)) * 500}
+            />
+          ) : null,
+        )}
+      </g>
       {!categoryHidden &&
         primary.values.map((_, index) => (
           <CategoryTick
@@ -4185,58 +4218,62 @@ function AreaChart({
             : undefined
         }
       />
-      {seriesList.map((series, seriesIndex) => {
-        const isSel = selectedEl?.kind === 'series' && selectedEl.seriesIndex === seriesIndex
-        if (isStacked) {
-          const upper = stackBounds[seriesIndex] ?? []
-          const lower =
-            seriesIndex === 0 ? upper.map(() => 0) : (stackBounds[seriesIndex - 1] ?? [])
-          const xFor = (index: number): number => 60 + (index / count) * 500
-          const upperPoints = upper.map((value, index) => `${xFor(index)},${stackY(value, index)}`)
-          const lowerPoints = lower
-            .map((value, index) => `${xFor(index)},${stackY(value, index)}`)
-            .reverse()
+      <g className="chart-reveal-series">
+        {seriesList.map((series, seriesIndex) => {
+          const isSel = selectedEl?.kind === 'series' && selectedEl.seriesIndex === seriesIndex
+          if (isStacked) {
+            const upper = stackBounds[seriesIndex] ?? []
+            const lower =
+              seriesIndex === 0 ? upper.map(() => 0) : (stackBounds[seriesIndex - 1] ?? [])
+            const xFor = (index: number): number => 60 + (index / count) * 500
+            const upperPoints = upper.map(
+              (value, index) => `${xFor(index)},${stackY(value, index)}`,
+            )
+            const lowerPoints = lower
+              .map((value, index) => `${xFor(index)},${stackY(value, index)}`)
+              .reverse()
+            return (
+              <g
+                key={seriesIndex}
+                onClick={selectSeries ? (event) => selectSeries(event, seriesIndex) : undefined}
+              >
+                <polygon
+                  points={[...upperPoints, ...lowerPoints].join(' ')}
+                  fill={seriesColor(series, seriesIndex)}
+                  opacity="0.75"
+                />
+                <polyline
+                  points={upperPoints.join(' ')}
+                  fill="none"
+                  stroke={isSel ? '#107C41' : seriesColor(series, seriesIndex)}
+                  strokeWidth={isSel ? '3.5' : '2'}
+                />
+              </g>
+            )
+          }
+          const points = linePoints(series.values, bounds.max, bounds.min)
+          const lastX = 60 + (Math.max(0, series.values.length - 1) / count) * 500
+          const baseY = 280 - Math.max(0, Math.min(1, -bounds.min / (axisSpan || 1))) * 240
           return (
             <g
               key={seriesIndex}
               onClick={selectSeries ? (event) => selectSeries(event, seriesIndex) : undefined}
             >
               <polygon
-                points={[...upperPoints, ...lowerPoints].join(' ')}
+                points={`60,${baseY} ${points} ${lastX},${baseY}`}
                 fill={seriesColor(series, seriesIndex)}
-                opacity="0.75"
+                opacity="0.35"
               />
               <polyline
-                points={upperPoints.join(' ')}
+                points={points}
                 fill="none"
                 stroke={isSel ? '#107C41' : seriesColor(series, seriesIndex)}
-                strokeWidth={isSel ? '3.5' : '2'}
+                strokeWidth={isSel ? '4' : '2.5'}
               />
             </g>
           )
-        }
-        const points = linePoints(series.values, bounds.max, bounds.min)
-        const lastX = 60 + (Math.max(0, series.values.length - 1) / count) * 500
-        const baseY = 280 - Math.max(0, Math.min(1, -bounds.min / (axisSpan || 1))) * 240
-        return (
-          <g
-            key={seriesIndex}
-            onClick={selectSeries ? (event) => selectSeries(event, seriesIndex) : undefined}
-          >
-            <polygon
-              points={`60,${baseY} ${points} ${lastX},${baseY}`}
-              fill={seriesColor(series, seriesIndex)}
-              opacity="0.35"
-            />
-            <polyline
-              points={points}
-              fill="none"
-              stroke={isSel ? '#107C41' : seriesColor(series, seriesIndex)}
-              strokeWidth={isSel ? '4' : '2.5'}
-            />
-          </g>
-        )
-      })}
+        })}
+      </g>
       {!categoryHidden &&
         primary.values.map((_, index) => (
           <CategoryTick

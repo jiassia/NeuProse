@@ -736,6 +736,8 @@ export interface PdfReviewedRegion {
   id: string
   page: number
   rect: [number, number, number, number]
+  /** Exact figure or table label confirmed for this selected region. */
+  label?: string
   text: string
   feedback?: {
     unreadable: boolean

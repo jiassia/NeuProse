@@ -3,9 +3,11 @@ import { RuntimeError, type RuntimeAdapter, type RuntimeEvent, type RuntimeRun, 
 export const STOP_TIMEOUT_MS = 2500
 export const REQUEST_TIMEOUT_MS = 30_000
 
-const INITIALIZE_TIMEOUT_MS = 45_000
+// The SDK has 60s to cold-start. Allow time to close it and report a failure.
+const INITIALIZE_TIMEOUT_MS = 75_000
 
-export type StartPhase = 'beforeRunMs' | 'resolveScopeMs' | 'workerWaitMs' | 'initializeMs' | 'hostStartMs' | 'firstEventMs'
+export type WorkerPhase = 'ownershipBeforeMs' | 'hostInitializeMs' | 'ownershipAfterMs'
+export type StartPhase = WorkerPhase | 'workerJoinMs' | 'workerQueueMs' | 'warmWorkerAgeMs' | 'runtimeCheckMs' | 'beforeRunMs' | 'resolveScopeMs' | 'workerWaitMs' | 'initializeMs' | 'hostStartMs' | 'firstEventMs'
 export interface RuntimeStartControl {
   signal: AbortSignal
   mark(phase: StartPhase, duration: number): void

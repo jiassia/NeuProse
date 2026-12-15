@@ -1044,7 +1044,8 @@ export function checkFontGlyphCoverage(
     if (issue.codePoint === undefined) unresolved.add(key)
   }
   const visibleCodePoint = (char: string) =>
-    !/^[\p{White_Space}\p{Cc}\u200c-\u200f\u202a-\u202e\u2066-\u2069\ufe00-\ufe0f\ufeff\u{e0100}-\u{e01ef}]$/u.test(
+    // eslint-disable-next-line no-misleading-character-class -- Match individual variation selectors, not grapheme clusters.
+    !/^[\p{White_Space}\p{Cc}\u200c-\u200f\u202a-\u202e\u2066-\u2069\u{fe00}-\u{fe0f}\u{e0100}-\u{e01ef}\ufeff]$/u.test(
       char,
     )
   if (
@@ -1129,7 +1130,7 @@ export function checkFontGlyphCoverage(
       const faceKey = `${file.hash}:${hit.offset}`
 
       if (!parsedFaces.has(faceKey)) {
-        let font: OpentypeFontLike | null = null
+        let font: OpentypeFontLike | null
         try {
           try {
             font = opentype.parse(extractFace(file.bytes, hit.offset, undefined, true), {

@@ -728,6 +728,7 @@ function ShapeFillMenu({
     x: number
     y: number
   } | null>(null)
+  const flyoutTrigger = useRef<HTMLElement | null>(null)
   const flyoutTimer = useRef<number | null>(null)
   const cancelFlyoutClose = () => {
     if (flyoutTimer.current) window.clearTimeout(flyoutTimer.current)
@@ -740,6 +741,7 @@ function ShapeFillMenu({
   const openFlyout = (kind: 'gradient' | 'texture', e: React.MouseEvent<HTMLElement>) => {
     cancelFlyoutClose()
     const r = e.currentTarget.getBoundingClientRect()
+    flyoutTrigger.current = e.currentTarget
     setFlyout({
       kind,
       x: Math.max(8, Math.min(r.right + 4, window.innerWidth - (kind === 'texture' ? 270 : 180))),
@@ -747,6 +749,11 @@ function ShapeFillMenu({
     })
   }
   useEffect(() => cancelFlyoutClose, [])
+  useEscapeToClose(!!flyout, () => {
+    cancelFlyoutClose()
+    setFlyout(null)
+    flyoutTrigger.current?.focus({ preventScroll: true })
+  })
 
   const recentSession = useRef<RecentColorSession | null>(null)
   if (recentSession.current === null) recentSession.current = createRecentColorSession()
@@ -762,7 +769,7 @@ function ShapeFillMenu({
       type="button"
       className={`gcp-swatch ${current === `#${bare.toUpperCase()}` ? 'selected' : ''}`}
       title={title}
-      style={{ background: `#${bare}` }}
+      style={{ backgroundColor: `#${bare}` }}
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => pickHex(`#${bare}`)}
     />
@@ -840,6 +847,7 @@ function ShapeFillMenu({
         <button
           type="button"
           className="rbf-row rbf-row-sub"
+          aria-expanded={flyout?.kind === 'gradient'}
           onMouseEnter={(e) => openFlyout('gradient', e)}
           onMouseLeave={scheduleFlyoutClose}
           onClick={(e) => openFlyout('gradient', e)}
@@ -851,6 +859,7 @@ function ShapeFillMenu({
           <button
             type="button"
             className="rbf-row rbf-row-sub"
+            aria-expanded={flyout?.kind === 'texture'}
             onMouseEnter={(e) => openFlyout('texture', e)}
             onMouseLeave={scheduleFlyoutClose}
             onClick={(e) => openFlyout('texture', e)}
@@ -1359,10 +1368,18 @@ export function Ribbon({
 
   useEscOverlay(anyPanelOpen)
   useEscapeToClose(fileOpen, () => {
-    if (fileMenuRef.current?.contains(document.activeElement)) fileButtonRef.current?.focus()
+    if (fileMenuRef.current?.contains(document.activeElement)) fileButtonRef.current?.focus({ preventScroll: true })
     setFileOpen(false)
   })
-  useDismissablePopover(anyPanelOpen, closePanels, { escape: true })
+  useDismissablePopover(anyPanelOpen, closePanels)
+  const panelTrigger = useRef<HTMLButtonElement | null>(null)
+  useLayoutEffect(() => {
+    if (anyPanelOpen) panelTrigger.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null
+  }, [anyPanelOpen])
+  useEscapeToClose(anyPanelOpen && !fileOpen, () => {
+    closePanels()
+    panelTrigger.current?.focus({ preventScroll: true })
+  })
 
   const collapse = useRibbonCollapse('ai-slides-ribbon-collapsed', {
     collapse: t('ribbonCollapse'),
@@ -1464,11 +1481,16 @@ export function Ribbon({
       onAnimHoverPreview(effect, motionPath)
     }, 350)
   }
-  const animHoverStop = () => {
+  const animHoverStop = useCallback(() => {
     if (animHoverTimer.current) window.clearTimeout(animHoverTimer.current)
     animHoverTimer.current = null
     onAnimHoverEnd()
-  }
+  }, [onAnimHoverEnd])
+
+  // Dismissing the gallery can unmount the hovered button without a mouseleave.
+  useEffect(() => {
+    if (tab === 'animations') return animHoverStop
+  }, [tab, insertDrop, animHoverStop])
 
   const bulletColorTimer = useRef<number | null>(null)
   const onCustomBulletColor = (value: string) => {
@@ -2063,7 +2085,10 @@ export function Ribbon({
               <button
                 className="rb-big"
                 disabled={!hasDoc || !hasSelection}
-                onClick={() => onApplyAnimation('none')}
+                onClick={() => {
+                  animHoverStop()
+                  onApplyAnimation('none')
+                }}
                 data-tip={t('ribbonAnimNoneTip')}
               >
                 <span className="rb-big-icon rb-anim-glyph">
@@ -2076,7 +2101,10 @@ export function Ribbon({
                   key={a.kind}
                   className={`rb-big ${selectedAnimEffect === a.kind ? 'active' : ''}`}
                   disabled={!hasDoc || !hasSelection || (a.cls === 'media' && !selectionIsMedia)}
-                  onClick={() => onApplyAnimation(a.kind)}
+                  onClick={() => {
+                    animHoverStop()
+                    onApplyAnimation(a.kind)
+                  }}
                   onMouseEnter={() => {
                     if (hasDoc && hasSelection && a.cls !== 'media') animHoverStart(a.kind)
                   }}
@@ -2100,7 +2128,10 @@ export function Ribbon({
                   key={mp.label}
                   className="rb-big"
                   disabled={!hasDoc || !hasSelection}
-                  onClick={() => onApplyMotionPath(mp.path)}
+                  onClick={() => {
+                    animHoverStop()
+                    onApplyMotionPath(mp.path)
+                  }}
                   onMouseEnter={() => {
                     if (hasDoc && hasSelection) animHoverStart('motionPath', mp.path)
                   }}
@@ -2135,6 +2166,7 @@ export function Ribbon({
                           key={a.kind}
                           className="as-v2-menu-item"
                           onClick={() => {
+                            animHoverStop()
                             onAddAnimation(a.kind)
                             setInsertDrop(null)
                           }}

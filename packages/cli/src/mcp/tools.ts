@@ -6,7 +6,7 @@ import type { JsonSchema } from '../op-catalog'
 import type { TypedKey, TypedSchemas } from './op-schemas'
 
 export type ParamKind =
-  'string' | 'boolean' | 'integer' | 'number' | 'inline-json' | 'inline-md' | 'inline-html'
+  'string' | 'string-array' | 'boolean' | 'integer' | 'number' | 'inline-json' | 'inline-md' | 'inline-html'
 
 export interface ParamSpec {
 
@@ -76,11 +76,42 @@ const NUMBER_OPTIONS = new Set(['scale'])
 const OPS_JSON = 'inline-json' as const
 
 const READ_THEN_APPLY =
-  'Read the file with the matching *_read tool first: ops target the ids and indexes it lists. '
+  'Get target IDs and indexes from *_read first. '
 const GUI_OPEN =
-  'A file open in a Neuprose tab is refused without force (the editor would overwrite the edit on its next save).'
+  'An open tab may overwrite edits. Writing requires force.'
 
 export const TOOLS: ToolSpec[] = [
+  {
+    name: 'research_slides',
+    command: 'research',
+    verb: 'slides',
+    localOnly: true,
+    description:
+      'Use dir or inputs to create an editable research PPTX and sources-manifest.md offline.',
+    options: [
+      { key: 'dir', description: 'Project folder' },
+      { key: 'inputs', option: 'input', kind: 'string-array', description: 'Selected local files or globs' },
+      { key: 'main', description: 'User-designated manuscript' },
+      { key: 'template', description: 'PPTX template' },
+      { key: 'scenario', description: 'lab-meeting | thesis-defense | conference | proposal | grant' },
+      { key: 'lang', description: 'auto | zh | en' },
+      { key: 'output', description: 'New .pptx path', required: true },
+    ],
+  },
+  {
+    name: 'research_verify',
+    command: 'research',
+    verb: 'verify',
+    localOnly: true,
+    readOnly: true,
+    description:
+      'Verify the deck and manifest against the original sources.',
+    options: [
+      { key: 'deck', description: 'Saved PPTX', required: true },
+      { key: 'dir', description: 'source_root from generation', required: true },
+      { key: 'manifest', description: 'Defaults to sources-manifest.md beside deck' },
+    ],
+  },
   {
     name: 'agent_start',
     command: 'agent',
@@ -224,7 +255,7 @@ export const TOOLS: ToolSpec[] = [
     command: 'create',
     images: true,
     description:
-      'Create a .pptx in one call from ops on a blank one-slide deck, or from a deck spec (pages of px-positioned text, shapes and images on a 1280x720 canvas; guide slides spec). This is the path for a short deck (up to about 5 slides) and whenever the user gives concrete content and no design brief: write the ops or the spec directly, then slides_render to look. Set render=true to get the slide PNGs back in the same call and audit=true for the geometry findings; otherwise run slides_render and slides_audit after. The staged deck_start / deck_page / deck_build flow is for longer or design-sensitive presentations a person will present. Give exactly one of ops or spec.',
+      'Create a PPTX for up to 5 slides or concrete content without a design brief. Supply ops on a blank slide or a spec (1280x720 px, see guide slides spec). Render and audit inline or with slides_render and slides_audit. For longer or design-sensitive decks use deck_start, deck_page, and deck_build.',
     fixed: ['--type', 'pptx'],
     options: [
       {
@@ -325,7 +356,7 @@ export const TOOLS: ToolSpec[] = [
     name: 'merge',
     command: 'merge',
     description:
-      'Fill {{key}} placeholders in a .docx, .pptx or .xlsx template with values from a JSON object and write the result to out (nested objects flatten to dotted keys; whitespace inside the braces is tolerated; a whole-cell placeholder in xlsx takes the value type). The result lists used_keys, unused_keys and unresolved_placeholders with their location (block / slide + element / sheet + cell) and reason (no_key; split_placeholder when the template stores the braces across differently formatted runs; unreachable_nested inside a nested pptx group); strict makes an unresolved placeholder an error. ' +
+      'Replace {{key}} from JSON in a DOCX, PPTX or XLSX template. Dotted keys address nested values, braces allow spaces, and whole cells keep the value type. Reports used and unused keys plus unresolved locations and reasons (missing key, split formatting, nested group). Use strict to reject unresolved keys. ' +
       GUI_OPEN,
     positionals: [{ key: 'file', description: 'path of the template (.docx, .pptx or .xlsx)' }],
     options: [
@@ -366,7 +397,7 @@ export const TOOLS: ToolSpec[] = [
     command: 'sheet',
     verb: 'apply',
     description:
-      'Edit an .xlsx: cells sets values, formulas and styles by address; ops runs the workbook DSL (formatting, charts, images, tables, freeze panes, filters, conditional formats, validation, hyperlinks, notes, page setup, protection, defined names, sheet order; guide sheets). Give exactly one of cells or ops. ' +
+      'Edit an XLSX with cells (values, formulas and styles by address) or ops (the workbook DSL in guide sheets). ' +
       READ_THEN_APPLY +
       'Ops run in order, each seeing the previous result; structural ops (rows, columns, sheets) need their own batch. ' +
       GUI_OPEN,
@@ -666,6 +697,8 @@ function kindSchema(kind: ParamKind): z.ZodTypeAny {
       return z.number().int().nonnegative()
     case 'number':
       return z.number()
+    case 'string-array':
+      return z.array(z.string().min(1)).min(1)
     case 'inline-json':
       return z.union([z.array(z.unknown()), z.record(z.string(), z.unknown())])
     default:
@@ -707,6 +740,10 @@ export function buildArgv(tool: ResolvedTool, args: Record<string, unknown>): Bu
     if (v === undefined || v === null) continue
     if (p.kind === 'boolean') {
       if (v === true) argv.push(`--${p.option}`)
+      continue
+    }
+    if (p.kind === 'string-array') {
+      for (const item of v as string[]) argv.push(`--${p.option}`, item)
       continue
     }
     if (p.kind === 'inline-json') {

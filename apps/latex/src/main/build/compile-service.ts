@@ -20,6 +20,7 @@ import {
 
 const MAX_PDF_BYTES = 64 * 1024 * 1024
 const MAX_LOG_BYTES = 128 * 1024
+const LATEX_RERUN_NOTICE = 'NEUPROSE_LATEX_RERUN'
 // ACL propagation on a prepared TeX Live tree may take longer than compilation itself.
 const BROKER_TIMEOUT_MS = 600_000
 const HELPER_TIMEOUT_MS = 240_000
@@ -412,11 +413,13 @@ export class CompileService {
       const systemRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows'
       let synctexHeader = ''
       const helperStarted = performance.now()
-      const exitCode = await new Promise<number>((resolve) => {
+      const execution = await new Promise<{ exitCode: number; output: string; overflow: boolean; reran: boolean }>((resolve) => {
         const stdoutDecoder = new StringDecoder('utf8')
         const stderrDecoder = new StringDecoder('utf8')
         let output = ''
         let overflow = false
+        let reran = false
+        let stderrTail = ''
         const child = spawn(this.manager.helper, args, {
           cwd: work,
           windowsHide: true,
@@ -448,6 +451,11 @@ export class CompileService {
         child.stderr?.on('data', (chunk: Buffer) => {
           if (synctexHeader.length < 128 && !synctexHeader.includes('\n'))
             synctexHeader = (synctexHeader + chunk.toString('utf8')).slice(0, 128)
+          if (!reran) {
+            const partial = stderrTail + chunk.toString('ascii')
+            reran = partial.includes(LATEX_RERUN_NOTICE)
+            stderrTail = partial.slice(-LATEX_RERUN_NOTICE.length)
+          }
           collect(stderrDecoder)(chunk)
         })
         signal.addEventListener('abort', abort, { once: true })
@@ -458,24 +466,29 @@ export class CompileService {
           if (forceTimer) clearTimeout(forceTimer)
           signal.removeEventListener('abort', abort)
           output += stdoutDecoder.end() + stderrDecoder.end()
-          const normalized = output.replace(/\r\n?/g, '\n').split('\n').filter((line) =>
-            !line.startsWith('NEUPROSE_SYNCTEX '),
-          ).map((line) => {
-            const normalizedLine = line.replaceAll('\\', '/')
-            const prefix = work.replaceAll('\\', '/') + '/'
-            const comparable = (s: string) => process.platform === 'win32' ? s.toLowerCase() : s
-            let value = comparable(normalizedLine).startsWith(comparable(prefix)) ? normalizedLine.slice(prefix.length) : line
-            value = value.replace(new RegExp(`^[A-Za-z]:[\\\\/]builds[\\\\/]${identity.buildId}[\\\\/]`, 'i'), '')
-            value = value.replace(/^\.\//, '').replace(/^\.\\/, '')
-            return value.replace(/^([^:]+):(\d+:)/, (_all, path: string, position: string) => `${path.replace(/\\/g, '/')}:${position}`)
-          }).join('\n')
-          job.logOverflow = overflow || output.length > MAX_LOG_BYTES
-          appendLog(normalized)
-          resolve(code)
+          resolve({ exitCode: code, output, overflow, reran })
         }
         child.once('error', () => finish(121))
         child.once('close', (code) => finish(code ?? 121))
       })
+      const { exitCode } = execution
+      const finalLog = exitCode === 0 && execution.reran
+        ? await readOutput(join(work, 'neuprose-output.log'), 1, MAX_LOG_BYTES)
+        : null
+      const output = finalLog?.toString('utf8') ?? execution.output
+      const normalized = output.replace(/\r\n?/g, '\n').split('\n').filter((line) =>
+        !line.startsWith('NEUPROSE_SYNCTEX ') && line !== LATEX_RERUN_NOTICE,
+      ).map((line) => {
+        const normalizedLine = line.replaceAll('\\', '/')
+        const prefix = work.replaceAll('\\', '/') + '/'
+        const comparable = (s: string) => process.platform === 'win32' ? s.toLowerCase() : s
+        let value = comparable(normalizedLine).startsWith(comparable(prefix)) ? normalizedLine.slice(prefix.length) : line
+        value = value.replace(new RegExp(`^[A-Za-z]:[\\\\/]builds[\\\\/]${identity.buildId}[\\\\/]`, 'i'), '')
+        value = value.replace(/^\.\//, '').replace(/^\.\\/, '')
+        return value.replace(/^([^:]+):(\d+:)/, (_all, path: string, position: string) => `${path.replace(/\\/g, '/')}:${position}`)
+      }).join('\n')
+      job.logOverflow = !finalLog && (execution.overflow || output.length > MAX_LOG_BYTES)
+      appendLog(normalized)
       if (signal.aborted || exitCode !== 0) {
         if (exitCode === 122 && !signal.aborted) this.helperTimeouts.add(identity.buildId)
         if (exitCode >= 120) appendLog('\n! The isolated compiler could not start or complete.\n')

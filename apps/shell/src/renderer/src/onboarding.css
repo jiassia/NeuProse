@@ -216,7 +216,9 @@
 
 .onb-welcome-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--as-space-sm);
   margin-top: var(--as-space-xxl);
   animation: onb-rise var(--as-motion-sheet) var(--as-spring-sheet) calc(var(--as-stagger-step) * 7) both;

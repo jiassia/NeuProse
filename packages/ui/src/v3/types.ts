@@ -3,6 +3,7 @@ import type { Lang } from '@neuprose/i18n'
 import type { MarkdownNav } from '../Markdown'
 import type {
   AgentToolPaletteEntry,
+  AgentRuntimeSnapshot,
   AgentInteractionProjection,
   AgentSubtaskTranscript,
   AgentTokenUsage,
@@ -64,7 +65,8 @@ export type ContextReferenceSourceKind =
   | 'shared-preference'
 
 export interface ContextReference {
-  readonly attachment?: { name: string; size: number; image: boolean; runId?: string }
+  readonly pendingMessageId?: string | undefined
+  readonly attachment?: NonNullable<AgentRuntimeSnapshot['references']>[number]['attachment']
   readonly referenceId: string
   readonly ownerAccountScope?: string | undefined
   readonly sourceKind: ContextReferenceSourceKind
@@ -341,7 +343,7 @@ export interface AiV3PanelProps {
   readonly references?: readonly ContextReference[] | undefined
 
   readonly onRemoveReference?: ((referenceId: string) => void) | undefined
-  readonly onViewReference?: ((referenceId: string) => void) | undefined
+  readonly onViewReference?: ((referenceId: string, imageUrl?: string) => void) | undefined
   readonly onLoadReferenceImage?: ((referenceId: string) => Promise<string | undefined>) | undefined
 
   readonly messages: readonly AiV3Message[]
@@ -390,6 +392,8 @@ export interface AiV3PanelProps {
         readonly path?: string | undefined
       }[]
     | undefined
+  readonly importing?: boolean
+  readonly onImportAttachments?: ((files: Extract<AgentUiCommand, { type: 'resources.import' }>['files']) => Promise<void>) | undefined
   readonly onPickAttachments?: (() => void) | undefined
   readonly onPickDirectory?: (() => void) | undefined
 
@@ -413,6 +417,12 @@ export interface AiV3PanelProps {
   readonly bridgeStatus?: BridgeConnectionStatus | undefined
   readonly bridgeNotice?: string | undefined
 
+  readonly composerStart?: {
+    heading: string
+    placeholder: string
+    starterScope: 'blankSlides'
+  } | undefined
+  readonly onCheckpoints?: (() => void) | undefined
   readonly headerExtra?: ReactNode | undefined
 
   readonly utilityStrip?: ReactNode | undefined

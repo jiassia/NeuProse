@@ -13,7 +13,6 @@ import { handleSlidesControl, type ControlRequest } from './control'
 import type {
   AiSettings,
   AnimEffectKind,
-  AnimTrigger,
   AnimationItem,
   AttachmentMeta,
   EditChartOp,
@@ -74,7 +73,8 @@ import { PresenterView } from './components/PresenterView'
 import { CustomShowDialog } from './components/CustomShowDialog'
 import { PrintDialog } from './components/PrintDialog'
 import { FindReplaceDialog } from './components/FindReplaceDialog'
-import { SlideSourcePractice } from './components/SlideSourcePractice'
+import { SlideEvidenceBar, SlideSourcePractice } from './components/SlideSourcePractice'
+import { ResearchDemoGuide } from './components/ResearchDemoGuide'
 import { estimateNotesSeconds } from '../shared/speaking-plan'
 import { formatClock, type CustomShow } from './slideshow-utils'
 import { ContextMenu } from './components/ContextMenu'
@@ -117,21 +117,15 @@ import {
   useAiSidebarEnabled,
 } from '@neuprose/ui'
 import type { ChartPresetDef, IconDef, SmartArtDef } from './insert-presets'
-import appIcon from '../../../../packages/ui/src/assets/app-icon.png'
 import { ToastHost } from './components/toast'
 import { showToast } from './components/toast-bus'
 import { t, useI18n } from './i18n/locale'
+import { Layers } from 'lucide-react'
+import { SlideLayerPreview } from './ai/SlideLayerPreview'
 import { AiPanel } from './ai/AiPanel'
 import { NativeDraftPreview } from './ai/NativeDraftPreview'
 import { useAgentSidebarResize } from './ai/useAgentSidebarResize'
-import {
-  SlidesStreamOverlay,
-  getSlidesStreamState,
-  subscribeSlidesStreamState,
-  type SlidesStreamPreviewState,
-} from './ai/SlidesStreamOverlay'
-import { reduceDeckProgressSnapshot, type DeckProgressSnapshot } from './ai/deck-progress-view'
-import type { DeckProgressEvent } from './ai/slides-skill'
+import { SlidesStreamOverlay } from './ai/SlidesStreamOverlay'
 import { findSelectionNode, nodeSelectionText, remapSelectedText, selectedTextForModel, selectionLabel, selectionOffsets, selectionRedactionFingerprint, slideSelectionQuoteKind } from './ai/selection-quote'
 import { captureSlideTextPreview, nodeHasPreviewRedaction, prepareSlidePreviewExcerpt, selectedPreviewNodes, type SlideTextPreviewData } from './ai/selection-preview'
 import { SlideObjectPreview, SlidePreviewUnavailable, SlideTextPreview } from './ai/selection-preview-view'
@@ -142,6 +136,7 @@ import type { BrushFormat } from './format-brush'
 import { isTextUndoTarget, shouldRouteHistoryToDeck } from './undo-routing'
 import type {
   ActionCtx,
+  ChartDataDialogInit,
   CropTargetState,
   CtxMenuState,
   CutoutTargetState,
@@ -361,6 +356,29 @@ function thumbBox(slide: RenderSlide, width: number) {
   return { width, height: (slide.heightPx * width) / slide.widthPx }
 }
 
+// Insertions can occur anywhere, including before the selected slide.
+// Follow stable OOXML parts rather than animating the last N thumbnails.
+function useThumbnailEntry(slides: RenderSlide[], list: React.RefObject<HTMLDivElement | null>, path: string | null) {
+  const previous = useRef({ slides, path })
+  useLayoutEffect(() => {
+    const before = previous.current
+    previous.current = { slides, path }
+    const root = list.current
+    if (!root || before.path !== path || !before.slides.length || before.slides.length >= slides.length ||
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    const known = new Set(before.slides.map(item => item.partPath))
+    let order = 0
+    for (const thumb of root.querySelectorAll<HTMLElement>('.thumb[data-index]')) {
+      const part = slides[Number(thumb.dataset.index)]?.partPath
+      if (!part || known.has(part)) continue
+      thumb.animate?.(
+        [{ transform: 'translateY(7px)', opacity: 0.6 }, { transform: 'none', opacity: 1 }],
+        { duration: 240, delay: Math.min(order++, 6) * 32, easing: 'cubic-bezier(.2,.82,.2,1)', fill: 'backwards' },
+      )
+    }
+  }, [slides, list, path])
+}
+
 export function App() {
   const { lang } = useI18n()
   const [slides, setSlides] = useState<RenderSlide[]>([])
@@ -368,36 +386,12 @@ export function App() {
   const nativeDraftPreviewRef = useRef<NativeDraftPreviewData | null>(null)
   nativeDraftPreviewRef.current = nativeDraftPreview
   useEffect(() => window.slidesApi.onNativeDraftPreview?.(setNativeDraftPreview), [])
-  const [deckProgress, setDeckProgress] = useState<DeckProgressSnapshot | null>(null)
-  const [streamPreview, setStreamPreview] = useState<SlidesStreamPreviewState | null>(() =>
-    getSlidesStreamState(),
-  )
-  useEffect(() => subscribeSlidesStreamState(setStreamPreview), [])
-  const handleDeckProgress = useCallback((event: DeckProgressEvent | null) => {
-    setDeckProgress((prev) => (event ? reduceDeckProgressSnapshot(prev, event) : null))
+  const [layerSlide, setLayerSlide] = useState<RenderSlide | null>(null)
+  const layerTrigger = useRef<HTMLButtonElement>(null)
+  const closeLayers = useCallback(() => {
+    setLayerSlide(null)
+    layerTrigger.current?.focus({ preventScroll: true })
   }, [])
-  const prevSlideCountRef = useRef(0)
-
-  const [enteringThumbIndices, setEnteringThumbIndices] = useState<Map<number, number>>(
-    () => new Map(),
-  )
-  useEffect(() => {
-    const prevCount = prevSlideCountRef.current
-    prevSlideCountRef.current = slides.length
-    if (slides.length > prevCount && prevCount > 0) {
-      const added = new Map<number, number>()
-      let order = 0
-      for (let idx = prevCount; idx < slides.length; idx += 1) {
-        added.set(idx, order)
-        order += 1
-      }
-      setEnteringThumbIndices(added)
-      const clearAfterMs = 220 + added.size * 40 + 80
-      const timer = window.setTimeout(() => setEnteringThumbIndices(new Map()), clearAfterMs)
-      return () => window.clearTimeout(timer)
-    }
-    return undefined
-  }, [slides.length])
 
   useEffect(() => {
     if (slides.length) void syncPrivateFonts()
@@ -509,6 +503,7 @@ export function App() {
 
   const [thumbsW, setThumbsW] = useState(loadThumbsW)
   const thumbsListRef = useRef<HTMLDivElement | null>(null)
+  useThumbnailEntry(slides, thumbsListRef, path)
 
   useEffect(() => {
     const onResize = () => setThumbsW((w) => clampThumbsW(w))
@@ -729,6 +724,11 @@ export function App() {
   const [brushMode, setBrushMode] = useState<'once' | 'continuous' | null>(null)
 
   const slide = slides[current]
+  const showLayers = !!layerSlide && layerSlide === slide && !nativeDraftPreview &&
+    (viewMode === 'normal' || viewMode === 'outline')
+  useEffect(() => {
+    if (!showLayers) setLayerSlide(null)
+  }, [showLayers])
 
   const selectedSlides = useMemo(
     () => normalizeSelection(slideSelRaw, current, slides.length),
@@ -1320,6 +1320,7 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return
       const target = e.target
       if (nativeDraftPreviewRef.current &&
           (target === document.body || (target instanceof Element && target.closest('.native-draft-preview')))) {
@@ -1940,6 +1941,12 @@ export function App() {
     setHoverAnim(null)
   }, [current, path])
 
+  const endHoverPreview = useCallback(() => setHoverAnim(null), [])
+  const endAnimationPreview = useCallback(() => setAnimPreview(0), [])
+  const startAnimationPreview = useCallback(() => {
+    setHoverAnim(null)
+    setAnimPreview((n) => n + 1)
+  }, [])
   const hoverPreviewAnimation = useCallback(
     (effect: AnimEffectKind, motionPath?: string) =>
       animationActions.hoverPreviewAnimation(ctxRef.current, effect, motionPath),
@@ -2442,6 +2449,10 @@ export function App() {
   useEffect(() => {
     return window.slidesApi.onMenuCommand((cmd) => {
 
+      if (cmd === 'paste' && document.activeElement?.matches('.asp-input')) {
+        void window.slidesApi.nativeClipboard('paste')
+        return
+      }
       if (masterItems) {
         if (cmd === 'save') void save()
         return
@@ -3047,15 +3058,10 @@ export function App() {
   )
 
   const [chartDataDialogOpen, setChartDataDialogOpen] = useState(false)
-  const [chartDataDialogInit, setChartDataDialogInit] = useState<{
-    kind: string
-    title: string
-    categories: string[]
-    series: Array<{ name: string; values: number[] }>
-  } | null>(null)
+  const [chartDataDialogInit, setChartDataDialogInit] = useState<ChartDataDialogInit | null>(null)
 
   const openChartDataDialog = useCallback(
-    () => styleActions.openChartDataDialog(ctxRef.current),
+    (sourceId?: string) => styleActions.openChartDataDialog(ctxRef.current, sourceId),
     [],
   )
 
@@ -3427,7 +3433,7 @@ export function App() {
         timingIdx={timingIdx}
         onApplyAnimation={applyAnimation}
         onAnimHoverPreview={hoverPreviewAnimation}
-        onAnimHoverEnd={() => setHoverAnim(null)}
+        onAnimHoverEnd={endHoverPreview}
         onAddAnimation={addAnimation}
         onApplyMotionPath={applyMotionPath}
         onAnimTiming={patchAnimTiming}
@@ -3435,7 +3441,7 @@ export function App() {
         animPaneOpen={showAnimPane}
         onToggleAnimPane={toggleAnimPane}
         animCount={animations.length}
-        onAnimPreview={() => setAnimPreview((n) => n + 1)}
+        onAnimPreview={startAnimationPreview}
         onSlideShow={startSlideShow}
         onPresenterView={startPresenterView}
         onCustomShow={() => setCustomShowDlgOpen(true)}
@@ -3654,7 +3660,7 @@ export function App() {
         canDistribute={selectedIds.length >= 3}
       />
 
-      <div className="app-main">
+      <div className="app-main" data-preview={!!nativeDraftPreview || showLayers || undefined}>
         {slide && viewMode !== 'reading' && viewMode !== 'sorter' && (
           <div
             className={`ai-dock${showAi && aiSettings ? '' : ' collapsed ai-dock-off'}${
@@ -3684,11 +3690,6 @@ export function App() {
                 onExpand={toggleAi}
                 onCollapse={toggleAi}
                 onUndo={() => void undo()}
-                onDeckProgress={handleDeckProgress}
-                deckProgressSnapshot={deckProgress}
-                onJumpToSlide={(idx) => {
-                  if (idx >= 0 && idx < slides.length) setCurrent(idx)
-                }}
                 onPathChange={(p) => {
                   setPath(p)
                   setDirty(false)
@@ -3868,39 +3869,19 @@ export function App() {
 
                           const thumbW = Math.max(60, thumbsW - 24)
                           const thumbItem = (s: RenderSlide, i: number) => {
-                            const enterOrder = enteringThumbIndices.get(i)
-                            const isEntering = enterOrder !== undefined
-                            const isGeneratingSlide =
-                              Boolean(streamPreview || (deckProgress && !deckProgress.isDone)) &&
-                              s.nodes.length === 0
                             return (
                             <div
-                              key={i}
+                              key={s.partPath ?? i}
                               data-index={i}
                               role="option"
                               aria-selected={selectedSlides.includes(i)}
-                              className={`thumb ${i === current ? 'active' : selectedSlides.includes(i) ? 'selected' : ''} ${s.hidden ? 'thumb-hidden' : ''}${isEntering ? ' thumb-entering' : ''}${thumbDragCls(i)}`}
-                              style={
-                                enterOrder !== undefined
-                                  ? { animationDelay: `${enterOrder * 40}ms` }
-                                  : undefined
-                              }
+                              className={`thumb ${i === current ? 'active' : selectedSlides.includes(i) ? 'selected' : ''} ${s.hidden ? 'thumb-hidden' : ''}${thumbDragCls(i)}`}
                               data-tip={s.hidden ? t('appThumbHiddenTitle') : undefined}
                               {...thumbDragProps(i)}
                               onClick={(e) => selectThumb(i, e)}
                               onContextMenu={(e) => openThumbMenu(i, e)}
                             >
-                              {isGeneratingSlide ? (
-                                <div
-                                  className="thumb-shimmer-skeleton"
-                                  style={thumbBox(s, thumbW)}
-                                  aria-label={t('aiThumbBuilding', { n: i + 1 })}
-                                >
-                                  <span className="thumb-shimmer-line is-title" />
-                                  <span className="thumb-shimmer-line is-body" />
-                                  <span className="thumb-shimmer-line is-short" />
-                                </div>
-                              ) : visibleThumbs.has(i) ? (
+                              {visibleThumbs.has(i) ? (
                                 <SlideThumb slide={s} images={images} width={thumbW} />
                               ) : (
                                 <div className="thumb-placeholder" style={thumbBox(s, thumbW)} />
@@ -4019,6 +4000,16 @@ export function App() {
                     </div>
                   )}
                   <div className="ruler-track">
+                    {showLayers && (
+                        <SlideLayerPreview slide={slide} images={images} onClose={closeLayers}
+                          onSelect={sourceId => {
+                            setEnteredGroupId(null)
+                            setAgentTextSelection(null)
+                            setSelectedIds([sourceId])
+                            closeLayers()
+                          }} />
+                    )}
+                    {!showLayers && !nativeDraftPreview && <SlidesStreamOverlay />}
                     {nativeDraftPreview && (
                       <NativeDraftPreview preview={nativeDraftPreview} onClose={() => setNativeDraftPreview(null)} />
                     )}
@@ -4061,8 +4052,6 @@ export function App() {
                         if (slideRailHasFocus()) (document.activeElement as HTMLElement).blur()
                       }}
                     >
-                      <div className="as-paper-merge" aria-hidden="true" />
-                      {!nativeDraftPreview && <SlidesStreamOverlay />}
                       {/* transform: scale() doesn't grow layout, so the scroll range ignores the
                     zoomed size and the left/top overflow becomes unreachable; the zoom-box
                     is sized to the scaled dimensions to give the scroller the real extent */}
@@ -4139,6 +4128,7 @@ export function App() {
                               }
                               onPlayMedia={(id) => void startMediaPlayback(id)}
                               onOpenContextTab={openContextTab}
+                              onEditChartData={openChartDataDialog}
                               onContextMenu={onCanvasContextMenu}
                               onMarqueeSelect={(ids) => {
                                 setAgentTextSelection(null)
@@ -4176,15 +4166,6 @@ export function App() {
                                         cell: { row: editingCell.row, col: editingCell.col },
                                       }
                                     : null
-                              }
-                              generationActivity={
-                                streamPreview || (deckProgress && !deckProgress.isDone)
-                                  ? {
-                                      active: true,
-                                      route: streamPreview?.route ?? deckProgress?.route,
-                                      stage: streamPreview?.stageKey ?? deckProgress?.currentStage,
-                                    }
-                                  : null
                               }
                             />
                             {showGrid && <div className="grid-overlay" />}
@@ -4379,7 +4360,7 @@ export function App() {
                                 slide={slide}
                                 images={images}
                                 items={animations}
-                                onDone={() => setAnimPreview(0)}
+                                onDone={endAnimationPreview}
                               />
                             )}
                             {hoverAnim && animPreview === 0 && (
@@ -4388,7 +4369,7 @@ export function App() {
                                 slide={slide}
                                 images={images}
                                 items={hoverAnim.items}
-                                onDone={() => setHoverAnim(null)}
+                                onDone={endHoverPreview}
                               />
                             )}
                             {cropTarget && (
@@ -4429,6 +4410,10 @@ export function App() {
                       ribbon/status Notes buttons hide/show it entirely. When
                       hidden, an invisible strip along the bottom edge stays
                       grabbable to pull the pane back out, like PPT's splitter. */}
+                  {path && slides.length > 0 &&
+                    <ResearchDemoGuide documentPath={path} currentSlide={current} onSelectSlide={setCurrent} />}
+                  {slides[current]?.partPath && <SlideEvidenceBar key={(path ?? '') + ':' + slides[current]!.partPath}
+                    partPath={slides[current]!.partPath!} />}
                   {!showNotes && (
                     <div className="notes-pull-zone" onMouseDown={(e) => startNotesDrag(e, 0)} />
                   )}
@@ -4513,7 +4498,7 @@ export function App() {
                     onSelect={setSelAnim}
                     onMove={moveAnimation}
                     onDelete={deleteAnimation}
-                    onPreview={() => setAnimPreview((n) => n + 1)}
+                    onPreview={startAnimationPreview}
                     onCollapse={() => setShowAnimPane(false)}
                   />
                 ) : showComments ? (
@@ -4542,6 +4527,17 @@ export function App() {
               {status && <span className="status-msg"> — {status}</span>}
             </div>
             <div className="status-right">
+              {slide && (viewMode === 'normal' || viewMode === 'outline') && (
+                <button ref={layerTrigger} type="button" className="deck-layer-toggle"
+                  data-testid="slide-layer-preview-toggle" aria-label={t('appLayerPreview')}
+                  title={t('appLayerPreview')} aria-pressed={showLayers}
+                  disabled={!!nativeDraftPreview || !!editing || !!editingCell || !!brushMode ||
+                    (slide.nodes.length === 0 && slide.background.kind !== 'image')}
+                  onClick={() => setLayerSlide(showLayers ? null : slide)}>
+                  <Layers size={16} aria-hidden="true" />
+                  <span>{t('appLayerPreview')}</span>
+                </button>
+              )}
               {hasDoc && (
                 <button
                   className={`status-notes-btn${showNotes ? ' on' : ''}`}
@@ -4606,7 +4602,7 @@ export function App() {
           onClose={() => setChartDataDialogOpen(false)}
           onConfirm={(categories, series) => {
             setChartDataDialogOpen(false)
-            void onEditChart({ categories, series })
+            void styleActions.onEditChart(ctxRef.current, { categories, series }, chartDataDialogInit.target)
           }}
         />
       )}

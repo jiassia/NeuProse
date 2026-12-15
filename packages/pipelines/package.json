@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./slides": "./src/slides/index.ts",
+    "./slides/speaking-plan": "./src/slides/speaking-plan.ts",
     "./slides/source-image-metadata": "./src/slides/source-image-metadata.ts",
     "./slides/layout-audit": "./src/slides/layout-audit.ts"
   },

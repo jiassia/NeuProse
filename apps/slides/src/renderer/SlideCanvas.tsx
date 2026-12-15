@@ -1,5 +1,4 @@
 import React, {
-  useCallback,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -69,17 +68,6 @@ import { isDuplicateDragModifier, isMac, isToggleModifier } from './platform-mod
 import { constrainAxis } from './drag-axis-lock'
 import { dblClickActionFor } from './dblclick-action'
 import type { ContextTab } from './components/context-tabs'
-import {
-  setChoreographyKonvaRuntime,
-  slideChoreography,
-  type EntranceTargetInput,
-} from './generation-choreography'
-import {
-  getSlidesStreamState,
-  subscribeSlidesStreamState,
-  type SlidesStreamPreviewState,
-} from './ai/SlidesStreamOverlay'
-
 type LumAlpha = { lum: number; alpha: number }
 
 function colorLumAlpha(color: string): LumAlpha | null {
@@ -267,6 +255,12 @@ export function selectionChromeColor(
   return dark ? CANVAS_COLORS.selection.darkBg : CANVAS_COLORS.selection.lightBg
 }
 
+function selectionHandleFill(stroke: string) {
+  return stroke === CANVAS_COLORS.selection.darkBg
+    ? CANVAS_COLORS.selection.lightBg
+    : CANVAS_COLORS.handleFill
+}
+
 const ROTATER_SIZE = 19
 let rotaterIcon: HTMLCanvasElement | null = null
 function getRotaterIcon(): HTMLCanvasElement {
@@ -385,6 +379,7 @@ interface Props {
   onPlayMedia?: (sourceId: string) => void
 
   onOpenContextTab?: (tab: ContextTab) => void
+  onEditChartData?: (sourceId: string) => void
 
   onContextMenu: (
     sourceId: string | null,
@@ -451,12 +446,6 @@ interface Props {
   ) => void
   onEditPointsVertex?: (vertex: number | null) => void
   onEditPointsDragging?: (dragging: boolean) => void
-
-  generationActivity?: {
-    active: boolean
-    route?: 'native' | 'image-guided' | undefined
-    stage?: string | undefined
-  } | null
 }
 
 export const CANVAS_BLEED = 160
@@ -767,6 +756,7 @@ export function SlideCanvas({
   onTableRowResize,
   onPlayMedia,
   onOpenContextTab,
+  onEditChartData,
   onContextMenu,
   images,
   editingText,
@@ -786,7 +776,6 @@ export function SlideCanvas({
   onEditPoints,
   onEditPointsVertex,
   onEditPointsDragging,
-  generationActivity,
   ref,
 }: Props) {
   const trRef = useRef<Konva.Transformer>(null)
@@ -1205,131 +1194,13 @@ export function SlideCanvas({
     return out
   }
 
-  const slideKey = slide.partPath ?? '__active_slide__'
-  const [streamState, setStreamState] = useState<SlidesStreamPreviewState | null>(() =>
-    getSlidesStreamState(),
-  )
-  useEffect(() => subscribeSlidesStreamState(setStreamState), [])
-
-  const prevSlideNodesRef = useRef<{ partPath: string | undefined; ids: Set<string> }>({
-    partPath: slide.partPath,
-    ids: new Set(slide.nodes.map((n) => n.id)),
-  })
-  const entranceNodeIds = new Set<string>()
-  const prevWasProgressive = Array.from(prevSlideNodesRef.current.ids).some((id) => id.startsWith('prog-'))
-  const nextHasProgressive = slide.nodes.some((n) => n.id.startsWith('prog-'))
-  if (prevSlideNodesRef.current.partPath === slide.partPath) {
-
-    const skipBulkCompiledSwap = prevWasProgressive && !nextHasProgressive
-    if (!skipBulkCompiledSwap) {
-      for (const n of slide.nodes) {
-        if (!prevSlideNodesRef.current.ids.has(n.id)) entranceNodeIds.add(n.id)
-      }
-    }
-  } else if ((generationActivity?.active || streamState) && nextHasProgressive) {
-
-    for (const n of slide.nodes) {
-      entranceNodeIds.add(n.id)
-    }
-  }
-
-  const pendingPictureEntranceRef = useRef<Set<string>>(new Set())
-  const pictureReady = (n: RenderNode) => {
-    const url = n.type === 'picture' ? (n as { dataUrl?: string }).dataUrl : undefined
-    return !url || images.has(url)
-  }
-  for (const n of slide.nodes) {
-    if (entranceNodeIds.has(n.id) && !pictureReady(n)) {
-      entranceNodeIds.delete(n.id)
-      pendingPictureEntranceRef.current.add(n.id)
-    }
-  }
-  for (const id of [...pendingPictureEntranceRef.current]) {
-    const n = slide.nodes.find((node) => node.id === id)
-    if (!n) pendingPictureEntranceRef.current.delete(id)
-    else if (pictureReady(n)) {
-      pendingPictureEntranceRef.current.delete(id)
-      entranceNodeIds.add(id)
-    }
-  }
-
-  const entranceTargetsRef = useRef<Map<string, { group: Konva.Group; node: RenderNode }>>(new Map())
-  const prevSlideKeyRef = useRef(slideKey)
-  const registerEntranceTarget = useCallback((node: RenderNode, group: Konva.Group | null) => {
-    if (group) {
-      entranceTargetsRef.current.set(node.id, { group, node })
-    } else {
-      entranceTargetsRef.current.delete(node.id)
-    }
-  }, [])
-  const interruptChoreography = useCallback(() => {
-    slideChoreography.cancelChoreographyForSlide(slideKey, true)
-  }, [slideKey])
-
-  useLayoutEffect(() => {
-    setChoreographyKonvaRuntime({
-      Tween: Konva.Tween,
-      Blur: Konva.Filters?.Blur,
-    })
-    if (prevSlideKeyRef.current !== slideKey) {
-      slideChoreography.cancelChoreographyForSlide(prevSlideKeyRef.current, true)
-      prevSlideKeyRef.current = slideKey
-    }
-    if (entranceNodeIds.size === 0) return
-    const batch: EntranceTargetInput[] = []
-    for (const id of entranceNodeIds) {
-      const target = entranceTargetsRef.current.get(id)
-      if (target) batch.push({ group: target.group, renderNode: target.node })
-    }
-    if (batch.length > 0) {
-      slideChoreography.scheduleEntrance(slideKey, batch, {
-        slideSize: { widthPx: slide.widthPx, heightPx: slide.heightPx },
-      })
-    }
-
-  }, [slide, slideKey, images])
-
-  useEffect(() => {
-    if (selectedIds.length > 0) {
-      slideChoreography.cancelChoreographyForSlide(slideKey, true)
-    }
-  }, [selectedIds, slideKey])
-
-  useEffect(() => {
-    slideChoreography.cancelChoreographyForSlide(slideKey, true)
-  }, [zoom, slideKey])
-
-  useEffect(() => () => slideChoreography.cancelChoreographyForAll(true), [])
-
-  useEffect(() => {
-    prevSlideNodesRef.current = {
-      partPath: slide.partPath,
-      ids: new Set(slide.nodes.map((n) => n.id)),
-    }
-  }, [slide])
-
-  const isRouteBReveal = Boolean(
-    (generationActivity?.active && generationActivity.route === 'image-guided') ||
-      streamState?.route === 'image-guided' ||
-      streamState?.isImageReveal,
-  )
-  const showRouteBReveal = Boolean(
-    isRouteBReveal && (generationActivity?.active || streamState || nextHasProgressive),
-  )
-  const showLightSheen = Boolean(
-    !showRouteBReveal && (generationActivity?.active || streamState || nextHasProgressive),
-  )
-
+  // Keep hit testing and selection handles at the committed geometry on every edit.
   return (
-    <>
     <Stage
       ref={stageRef}
       width={slide.widthPx + CANVAS_BLEED * 2}
       height={slide.heightPx + CANVAS_BLEED * 2}
-      onWheel={interruptChoreography}
-      onTouchStart={interruptChoreography}
       onMouseDown={(e) => {
-        interruptChoreography()
 
         if (drawMode) {
           if (e.evt.button !== 0) return
@@ -1451,9 +1322,6 @@ export function SlideCanvas({
           <NodeView
             key={n.id}
             node={n}
-            animateEntrance={entranceNodeIds.has(n.id)}
-            onEntranceMount={registerEntranceTarget}
-            onInterruptChoreography={interruptChoreography}
             onSelect={onSelect}
             onEditText={onEditText}
             onTransform={commitGesture}
@@ -1462,6 +1330,7 @@ export function SlideCanvas({
             onEditTableCell={onEditTableCell}
             onPlayMedia={onPlayMedia}
             onOpenContextTab={onOpenContextTab}
+            onEditChartData={onEditChartData}
             onDragGuides={(g, sp) => {
               setGuides(g)
               setSpacing(sp ?? [])
@@ -1755,7 +1624,7 @@ export function SlideCanvas({
           centeredScaling={ctrlHeld && !isMac}
           borderStroke={selStroke}
           anchorStroke={selStroke}
-          anchorFill={CANVAS_COLORS.handleFill}
+          anchorFill={selectionHandleFill(selStroke)}
 
           borderStrokeWidth={hairline}
           anchorStrokeWidth={hairline}
@@ -1874,9 +1743,6 @@ export function SlideCanvas({
         )}
       </Layer>
     </Stage>
-    {showLightSheen && <div className="slides-canvas-sheen" aria-hidden="true" />}
-    {showRouteBReveal && <div className="slides-route-b-reveal" aria-hidden="true" />}
-    </>
   )
 }
 
@@ -1952,7 +1818,7 @@ function ConnectorEndpointHandles({
       x={p.x}
       y={p.y}
       radius={4.5 / z}
-      fill={CANVAS_COLORS.handleFill}
+      fill={selectionHandleFill(stroke)}
       stroke={stroke}
       strokeWidth={1.5 * hairline}
       hitStrokeWidth={12 / z}
@@ -2031,6 +1897,7 @@ interface NodeProps {
   onEditTableCell: Props['onEditTableCell']
   onPlayMedia?: Props['onPlayMedia']
   onOpenContextTab?: Props['onOpenContextTab']
+  onEditChartData?: Props['onEditChartData']
   onDragGuides: (g: Guide[], spacing?: SpacingIndicator[]) => void
 
   gestureCancelRef?: React.MutableRefObject<boolean>
@@ -2064,12 +1931,6 @@ interface NodeProps {
   selStroke?: string
 
   selHairline?: number
-
-  animateEntrance?: boolean
-
-  onEntranceMount?: (node: RenderNode, group: Konva.Group | null) => void
-
-  onInterruptChoreography?: () => void
 }
 
 const PREVIEW_THROTTLE_MS = 50
@@ -2082,6 +1943,7 @@ function NodeView({
   onEditTableCell,
   onPlayMedia,
   onOpenContextTab,
+  onEditChartData,
   onDragGuides,
   gestureCancelRef,
   onTransformCancel,
@@ -2102,25 +1964,12 @@ function NodeView({
   suppressClickRef,
   selStroke = CANVAS_COLORS.selection.lightBg,
   selHairline,
-  animateEntrance,
-  onEntranceMount,
-  onInterruptChoreography,
 }: NodeProps) {
   const { t } = useI18n()
 
   const hidePhPrompts = useSyncExternalStore(subscribeHidePhPrompts, getHidePhPrompts)
   const { box } = node
   const groupRef = useRef<Konva.Group>(null)
-
-  useLayoutEffect(() => {
-    if (!animateEntrance || !onEntranceMount) return
-    const g = groupRef.current
-    if (!g) return
-    onEntranceMount(node, g)
-    return () => {
-      onEntranceMount(node, null)
-    }
-  }, [animateEntrance, node, onEntranceMount])
 
   const boxRef = useRef({ w: box.w, h: box.h })
   const transformingRef = useRef(false)
@@ -2147,63 +1996,6 @@ function NodeView({
     if (g && dragPosRef.current && g.isDragging()) g.position(dragPosRef.current)
   })
   useEffect(() => () => dupKeyCleanupRef.current?.(), [])
-
-  const suppressNextTweenRef = useRef(false)
-  const layoutTweenRef = useRef<Konva.Tween | null>(null)
-  const prevBoxRef = useRef({
-    id: node.id,
-    ...boxPivotProps(box),
-    w: box.w,
-    h: box.h,
-  })
-  useLayoutEffect(() => {
-    const g = groupRef.current
-    const target = { id: node.id, ...boxPivotProps(box), w: box.w, h: box.h }
-    const prev = prevBoxRef.current
-    prevBoxRef.current = target
-    if (!g) return
-    if (prev.id !== target.id || suppressNextTweenRef.current || transformingRef.current || dragPosRef.current || g.isDragging()) {
-      suppressNextTweenRef.current = false
-      return
-    }
-    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      return
-    }
-    const moved =
-      Math.abs(prev.x - target.x) > 0.5 ||
-      Math.abs(prev.y - target.y) > 0.5 ||
-      Math.abs(prev.w - target.w) > 0.5 ||
-      Math.abs(prev.h - target.h) > 0.5 ||
-      Math.abs(prev.rotation - target.rotation) > 0.2
-    if (!moved) return
-    const ratioX = prev.w / Math.max(1, target.w)
-    const ratioY = prev.h / Math.max(1, target.h)
-    if (ratioX < 0.25 || ratioX > 4 || ratioY < 0.25 || ratioY > 4) return
-    layoutTweenRef.current?.destroy()
-    g.setAttrs({
-      x: prev.x,
-      y: prev.y,
-      rotation: prev.rotation,
-      scaleX: target.scaleX * ratioX,
-      scaleY: target.scaleY * ratioY,
-    })
-    const tween = new Konva.Tween({
-      node: g,
-      x: target.x,
-      y: target.y,
-      rotation: target.rotation,
-      scaleX: target.scaleX,
-      scaleY: target.scaleY,
-      duration: 0.3,
-      easing: Konva.Easings.EaseOut,
-    })
-    layoutTweenRef.current = tween
-    tween.play()
-    return () => {
-      tween.destroy()
-      if (layoutTweenRef.current === tween) layoutTweenRef.current = null
-    }
-  }, [node.id, box.x, box.y, box.w, box.h, box.rotationDeg, box.flipH, box.flipV])
 
   useEffect(() => {
     const g = groupRef.current
@@ -2254,7 +2046,6 @@ function NodeView({
       setStageCursor(e, !draggable ? '' : editable && clickOnText() ? 'text' : 'move'),
     onMouseLeave: (e: Konva.KonvaEventObject<MouseEvent>) => setStageCursor(e, ''),
     onClick: (e: Konva.KonvaEventObject<MouseEvent>) => {
-      onInterruptChoreography?.()
       if (suppressClickRef?.current) {
         suppressClickRef.current = false
         return
@@ -2264,15 +2055,15 @@ function NodeView({
       const additive = isToggleModifier(e.evt)
       onSelect(node.sourceId, additive)
 
-      if (!additive && editable && clickOnText())
+      // A formula opens a modal on double-click. Opening it on the first click
+      // would send the second click to the modal backdrop instead of the canvas.
+      if (!additive && editable && !node.mathParagraphs && clickOnText())
         onEditText(node.sourceId, { x: e.evt.clientX, y: e.evt.clientY })
     },
     onTap: () => {
-      onInterruptChoreography?.()
       onSelect(node.sourceId)
     },
     onDragStart: (e: Konva.KonvaEventObject<DragEvent>) => {
-      onInterruptChoreography?.()
       dragPosRef.current = null
 
       setStageCursor(e, 'move')
@@ -2349,7 +2140,6 @@ function NodeView({
       )
     },
     onDragEnd: (e: Konva.KonvaEventObject<DragEvent>) => {
-      suppressNextTweenRef.current = true
       dupKeyCleanupRef.current?.()
       dragPosRef.current = null
       setDupDrag(false)
@@ -2386,8 +2176,6 @@ function NodeView({
       )
     },
     onTransformStart: () => {
-      onInterruptChoreography?.()
-      suppressNextTweenRef.current = true
       transformingRef.current = true
       lastPreviewRef.current = 0
       previewSentRef.current = false
@@ -2420,7 +2208,6 @@ function NodeView({
       )
     },
     onTransformEnd: (e: Konva.KonvaEventObject<Event>) => {
-      suppressNextTweenRef.current = true
       transformingRef.current = false
       gesturePosRef.current = null
       const t = e.target
@@ -2479,6 +2266,7 @@ function NodeView({
               onEditTableCell={onEditTableCell}
               onPlayMedia={onPlayMedia}
               onOpenContextTab={onOpenContextTab}
+              onEditChartData={onEditChartData}
               onDragGuides={onDragGuides}
               gestureCancelRef={gestureCancelRef}
               onTransformCancel={onTransformCancel}
@@ -2554,6 +2342,10 @@ function NodeView({
     else if (action.kind === 'enterGroup') onGroupDblClick(e)
     else if (action.kind === 'editCell') onEditTableCell(node.sourceId, cell!.row, cell!.col)
     else if (action.kind === 'playMedia') onPlayMedia!(node.sourceId)
+    else if (action.kind === 'editChart') {
+      onOpenContextTab?.('chartDesign')
+      onEditChartData?.(node.sourceId)
+    }
     else onOpenContextTab?.(action.tab)
   }
 
@@ -2597,8 +2389,10 @@ function NodeView({
             hitStrokeWidth={(2 * EDGE_GRIP_PX) / Math.max(zoom, 0.1)}
           />
         )}
-        {/* group children don't take hits (listening=false); add a transparent hit area so the whole group can be selected/dragged */}
-        {node.type === 'group' && <Rect width={box.w} height={box.h} fill="transparent" />}
+        {/* Math glyphs render without hit testing; sparse charts and groups also have unpainted interiors. */}
+        {(node.type === 'group' || node.type === 'chart' ||
+          ((node.type === 'shape' || node.type === 'text') && !!node.mathParagraphs)) &&
+          <Rect width={box.w} height={box.h} fill="transparent" />}
         <NodeBody
           node={node}
           images={images}

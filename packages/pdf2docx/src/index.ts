@@ -1,3 +1,4 @@
+export { cropPaperRegion, type PaperRegion } from './paper-region'
 import { extractIrDocument, isScannedDocument, type ConvertOptions } from './pipeline'
 import type { PageResult } from './pipeline'
 import { rebuildDocx } from './rebuild'

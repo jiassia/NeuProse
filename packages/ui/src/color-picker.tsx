@@ -248,7 +248,7 @@ export function ColorPicker({
             aria-label={cell.title}
             className={`gcp-swatch ${selected ? 'selected' : ''}`}
             title={cell.title}
-            style={{ background: `#${cell.hex}` }}
+            style={{ backgroundColor: `#${cell.hex}` }}
             onMouseDown={(e) => e.preventDefault()}
             onFocus={() => setFocusPos(pos)}
             onKeyDown={(e) => moveFocus(e, r, c)}

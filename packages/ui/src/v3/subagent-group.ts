@@ -1,3 +1,5 @@
+import type { Lang } from '@neuprose/i18n'
+import { tV3Panel } from './i18n/strings-panel'
 import type { SubagentTask } from './types'
 import { subagentTokenTotal } from './subagent-format'
 import { formatToolDisplay } from './tool-summary'
@@ -53,24 +55,16 @@ export function sortSubagentsForDisplay(subs: readonly SubagentTask[]): Subagent
   })
 }
 
-function latestStepLabel(sub: SubagentTask): string | undefined {
-  const calls = sub.toolCalls ?? []
-  for (let i = calls.length - 1; i >= 0; i--) {
-    const call = calls[i]!
-    if (call.phase === 'running' || call.phase === 'preparing')
-      return formatToolDisplay({
-        name: call.toolName,
-        running: true,
-        arguments: call.argsSummary,
-        argumentsStreaming: call.phase === 'preparing',
-      }).label
-  }
-  return sub.progressText || undefined
+export function childToolLabel(name: string, display: ReturnType<typeof formatToolDisplay>, lang: Lang): string {
+  if (lang === 'zh') return display.label
+  const category = name === 'read_file' ? 'read' : display.category
+  return tV3Panel(lang, `subagentTool_${category}`)
 }
 
 export function summarizeSubagentGroup(
   subs: readonly SubagentTask[],
   nowMs: number,
+  lang: Lang = 'zh',
 ): SubagentGroupSummary {
   const counts: Record<SubagentBucket, number> = {
     running: 0,
@@ -93,8 +87,11 @@ export function summarizeSubagentGroup(
     const e = bucket === 'running' || bucket === 'starting' ? nowMs : Date.parse(sub.endedAt ?? '')
     if (Number.isFinite(e)) end = Math.max(end, e)
     if (bucket === 'running') {
-      const at = Date.parse(sub.activeTurnStartedAt ?? sub.startedAt ?? '') || 0
-      const label = latestStepLabel(sub)
+      const call = sub.toolCalls?.findLast(step => step.phase === 'running' || step.phase === 'preparing')
+      const at = Math.max(Date.parse(call?.startedAt ?? '') || 0, Date.parse(sub.activeTurnStartedAt ?? '') || s || 0)
+      const label = call ? childToolLabel(call.toolName, formatToolDisplay({
+        name: call.toolName, running: true, arguments: call.argsSummary, argumentsStreaming: call.phase === 'preparing',
+      }), lang) : sub.progressText
       if (label && at >= latestAt) {
         latestAt = at
         latest = { name: subagentDisplayName(sub), label }

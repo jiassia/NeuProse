@@ -7,7 +7,7 @@ import {
   type Watermark,
   type WatermarkSpec,
 } from '@neuprose/docx-engine'
-import { Dropdown } from '@neuprose/ui'
+import { ComboBox, Dropdown } from '@neuprose/ui'
 import { useI18n } from '../i18n/locale'
 import { fontFamiliesFor } from '../font-list'
 import { hfWashoutFilter, wordArtSvgMarkup } from '../editor/hf-dom'
@@ -310,21 +310,11 @@ export function WatermarkDialog({
             </label>
             <div className="wm-fields" aria-disabled={!textOn}>
               <div className="wm-row">
-                <input
-                  type="text"
-                  list="wm-text-presets"
-                  disabled={!textOn}
-                  value={text}
-                  placeholder={t('ribbonWatermarkPh')}
-                  onChange={(e) => setText(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && submit()}
-                  autoFocus={textOn}
+                <ComboBox type="text" suggestions={presets} aria-label={t('ribbonWatermarkText')}
+                  disabled={!textOn} value={text} placeholder={t('ribbonWatermarkPh')}
+                  onValueChange={setText} autoFocus={textOn}
+                  onKeyDown={e => e.key === 'Enter' && !e.nativeEvent.isComposing && submit()}
                 />
-                <datalist id="wm-text-presets">
-                  {presets.map((p) => (
-                    <option key={p} value={p} />
-                  ))}
-                </datalist>
               </div>
               <div className="wm-row">
                 <span className="wm-label">{t('ribbonWatermarkFont')}</span>

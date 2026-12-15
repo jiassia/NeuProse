@@ -12,6 +12,7 @@ export async function homeFormatCopy(command: HomeFormatCopy, isRoot: (path: str
   const { root, path, output, version } = command
   if (typeof root !== 'string' || !isAbsolute(root) || !isRoot(root) ||
       [path, output].some(p => typeof p !== 'string' || !p || isAbsolute(p) ||
+        // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
         p.split(/[\\/]/).some(part => !part || part.startsWith('.') || /[<>:"|?*\x00-\x1f]/.test(part))))
     throw new Error('Choose a manuscript and a new filename within the workspace.')
   const policy = createAccessPolicy({ authorizedRoots: () => [root] })

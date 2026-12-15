@@ -136,7 +136,9 @@ export function addReplyToCommentRange(editor: Editor, parentId: string, newId: 
     tr.addMark(pos, pos + node.nodeSize, markType.create({ ids: merged.join(' ') }))
   })
   if (found && tr.steps.length > 0) editor.view.dispatch(tr)
-  return found
+  // Imported cross-paragraph ranges use paragraph endpoints. Their replies
+  // inherit the parent thread's anchor through the comment relationship.
+  return found || hasCommentRange(editor, parentId)
 }
 
 export interface CommentAnchor {

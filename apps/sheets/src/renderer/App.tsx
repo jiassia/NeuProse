@@ -58,7 +58,6 @@ import {
 } from '@neuprose/xlsx-gateway/gateway/xlsx-protection-hash'
 import { applyChangePlan, planFromOps, type OpExecutorContext } from './op-executor'
 import { installSheetsMcpBridge, type McpSheetHandlers } from './mcp-bridge'
-import { installSheetsStreamPreview } from './ai/live-stream-preview'
 import { renameChartRefsForSheet } from './workbook-ops'
 import {
   proposeOperations as proposeOperationsImpl,
@@ -139,7 +138,6 @@ import { type WorkbookOperation } from '@neuprose/xlsx-gateway/domain/workbook-d
 import {
   columnLabel,
   parseAddress,
-  parseRange,
   rangeCellCount,
 } from '@neuprose/xlsx-gateway/domain/cell-address'
 import { aggregateWorkbookRange } from './ai/aggregate-range'
@@ -352,6 +350,7 @@ import { installCellFilenameFunction } from './cell-function'
 import { installRightToLeftCommand, refreshSheetRender, sheetIsRightToLeft } from './sheet-rtl-view'
 import { installFormulaLexerFix } from './formula-lexer-fix'
 import { installErrorValueAlignment } from './error-value-align'
+import { installTableFillDisplay } from './table-fill-display'
 import { installFormulaNewlineDisplay } from './formula-newline-display'
 import { installCfDisplayKeyCompare } from './cf-duplicate-key'
 import { installCfFormulaFold } from './cf-formula-fold'
@@ -661,7 +660,7 @@ export function App({
   const visualViewportKeyRef = useRef('')
   const demoVisualDisposablesRef = useRef<{ dispose(): void }[]>([])
   const demoVisualInstallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const [preview, setPreview] = useState<ChangePlan | null>(null)
+  const [, setPreview] = useState<ChangePlan | null>(null)
   const [_revision, setRevision] = useState(0)
   const [workbookFile, setWorkbookFile] = useState<WorkbookFile | null>(null)
 
@@ -796,6 +795,12 @@ export function App({
   }
   const [changeWorkbookPasswordOpen, setChangeWorkbookPasswordOpen] = useState(false)
   const [message, setMessage] = useState('')
+  const [agentEdit, setAgentEdit] = useState<{ location: string } | null>(null)
+  useEffect(() => {
+    if (!agentEdit) return
+    const timer = window.setTimeout(() => setAgentEdit(null), 3600)
+    return () => window.clearTimeout(timer)
+  }, [agentEdit])
   const sheetTabActions = useMemo(
     () => createSheetTabActions({ univerRef, lazyWorkbookRef, notify: setMessage }),
     [],
@@ -1333,6 +1338,7 @@ export function App({
       },
       isEditing: () => editingCellRef.current,
       changed: setPendingEdits,
+      cellsCommitted: (location) => setAgentEdit({ location }),
       captureSavePayload: () => captureWorkbookSaveRequest(nativeSaveContextRef.current()).request,
       saveGate: saveGateRef.current,
       forceDirty: () => checkpointDirtyRef.current,
@@ -1737,6 +1743,7 @@ export function App({
       () => lazyWorkbookRef.current?.file.date1904 === true,
     )
     const errorAlignDisposable = installErrorValueAlignment(runtime)
+    const tableFillDisposable = installTableFillDisplay(runtime)
 
     const cellFilenameDisposable = installCellFilenameFunction(runtime, () => {
       const file = lazyWorkbookRef.current?.file
@@ -1926,6 +1933,7 @@ export function App({
       runtime.univerAPI.Event.SheetEditStarted,
       () => {
         editingCellRef.current = true
+        document.getElementById('univer-container')?.classList.add('sheet-cell-editing')
         syncCellEditorPending()
       },
     )
@@ -1933,6 +1941,7 @@ export function App({
       runtime.univerAPI.Event.SheetEditEnded,
       () => {
         editingCellRef.current = false
+        document.getElementById('univer-container')?.classList.remove('sheet-cell-editing')
         syncCellEditorPending()
       },
     )
@@ -2060,6 +2069,25 @@ export function App({
         // Invalidate frozen quotes on the same persisted edits that the journal records.
         clearAiScope()
         const state = lazyWorkbookRef.current
+        if (event.id === SET_RIGHT_TO_LEFT_MUTATION) {
+          const rtl = event.params as
+            | { unitId?: string; subUnitId?: string; rightToLeft?: number }
+            | undefined
+          const workbook = runtime.univerAPI.getActiveWorkbook()
+          if (!workbook || rtl?.unitId !== workbook.getId() || !rtl?.subUnitId ||
+              rtl.rightToLeft === undefined) return
+          const rightToLeft = rtl.rightToLeft === 1
+          if (state && rtl.unitId === `file-${state.file.sha256}` &&
+              !isSheetRemoved(state.editJournal, rtl.subUnitId)) {
+            recordPageSetup(state.editJournal, rtl.subUnitId, { rightToLeft })
+            setPendingEdits(journalSize(state.editJournal))
+          }
+          if (workbook.getActiveSheet()?.getSheetId() === rtl.subUnitId) {
+            refreshSheetRender(runtime, rtl.subUnitId)
+            setMessage(t(rightToLeft ? 'appRightToLeftOn' : 'appRightToLeftOff'))
+          }
+          return
+        }
         if (!state) {
 
           if (event.id === SET_RANGE_VALUES_MUTATION) {
@@ -2342,22 +2370,6 @@ export function App({
             })
             setPendingEdits(journalSize(state.editJournal))
           }
-          return
-        }
-        if (event.id === SET_RIGHT_TO_LEFT_MUTATION) {
-
-          const rtl = event.params as { subUnitId?: string; rightToLeft?: number } | undefined
-          if (
-            rtl?.subUnitId &&
-            rtl.rightToLeft !== undefined &&
-            !isSheetRemoved(state.editJournal, rtl.subUnitId)
-          ) {
-            recordPageSetup(state.editJournal, rtl.subUnitId, {
-              rightToLeft: rtl.rightToLeft === 1,
-            })
-            setPendingEdits(journalSize(state.editJournal))
-          }
-          refreshSheetRender(runtime)
           return
         }
         if (event.id === SET_ZOOM_OPERATION || event.id === SET_ZOOM_COMMAND) {
@@ -2988,6 +3000,7 @@ export function App({
       functionProbeDisposable.dispose()
       numberFormatFixDisposable.dispose()
       errorAlignDisposable.dispose()
+      tableFillDisposable.dispose()
       cellFilenameDisposable.dispose()
       rateFallbackDisposable.dispose()
       ifsEmptySetDisposable.dispose()
@@ -3027,6 +3040,8 @@ export function App({
       zoomDisposable.dispose()
       editStartDisposable.dispose()
       editEndDisposable.dispose()
+      editingCellRef.current = false
+      gridHost?.classList.remove('sheet-cell-editing')
       sheetDisposable.dispose()
       editDisposable.dispose()
       calcEndDisposable.dispose()
@@ -3053,8 +3068,6 @@ export function App({
       univerRef.current = null
     }
   }, [])
-
-  useEffect(() => installSheetsStreamPreview(() => univerRef.current), [])
 
   useEffect(() => {
     crossHighlightRef.current?.setVisible(crossHighlightVisible)
@@ -3826,6 +3839,7 @@ export function App({
       ),
     }
     const cellCounts = workbookCellCounts(selected.sheets)
+    setAgentEdit(null)
     setWorkbookFile(selected)
 
     resetCalculationMode(univerRef.current)
@@ -4749,6 +4763,11 @@ export function App({
         selectionFormat={selectionFormat}
         formatPainterActive={formatPainterActive}
         statusMessage={openingWorkbook ? t('appOpeningWorkbook') : message}
+        agentEditMessage={
+          !openingWorkbook && agentEdit
+            ? t('appAgentCellsUpdated', { range: agentEdit.location })
+            : ''
+        }
         emptyCsvNotice={emptyCsvNotice}
         onOpenWorkbook={() => void handleInspectWorkbook()}
         onDismissEmptyCsvNotice={() => setEmptyCsvNotice(false)}

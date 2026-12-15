@@ -31,6 +31,7 @@ export const INSTRUCTIONS = [
   ABOUT,
   'Paths are absolute, or relative to the working directory the server was started in. Only search, image and media send data off the machine, to the provider configured in Neuprose.',
   ...WORKFLOW,
+  'A research presentation from saved local sources: call research_slides with a project directory or selected inputs, then research_verify with the returned source_root. Return both the editable PPTX and its source manifest.',
   'A file open in a Neuprose tab is not written unless force is set. Do not call open unless the user asks to see the file.',
   'For a user-requested Agent task in an already open document use agent_start, then agent_status. These tools use the app RuntimeRouter and live model; preserve request_id on uncertain delivery. agent_start acknowledgement does not mean completed or saved. Agent task tools are local-only.',
 ].join('\n')

@@ -170,7 +170,7 @@ function dependencies(text: string): { files: Dependency[]; dynamic: boolean } {
     else if (raw) tokens.lastIndex = next + raw.length
     if (!raw) { if (!packageCommand) dynamic = true; continue }
     for (const target of raw.split(',').map((value) => value.trim())) {
-      if (!target || /[\\{}#$%~]|^[\/]|^[a-z]:/i.test(target)) { if (!packageCommand) dynamic = true; continue }
+      if (!target || /[\\{}#$%~]|^[/]|^[a-z]:/i.test(target)) { if (!packageCommand) dynamic = true; continue }
       files.push({ target, package: packageCommand })
     }
   }

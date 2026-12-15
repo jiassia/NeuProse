@@ -1,4 +1,5 @@
 import React from 'react'
+import { publishSheetsStreams } from './SheetsStreamOverlay'
 import {
   AiV3RuntimePanel,
   AiModelPicker,
@@ -8,7 +9,6 @@ import {
 } from '@neuprose/ui'
 import { useI18n } from '../i18n/locale'
 import { SHEET_NAV_SCHEME } from './sheet-nav'
-import { publishSheetsStreams } from './SheetsStreamOverlay'
 import { type AiScopeQuoteData, type AiTokenUsageView } from '@neuprose/ui'
 
 import { type AttachmentMeta } from '../../shared/desktop-api'
@@ -71,6 +71,7 @@ export function AiChatPanel(
   props: AiV3RuntimePanelProps & { isOpen: boolean; onCitation?: (href: string) => void },
 ) {
   const { lang } = useI18n()
+  React.useEffect(() => () => publishSheetsStreams([]), [])
   return (
     <AiV3RuntimePanel
       {...props}

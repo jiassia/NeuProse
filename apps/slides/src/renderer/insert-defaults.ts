@@ -1,3 +1,4 @@
+import type { RenderSlide } from '@neuprose/pptx-render'
 import { PX_PER_INCH } from './app-constants'
 
 const PX_PER_PT = PX_PER_INCH / 72
@@ -30,9 +31,26 @@ export function equationInsertFrame(slide: SlideSize): InsertFrame {
   return centered(slide, box, box)
 }
 
-export function graphicFrameInsertFrame(slide: SlideSize): InsertFrame {
+export function graphicFrameInsertFrame(
+  slide: SlideSize & Partial<Pick<RenderSlide, 'nodes'>>,
+): InsertFrame {
   const w = Math.round((slide.widthPx * 2) / 3)
-  return centered(slide, w, Math.round((w * 2) / 3))
+  const frame = centered(slide, w, Math.round((w * 2) / 3))
+  // Reserve occupied header and footer bands, preserving the default on blank slides.
+  let top = 0
+  let bottom = slide.heightPx
+  const gap = Math.round(slide.heightPx * 0.025)
+  for (const node of slide.nodes ?? []) {
+    if ((node.type !== 'text' && node.type !== 'shape') || !node.text?.lines.length) continue
+    const b = node.box
+    if (b.x >= frame.x + w || b.x + b.w <= frame.x) continue
+    if (b.y + b.h <= slide.heightPx * 0.3) top = Math.max(top, b.y + b.h + gap)
+    if (b.y >= slide.heightPx * 0.85) bottom = Math.min(bottom, b.y - gap)
+  }
+  if (top <= frame.y && bottom >= frame.y + frame.h) return frame
+  const h = Math.min(frame.h, Math.floor(bottom - top))
+  const fitted = centered(slide, Math.round((w * h) / frame.h), h)
+  return { ...fitted, y: Math.round(top + (bottom - top - h) / 2) }
 }
 
 export function zoomInsertFrame(slide: SlideSize): InsertFrame {

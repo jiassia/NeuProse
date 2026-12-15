@@ -237,7 +237,7 @@ export class FontCache {
         try { await fs.rm(temporary, { recursive: true, force: true }) }
         catch { throw new Error('Could not clear the temporary font cache') }
       } else if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-        throw new Error('The temporary font cache directory already exists')
+        throw new Error('The temporary font cache directory already exists', { cause: error })
       }
       return false
     }

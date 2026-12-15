@@ -1,8 +1,9 @@
+import { applyChromeTheme } from '@neuprose/ui'
 import { createRoot } from 'react-dom/client'
 import { htmlDir, htmlLang, type Lang } from '@neuprose/i18n'
 import App from './App'
 import { LocaleProvider } from './i18n/locale'
-import type { DocTheme, UiTheme } from '../shared/ipc'
+import type { DocTheme } from '../shared/ipc'
 import '@neuprose/ui/tokens.css'
 import '@neuprose/ui/screentip.css'
 import '@neuprose/ui/ai-model-picker.css'
@@ -28,10 +29,6 @@ import type { MarkdownTheme } from '../shared/markdown-theme'
 
 installScreenTips()
 
-function applyTheme(theme: UiTheme): void {
-  if (theme === 'system') document.documentElement.removeAttribute('data-theme')
-  else document.documentElement.setAttribute('data-theme', theme)
-}
 
 function applyMarkdownTheme(theme: MarkdownTheme): void {
 
@@ -54,10 +51,10 @@ void (async () => {
   ])
   document.documentElement.lang = htmlLang(lang as Lang)
   document.documentElement.dir = htmlDir(lang)
-  applyTheme(theme)
+  applyChromeTheme(theme)
   applyDocumentTheme(docTheme ?? 'follow')
   applyMarkdownTheme(mdTheme)
-  window.markdownApi.onThemeChanged(applyTheme)
+  window.markdownApi.onThemeChanged(applyChromeTheme)
   window.markdownApi.onDocumentThemeChanged?.(applyDocumentTheme)
   await window.markdownApi
     ?.getAiPanelPrefs?.()

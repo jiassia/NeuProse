@@ -3,7 +3,7 @@ import type { zh } from './zh'
 export const zhTW = {
   title: 'AI 自動排版',
   template: '情境範本',
-  research: '中文研究稿 · 段落規則（試用）',
+  research: '中文長文件 · 段落規則（試用）',
   official: '短公文 · 段落規則（試用）',
   scope: '修改範圍',
   document: '全文',

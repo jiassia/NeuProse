@@ -3,6 +3,7 @@ import { CliError, EXIT } from './result'
 export interface ParsedArgs {
   positionals: string[]
   flags: Record<string, string | true>
+  repeatedFlags?: Record<string, (string | true)[]>
 }
 
 export function parseArgs(
@@ -10,7 +11,15 @@ export function parseArgs(
   booleans: ReadonlySet<string> = new Set(),
 ): ParsedArgs {
   const positionals: string[] = []
-  const flags: Record<string, string | true> = {}
+  const flags: Record<string, string | true> = Object.create(null)
+  const repeatedFlags: Record<string, (string | true)[]> = Object.create(null)
+  const setFlag = (key: string, value: string | true) => {
+    if (Object.hasOwn(flags, key)) {
+      const occurrences = repeatedFlags[key] ?? (repeatedFlags[key] = [flags[key]!])
+      occurrences.push(value)
+    }
+    flags[key] = value
+  }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === '--') {
@@ -18,7 +27,7 @@ export function parseArgs(
       break
     }
     if (arg === '-h') {
-      flags.help = true
+      setFlag('help', true)
       continue
     }
     if (!arg.startsWith('--') || arg.length === 2) {
@@ -38,19 +47,19 @@ export function parseArgs(
           { reason: 'invalid_argument' },
         )
       }
-      flags[key] = value
+      setFlag(key, value)
       continue
     }
     const key = arg.slice(2)
     const next = argv[i + 1]
     if (!booleans.has(key) && next !== undefined && !next.startsWith('--')) {
-      flags[key] = next
+      setFlag(key, next)
       i++
     } else {
-      flags[key] = true
+      setFlag(key, true)
     }
   }
-  return { positionals, flags }
+  return Object.keys(repeatedFlags).length ? { positionals, flags, repeatedFlags } : { positionals, flags }
 }
 
 export function flagString(args: ParsedArgs, name: string): string | undefined {

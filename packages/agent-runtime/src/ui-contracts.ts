@@ -1,7 +1,40 @@
 export const AGENT_UI_CHANNELS = {
   invoke: 'neuprose:runtime:invoke',
   event: 'neuprose:runtime:event',
+  pasteImage: 'neuprose:runtime:paste-image',
 } as const
+
+export const AGENT_ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024
+export const AGENT_ATTACHMENT_MAX_FILES = 32
+export interface AgentAttachmentFile {
+  name: string
+  bytes: Uint8Array
+}
+
+export function isAgentAttachmentBatch(files: unknown): files is AgentAttachmentFile[] {
+  if (!Array.isArray(files) || !files.length || files.length > AGENT_ATTACHMENT_MAX_FILES ||
+      Object.keys(files).length !== files.length) return false
+  let total = 0, retained = 0
+  const buffers = new Set<ArrayBuffer>()
+  for (const file of files) {
+    if (!file || typeof file !== 'object' || Array.isArray(file) ||
+        !Object.hasOwn(file, 'name') || !Object.hasOwn(file, 'bytes') || Object.keys(file).length !== 2) return false
+    const { name, bytes } = file
+    if (typeof name !== 'string' || !name || name.length > 255 || name.trim() !== name || name.endsWith('.') ||
+        /[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(name) ||
+        /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$) *(?:\.|$)/i.test(name)) return false
+    if (!(bytes instanceof Uint8Array) || !ArrayBuffer.isView(bytes) ||
+        !(bytes.buffer instanceof ArrayBuffer) || !bytes.byteLength) return false
+    total += bytes.byteLength
+    // IPC can clone the entire backing store of a short subarray.
+    if (!buffers.has(bytes.buffer)) {
+      buffers.add(bytes.buffer)
+      retained += bytes.buffer.byteLength
+    }
+    if (total > AGENT_ATTACHMENT_MAX_BYTES || retained > AGENT_ATTACHMENT_MAX_BYTES) return false
+  }
+  return true
+}
 
 export type AgentDocumentKind = 'docs' | 'slides' | 'sheets' | 'markdown' | 'pdf' | 'latex'
 export interface AgentDocumentProjection {
@@ -67,6 +100,7 @@ export type AgentRunStatus =
   | 'interrupted'
   | 'unknown'
 export interface AgentTaskProjection {
+  runtimePhase?: 'preparing' | 'waiting' | 'generating' | 'retrying' | 'verifying'
   taskId: string
   runId: string
   parentTaskId?: string
@@ -280,7 +314,13 @@ export interface AgentRuntimeSnapshot {
     title: string
     kind: string
     status: 'active' | 'revoked' | 'expired'
-    attachment?: { name: string; size: number; image: boolean; runId?: string }
+    attachment?: {
+      name: string
+      size: number
+      image: boolean
+      runId?: string
+      parseStatus?: 'ready' | 'no-text' | 'unsupported' | 'failed'
+    }
   }[]
   legacyHistories?: { resourceId: string; title: string; readOnly: true; sourceHash: string }[]
   cursor?: string
@@ -412,6 +452,8 @@ export type AgentUiCommand =
   | { type: 'tools.list'; conversationId: string }
   | { type: 'skills.load'; conversationId: string; skillId: string }
   | { type: 'resources.pick'; conversationId: string; selection?:'files'|'directory' }
+  | { type: 'resources.import'; conversationId: string; files: AgentAttachmentFile[] }
+  | { type: 'resources.open'; conversationId: string; referenceId: string }
   | { type: 'resources.preview'; conversationId: string; referenceId: string }
   | { type: 'checkpoints.list'; conversationId: string }
   | { type: 'checkpoints.inspect'; conversationId: string; checkpointId: string }
@@ -499,7 +541,9 @@ export type AgentUiReply =
       exportFormat?: 'markdown' | 'json'
       notice?: string
       selectedSourcePaths?: string[]
-      resourcePreview?: { referenceId: string; mime: string; dataUrl: string; title: string }
+      resourcePreview?:
+        | { referenceId: string; mime: string; dataUrl: string; title: string }
+        | { referenceId: string; title: string; text: string; truncated: boolean; dataUrl?: never }
       checkpoints?: AgentCheckpointProjection[]
       checkpointInspection?: AgentCheckpointInspectionProjection
       toolPalette?: AgentToolPaletteEntry[]
@@ -609,6 +653,8 @@ export function parseAgentUiCommand(value: unknown): AgentUiCommand {
     'tools.list': ['conversationId'],
     'skills.load': ['conversationId', 'skillId'],
     'resources.pick': ['conversationId','selection'],
+    'resources.import': ['conversationId', 'files'],
+    'resources.open': ['conversationId', 'referenceId'],
     'resources.preview': ['conversationId', 'referenceId'],
     'checkpoints.list': ['conversationId'],
     'checkpoints.inspect': ['conversationId', 'checkpointId'],
@@ -703,6 +749,7 @@ export function parseAgentUiCommand(value: unknown): AgentUiCommand {
   if ((type === 'run.start' || type === 'run.steer') && input.scopeQuote !== undefined && !isAgentSelectionQuote(input.scopeQuote)) return fail()
   if (type === 'run.steer') string('focusToken', 512, false)
   if(type==='resources.pick'&&input.selection!==undefined&&!['files','directory'].includes(input.selection as string))return fail()
+  if (type === 'resources.import' && !isAgentAttachmentBatch(input.files)) return fail()
   if (type === 'interaction.answer') string('answer', 32_000)
   if (type === 'settings.commandMode' && !['ask', 'auto', 'full'].includes(input.commandMode as string))
     return fail()

@@ -734,6 +734,22 @@ internal static class Program
         }
     }
 
+    static bool NeedsCrossReferencePass(string work)
+    {
+        const int maxLogTail = 64 * 1024;
+        string log = Path.Combine(work, "neuprose-output.log");
+        if (!File.Exists(log) || (File.GetAttributes(log) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            return false;
+        using (var stream = File.OpenRead(log))
+        {
+            stream.Seek(Math.Max(0, stream.Length - maxLogTail), SeekOrigin.Begin);
+            using (var reader = new StreamReader(stream, Encoding.UTF8, false))
+            {
+                return reader.ReadToEnd().IndexOf("Rerun to get cross-references right.", StringComparison.Ordinal) >= 0;
+            }
+        }
+    }
+
     static int Run(Request r)
     {
         string profile = "NeuProse.Latex." + Guid.NewGuid().ToString("N");
@@ -814,10 +830,21 @@ internal static class Program
             }
             Console.Error.WriteLine("NEUPROSE_SYNCTEX " + workDrive.Device + " " + GetACP());
             string entry = "./" + mounted.Entry.Replace('\\', '/');
-            int result = RunPhase(mounted, mounted.Engine, "-no-pdf -no-shell-escape -no-parse-first-line -no-mktex=tex -no-mktex=tfm -fmt=xelatex -jobname=neuprose-output -interaction=nonstopmode -halt-on-error -file-line-error -synctex=1 -recorder -output-directory=. " + Quote(entry), environment, ref si, job, parent, sid, capabilitySid, elapsed);
+            string engineArguments = "-no-pdf -no-shell-escape -no-parse-first-line -no-mktex=tex -no-mktex=tfm -fmt=xelatex -jobname=neuprose-output -interaction=nonstopmode -halt-on-error -file-line-error -synctex=1 -recorder -output-directory=. " + Quote(entry);
+            const int maxEnginePasses = 3;
+            string xdv = Path.Combine(mounted.Work, "neuprose-output.xdv");
+            string synctex = Path.Combine(mounted.Work, "neuprose-output.synctex.gz");
+            int result;
+            for (int pass = 1; ; pass++)
+            {
+                result = RunPhase(mounted, mounted.Engine, engineArguments, environment, ref si, job, parent, sid, capabilitySid, elapsed);
+                if (result != 0 || pass == maxEnginePasses || !NeedsCrossReferencePass(mounted.Work)) break;
+                File.Delete(xdv);
+                File.Delete(synctex);
+                Console.Error.WriteLine("NEUPROSE_LATEX_RERUN");
+            }
             engineMs = elapsed.ElapsedMilliseconds;
             if (result != 0) return result;
-            string xdv = Path.Combine(mounted.Work, "neuprose-output.xdv");
             if (!File.Exists(xdv) || (File.GetAttributes(xdv) & FileAttributes.ReparsePoint) != 0)
             { Error("The XeLaTeX phase did not create a regular XDV output."); return SetupFailed; }
             result = RunPhase(mounted, mounted.Converter, "-D \"\" -o neuprose-output.pdf neuprose-output.xdv", environment, ref si, job, parent, sid, capabilitySid, elapsed);

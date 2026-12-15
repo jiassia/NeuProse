@@ -1,14 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { unlinkSync, writeFileSync } from 'node:fs'
+import { lstatSync, unlinkSync, writeFileSync } from 'node:fs'
 import { opendir } from 'node:fs/promises'
 import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { parseFileBytes, pdfToTextPages } from '@neuprose/file-parse'
 import { projectCitationHref } from '../../../../packages/agent-runtime/src/ui-contracts'
 import { RuntimeError, type ConversationScope, type RuntimeToolContext, type RuntimeToolDefinition } from '../../../../packages/agent-runtime/src/types'
-import { createAccessPolicy } from './agent-access-policy'
+import { createAccessPolicy, hiddenSourceEntry as hiddenEntry } from './agent-access-policy'
 import type { PdfOcrReview } from '../../../pdf/src/shared/ipc'
 import { includeReviewedRegions } from '../../../pdf/src/shared/reviewed-reading'
 import { inspectOrDerivePresentation, variantFields } from './project-presentation-variant'
+import { createProjectPptx, projectPptxOutline } from './project-create-pptx'
 import { readSavedProjectFile } from './project-saved-file'
 import { mergeWordReviews, mergeWordReviewsSchema } from './project-merge-word-reviews'
 import { reviewManuscriptDraft } from './project-draft-review'
@@ -19,7 +20,7 @@ import { convertProjectCopy } from './project-format-copy'
 import { checkSlideSources } from './project-slide-sources'
 import { writingWorkflowTools } from './project-writing-workflow'
 import { projectInterviewTools } from './project-interview'
-import { sourceBasketTool } from './project-source-basket'
+import { researchBasketContains, researchFolderIndexTool, sourceBasketTool, type ResearchSourceBasket } from './project-source-basket'
 import { writingSnippetTools } from './project-writing-snippets'
 import { outlineOptionsTool } from './project-outline-options'
 import { prepareProjectDelivery, deliverySchema } from './project-delivery'
@@ -29,6 +30,9 @@ import { compareAmountRows, summarizeProjectTable, tableSummarySchema, type Proj
 import type { WorkspaceFact } from '../../../../packages/project-store/src/conversation-index'
 
 interface FolderToolsOptions {
+  siblingsOnly?: boolean
+  researchSourceRoles?: Parameters<typeof researchFolderIndexTool>[1]
+  researchSources?: ResearchSourceBasket
   directory(scope: ConversationScope): string
   facts?(scope: ConversationScope): WorkspaceFact[]
   recordFactPassages?(scope: ConversationScope, label: string, passage: NonNullable<WorkspaceFact['passages']>[number]): void
@@ -40,10 +44,14 @@ interface FolderToolsOptions {
   commit: RuntimeToolDefinition['execute']
 }
 
-const hiddenEntry = (name: string) => name.startsWith('.') || name === 'node_modules' || name.startsWith('~$')
+const siblingSource = (name: string) => /\.(?:docx?|xlsx|xlsm|csv|tsv|pdf|pptx?|md|markdown|txt|tex|bib)$/i.test(name)
 const pathField = { type: 'string', minLength: 1, maxLength: 4096 }
 const offsetField = { type: 'integer', minimum: 0 }
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
+const researchFolderToolNames = new Set([
+  'folder_index_research_sources', 'folder_read', 'folder_inspect_word_sources',
+  'folder_table_summary', 'folder_compare_tables', 'folder_check_sources',
+])
 
 function numberField(value: unknown, fallback: number, min: number, max: number): number {
   if (value === undefined) return fallback
@@ -55,11 +63,31 @@ function numberField(value: unknown, fallback: number, min: number, max: number)
 export function projectFolderTools(options: FolderToolsOptions): RuntimeToolDefinition[] {
   function locate(scope: ConversationScope, path: unknown, right: 'read' | 'create') {
     const root = options.directory(scope)
-    if (typeof path !== 'string' || !path.trim() || isAbsolute(path) || path.length > 4096 ||
+    if (typeof path !== 'string' || !path.trim() || isAbsolute(path) || /^[a-z]:/i.test(path) || path.length > 4096 ||
         path.split(/[\\/]/).some(part => part === '..' || (part !== '.' && hiddenEntry(part))))
       throw new RuntimeError('INVALID_ARGUMENT', 'Use a visible path relative to the selected folder.')
-    const actual = createAccessPolicy({ authorizedRoots: () => [root] }).check(resolve(root, path), right).path
-    return { actual, path: relative(root, actual).split(sep).join('/') }
+    if (options.siblingsOnly && (right !== 'read' || (path !== '.' && (/[\\/]/.test(path) || !siblingSource(path)))))
+      throw new RuntimeError('CAPABILITY_DENIED', 'Choose a source filename in the current document folder.')
+    const requested = resolve(root, path)
+    const projectRelative = (file: string) => relative(root, file).split(sep).join('/')
+    const verifyBasketPath = (resolved: string) => {
+      const path = projectRelative(resolved)
+      if (right === 'read' && options.researchSources &&
+          (path.split('/').some(hiddenEntry) || !researchBasketContains(options.researchSources, path)))
+        throw new RuntimeError('CAPABILITY_DENIED', 'Select this source or its folder in the research basket before reading it.')
+    }
+    verifyBasketPath(requested)
+    const { path: actual, grant } = createAccessPolicy({ authorizedRoots: () => [root] }).check(requested, right)
+    // Canonicalization alone would let a selected path be redirected to another in-project file.
+    if (relative(resolve(grant.root, path), actual) || relative(grant.root, actual).split(sep).some(hiddenEntry))
+      throw new RuntimeError('CAPABILITY_DENIED', 'Source paths cannot follow links or hidden entries.')
+    if (right === 'read') {
+      const stat = lstatSync(actual, { throwIfNoEntry: false })
+      if (stat?.isFile() && stat.nlink > 1)
+        throw new RuntimeError('CAPABILITY_DENIED', 'Hard-linked sources are not supported.')
+    }
+    verifyBasketPath(actual)
+    return { actual, path: projectRelative(actual) }
   }
   function readDisk(scope: ConversationScope, location: { actual: string; path: string }) {
     return readSavedProjectFile(location.actual, () => {
@@ -150,7 +178,7 @@ export function projectFolderTools(options: FolderToolsOptions): RuntimeToolDefi
     try { unlinkSync(stage) } catch { /* The committed document already exists. */ }
     return result
   }
-  return [
+  const catalog: RuntimeToolDefinition[] = [
     projectSourceSearch({ locate, sourceText, hiddenEntry }),
     ...projectEvidenceTools({ locate, sourceText, readDisk, saveFile }),
     ...(['folder_check_slide_sources', 'folder_export_slide_sources'] as const).map((name): RuntimeToolDefinition => {
@@ -203,6 +231,35 @@ export function projectFolderTools(options: FolderToolsOptions): RuntimeToolDefi
     }),
     ...writingWorkflowTools({ locate, readDisk, liveSource: options.liveSource, saveFile }),
     ...(options.interviewTurns ? projectInterviewTools({ turns: options.interviewTurns, saveFile }) : []),
+    {
+      name: 'folder_inspect_word_sources', effect: 'read',
+      description: 'Inspect a saved Word manuscript or reference. Return section and block locators, figures and captions, OMML, table values, chart series and legacy conversion warnings. The file role comes from the user-selected basket, never the document format.',
+      inputSchema: { type: 'object', additionalProperties: false, required: ['path'],
+        properties: { path: pathField, offset: offsetField, limit: { type: 'integer', minimum: 1, maximum: 32 } } },
+      async execute(input, context) {
+        const file = locate(context.scope, input.path, 'read')
+        if (!/\.docx?$/i.test(file.path)) throw new RuntimeError('INVALID_ARGUMENT', 'Select a Word file')
+        const { inspectResearchWord } = await import('./research-word-source')
+        const word = await inspectResearchWord(file.path, await readDisk(context.scope, file))
+        const offset = numberField(input.offset, 0, 0, 1_000_000), limit = numberField(input.limit, 12, 1, 32)
+        const headingBlocks = new Set(word.sections.map(s => s.paragraph))
+        const entries = [
+          ...word.sections.map(s => ({ ...s, kind: 'heading' })),
+          ...word.paragraphs.filter(p => p.text.trim() && !headingBlocks.has(p.paragraph))
+            .map(p => ({ paragraph: p.paragraph, text: p.text.slice(0, 1200), truncated: p.text.length > 1200, kind: 'passage' })),
+          ...word.figures.map(({ data: _data, ...s }) => ({ ...s, kind: 'image' })),
+          ...word.equations.map(s => ({ ...s, kind: 'equation' })),
+          ...word.tables.map(({ xml: _xml, ...s }) => ({ ...s, kind: 'table' })),
+          ...word.charts.map(s => ({ ...s, kind: 'chart' })),
+        ].sort((a, b) => a.paragraph - b.paragraph)
+        if (context.signal.aborted) throw new RuntimeError('TASK_STOPPING', 'Word inspection cancelled')
+        const selected = entries.slice(offset, offset + limit)
+        if (JSON.stringify(selected).length > 250000) throw new RuntimeError('PAYLOAD_LIMIT', 'Select fewer Word assets or inspect a specific object in Word')
+        return { path: word.sourcePath, sha256: word.sha256, warnings: word.warnings, entries: selected,
+          total: entries.length, ...(offset + limit < entries.length ? { nextOffset: offset + limit } : {}) }
+      },
+    },
+    researchFolderIndexTool(locate, options.researchSourceRoles, options.researchSources),
     sourceBasketTool({ search: options.searchReceipt ?? (() => undefined), locate, sourceText, saveFile }),
     ...writingSnippetTools({ locate, sourceText, readDisk, saveFile }),
     outlineOptionsTool({ locate, sourceText, saveFile }),
@@ -221,9 +278,14 @@ export function projectFolderTools(options: FolderToolsOptions): RuntimeToolDefi
     },
     {
       name: 'folder_list', effect: 'read',
-      description: 'List ordinary files and subfolders directly in the selected project (default root). Traverse subfolders by their returned relative path. Listing does not read contents.',
+      description: options.siblingsOnly
+        ? 'List supported source filenames beside the current saved document, without reading contents. Omit path.'
+        : 'List ordinary files and subfolders directly in the selected project. For the project root pass {} with no path. Traverse subfolders by their returned relative path. Listing does not read contents.',
       inputSchema: { type: 'object', additionalProperties: false, properties: { path: pathField, offset: offsetField, limit: { type: 'integer', minimum: 1, maximum: 200 } } },
       async execute(input, context) {
+        if (context.signal.aborted) throw new RuntimeError('TASK_STOPPING', 'Folder listing cancelled.')
+        if (options.siblingsOnly && input.path !== undefined && input.path !== '.')
+          throw new RuntimeError('CAPABILITY_DENIED', 'Only the current document folder can be listed.')
         const location = locate(context.scope, input.path ?? '.', 'read')
         const offset = numberField(input.offset, 0, 0, 1_000_000), limit = numberField(input.limit, 100, 1, 200)
         const items = []
@@ -231,23 +293,31 @@ export function projectFolderTools(options: FolderToolsOptions): RuntimeToolDefi
         for await (const entry of await opendir(location.actual)) {
           if (context.signal.aborted) throw new RuntimeError('TASK_STOPPING', 'Folder listing cancelled.')
           if (hiddenEntry(entry.name) || !(entry.isDirectory() || entry.isFile())) continue
+          if (options.siblingsOnly && (!entry.isFile() || !siblingSource(entry.name))) continue
           if (position++ < offset) continue
           if (items.length === limit) break
           items.push({ path: [location.path, entry.name].filter(Boolean).join('/'), kind: entry.isDirectory() ? 'directory' : 'file' })
         }
-        locate(context.scope, input.path ?? '.', 'read')
+        if (locate(context.scope, input.path ?? '.', 'read').actual !== location.actual)
+          throw new RuntimeError('CONFLICT', 'The listed folder changed.')
         return { items, ...(position > offset + limit ? { nextOffset: offset + limit } : {}) }
       },
     },
     {
       name: 'folder_read', effect: 'read',
-      description: 'Read one project source, preferring its open editor buffer. For a PDF specify a 1-based visible page. Cite returned citationHref verbatim as a Markdown link to that page in the answer. Pass the same version, path and page when continuing. Empty PDF text requires inspection or OCR.',
+      description: (options.siblingsOnly
+        ? 'Read one source beside the current saved document by filename. Cite its filename and page when applicable. '
+        : 'Read one project source by path relative to the selected project root. Never prefix the root folder name. Cite returned citationHref verbatim when available. ') +
+        'Supports Word, Excel, CSV, PDF and other documents. Prefers the open editor buffer. For PDF specify a 1-based visible page. Pass the same version, path and page with nextOffset as the UTF-16 offset when continuing. Empty PDF text requires inspection or OCR.',
       inputSchema: { type: 'object', required: ['path'], additionalProperties: false, properties: { path: pathField, page: { type: 'integer', minimum: 1 }, quote: { type: 'string', minLength: 1, maxLength: 1000, description: 'Exact Word, Markdown or plain-text passage for an in-text citation. Read the document before choosing.' }, offset: offsetField, version: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 32000 } } },
       async execute(input, context) {
+        if (context.signal.aborted) throw new RuntimeError('TASK_STOPPING', 'Source read cancelled.')
         const location = locate(context.scope, input.path, 'read')
+        if (!location.path) throw new RuntimeError('INVALID_ARGUMENT', 'Choose a file to read.')
         const offset = numberField(input.offset, 0, 0, 100_000_000), limit = numberField(input.limit, 16000, 1, 32000)
         const page = input.page === undefined ? undefined : numberField(input.page, 1, 1, 100000)
         const { text, version, source, textOrigin } = await sourceText(context.scope, location, page, input.version)
+        if (context.signal.aborted) throw new RuntimeError('TASK_STOPPING', 'Source read cancelled.')
         let quoteAnchor: string | undefined
         if (input.quote !== undefined) {
           const quote = input.quote
@@ -258,11 +328,20 @@ export function projectFolderTools(options: FolderToolsOptions): RuntimeToolDefi
           quoteAnchor = 'quote: ' + quote
         }
         if (offset > text.length) throw new RuntimeError('INVALID_ARGUMENT', 'Offset exceeds source length.')
-        const end = Math.min(text.length, offset + limit)
-        return { path: location.path, absolutePath: location.actual, version, source, ...(textOrigin ? { textOrigin } : {}), offset, totalLength: text.length, text: text.slice(offset, end),
-          ...(quoteAnchor ? { quoteAnchor, citationHref: projectCitationHref(location.path, version, quoteAnchor) } : {}),
+        const splitsSurrogatePair = (index: number) =>
+          /[\uD800-\uDBFF]/.test(text[index - 1] ?? '') && /[\uDC00-\uDFFF]/.test(text[index] ?? '')
+        if (splitsSurrogatePair(offset))
+          throw new RuntimeError('INVALID_ARGUMENT', 'Source offset is outside a valid UTF-16 boundary.')
+        let end = Math.min(text.length, offset + limit)
+        if (splitsSurrogatePair(end)) {
+          end--
+          // A limit of one still needs to advance past a supplementary character.
+          if (end === offset) end += 2
+        }
+        return { path: location.path, ...(!options.siblingsOnly ? { absolutePath: location.actual } : {}), version, source, ...(textOrigin ? { textOrigin } : {}), offset, totalLength: text.length, text: text.slice(offset, end),
+          ...(quoteAnchor ? { quoteAnchor, ...(!options.siblingsOnly ? { citationHref: projectCitationHref(location.path, version, quoteAnchor) } : {}) } : {}),
           ...(page === undefined ? {} : { page, textStatus: text.trim() ? 'present' : 'no-text',
-            ...(text.trim() ? { citationHref: projectCitationHref(location.path, version, 'p. ' + page) } : {}) }), ...(end < text.length ? { nextOffset: end } : {}) }
+            ...(text.trim() && !options.siblingsOnly ? { citationHref: projectCitationHref(location.path, version, 'p. ' + page) } : {}) }), ...(end < text.length ? { nextOffset: end } : {}) }
       },
     },
     {
@@ -555,6 +634,35 @@ export function projectFolderTools(options: FolderToolsOptions): RuntimeToolDefi
       },
     },
     {
+      name: 'folder_create_pptx', effect: 'write',
+      description: 'Create a new editable PowerPoint presentation in the authorized project folder from a Markdown outline. Use a relative .pptx path in an existing folder and one # Title per slide (1–100 slides). Never overwrites.',
+      inputSchema: { type: 'object', required: ['path', 'outline'], additionalProperties: false,
+        properties: { path: { ...pathField, pattern: '\\.[pP][pP][tT][xX]$', description: 'Relative filename including the .pptx extension.' }, outline: projectPptxOutline } },
+      async execute(input, context) {
+        const { scope, signal } = context
+        if (!scope.projectWorkspaceId || !scope.projectLocationVersion || context.actor !== 'root-coordinator' ||
+            options.siblingsOnly || options.researchSources || context.options?.researchPresentation)
+          throw new RuntimeError('CAPABILITY_DENIED', 'Presentation creation requires a writable project folder.')
+        const output = locate(scope, input.path, 'create')
+        if (extname(output.path).toLowerCase() !== '.pptx' || Object.keys(input).some(key => key !== 'path' && key !== 'outline'))
+          throw new RuntimeError('INVALID_ARGUMENT', 'Specify only a relative .pptx path and a Markdown outline.')
+        if (signal.aborted) throw new RuntimeError('TASK_STOPPING', 'Presentation creation cancelled.')
+        if (lstatSync(output.actual, { throwIfNoEntry: false }))
+          throw new RuntimeError('ALREADY_EXISTS', 'Choose a new presentation filename.')
+        const { bytes, slideCount } = await createProjectPptx(input.outline)
+        if (signal.aborted) throw new RuntimeError('TASK_STOPPING', 'Presentation creation cancelled.')
+        if (locate(scope, output.path, 'create').actual !== output.actual)
+          throw new RuntimeError('CONFLICT', 'The project destination changed during generation.')
+        const receipt = await saveFile(output.path, bytes, context)
+        try {
+          if (!(await readDisk(scope, output)).equals(bytes)) throw new Error('Saved bytes changed.')
+        } catch {
+          throw new RuntimeError('SAVE_FAILED', 'Presentation committed but could not be verified. Check ' + output.path, 'may-have-occurred')
+        }
+        return { ...(receipt as Record<string, unknown>), path: output.path, slideCount, verified: true }
+      },
+    },
+    {
       name: 'folder_create_text', effect: 'write',
       description: 'Create a new editable UTF-8 Markdown, plain text, CSV, TSV, TeX or BibTeX file in the selected folder. Use a filename for a root output or a relative path in an existing subfolder. Returns the actual saved path. Never replaces an existing file.',
       inputSchema: { type: 'object', required: ['path', 'text'], additionalProperties: false, properties: { path: pathField, text: { type: 'string', maxLength: 2000000 } } },
@@ -566,4 +674,6 @@ export function projectFolderTools(options: FolderToolsOptions): RuntimeToolDefi
       },
     },
   ]
+  if (options.siblingsOnly) return catalog.filter(tool => tool.name === 'folder_read' || tool.name === 'folder_list')
+  return options.researchSources ? catalog.filter(tool => researchFolderToolNames.has(tool.name)) : catalog
 }

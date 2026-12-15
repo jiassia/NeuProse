@@ -1,7 +1,7 @@
 import { scriptFontHtml } from './editor/script-fonts'
 import { carryDocSeen } from './ai/tools'
 import { flushSync } from 'react-dom'
-import { createDocsAgentAuthority } from './ai/workspace-authority'
+import { createDocsAgentAuthority, isMetadataOnlySave } from './ai/workspace-authority'
 import { registerAgentWorkspaceAuthority } from '@neuprose/electron-utils/agent-workspace-live'
 import { DOC_CSS_COMMITTED_EVENT, WRAP_WIDTHS_COMMITTED_EVENT } from './editor/cjk-punct-shrink'
 import { justifyShrinkPluginKey } from './editor/justify-shrink'
@@ -124,7 +124,7 @@ import {
 import { ZoteroDocumentController } from './zotero/controller'
 import { projectedSelectionText } from './ai/selection-quote'
 import { wordSelectionPreview } from './ai/selection-preview'
-import { isBlankDocument } from './ai/protocol'
+import { isBlankDocument, wordSelectionBounds } from './ai/protocol'
 import { AiPanel, aiRevisionAuthor } from './ai/AiPanel'
 import type { BackgroundWorkflowControls } from '@neuprose/ui'
 import { WordFormatGallery, WordTemplateChatResult } from './ai/WordFormatGallery'
@@ -792,9 +792,12 @@ export function App() {
   } | null>(null)
   const [_recent, setRecent] = useState<string[]>([])
   const [settings, setSettings] = useState<AiSettings>(DEFAULT_SETTINGS)
-  const [showAi, setShowAi] = useState(
+  const [preferredAiOpen, setPreferredAiOpen] = useState(
     () => aiPanelInitiallyOpen('aidocs.showAi'),
   )
+  const [evidenceAiOpen, setEvidenceAiOpen] = useState(false)
+  const showAi = doc?.evidenceOpen ? evidenceAiOpen : preferredAiOpen
+  const setShowAi = doc?.evidenceOpen ? setEvidenceAiOpen : setPreferredAiOpen
 
   const aiSidebarEnabled = useAiSidebarEnabled(setShowAi)
   const [spellcheck, setSpellcheck] = useState(spellcheckEnabled)
@@ -814,7 +817,8 @@ export function App() {
   const [ribbonTabRequest, setRibbonTabRequest] = useState<{ tab: string; nonce: number } | null>(
     null,
   )
-  const [status, setStatus] = useState('')
+  const [statusNotice, setStatus] = useState<string | { revisionAccepted: string }>('')
+  const status = typeof statusNotice === 'string' ? statusNotice : statusNotice.revisionAccepted
   const [zoom, setZoom] = useState(100)
   const scrollContainerRef = useRef<HTMLElement>(null)
 
@@ -1519,7 +1523,7 @@ export function App() {
     editor.storage.trackChanges.trackMoves = tcOptions.trackMoves
     editor.storage.trackChanges.trackFormatting = tcOptions.trackFormatting
     editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [tcOptions, editor])
 
   const hfSectionsMemoRef = useRef<SectionInfo[] | null>(null)
@@ -1775,8 +1779,8 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    rememberAiPanelOpen('aidocs.showAi', showAi)
-  }, [showAi])
+    rememberAiPanelOpen('aidocs.showAi', preferredAiOpen)
+  }, [preferredAiOpen])
 
   useEffect(() => {
     saveLeftPane(leftPane)
@@ -1981,7 +1985,7 @@ export function App() {
   const writeLocked = !!writeProtection?.hash && !modifyUnlocked
 
   const isProtected =
-    writeLocked ||
+    !!doc?.sourcePreview || writeLocked ||
     editRestriction === 'readOnly' ||
     editRestriction === 'forms' ||
     editRestriction === 'comments'
@@ -3076,7 +3080,7 @@ export function App() {
     editor,
     doc,
     dirtyRef,
-    setStatus,
+    setStatus: (message, accepted) => setStatus(accepted ? { revisionAccepted: message } : message),
     notePrompt,
     setNotePrompt,
     footnotes,
@@ -3285,7 +3289,9 @@ export function App() {
     return ((scroller.clientWidth - 48) / (twipsToPx(section.pageWidth) + markupExtra)) * 100
   }, [section, markupExtra])
 
-  const lastFitRef = useRef<{ mode: ZoomFitMode; value: number } | null>(null)
+  // Automatic fits may restore the previous scale, but must not zoom past it.
+  type FitState = { mode: ZoomFitMode; value: number; ceiling?: number }
+  const lastFitRef = useRef<FitState | null>(null)
   const zoomLiveRef = useRef(zoom)
   useEffect(() => {
     zoomLiveRef.current = zoom
@@ -3319,13 +3325,17 @@ export function App() {
   const [multipageMode, setMultipageMode] = useState(false)
 
   const refitZoom = useCallback(
-    (mode: ZoomFitMode) => {
-      const applied = fitZoomFor(mode)
-      if (applied == null) return
-      lastFitRef.current = { mode, value: applied }
+    (mode: ZoomFitMode, ceiling?: number) => {
+      const fit = fitZoomFor(mode)
+      if (fit == null) return
+      // Removing the last balloon must not change the reading scale mid-thread.
+      const applied =
+        ceiling == null ? fit : Math.min(fit, ceiling, commentsUi.panel ? zoomLiveRef.current : ceiling)
+      lastFitRef.current = { mode, value: applied, ceiling }
+      zoomLiveRef.current = applied
       setZoom(applied)
     },
-    [fitZoomFor],
+    [fitZoomFor, commentsUi.panel],
   )
   const zoomFit = useCallback(
     (mode: ZoomFitMode) => {
@@ -3346,12 +3356,12 @@ export function App() {
       lastWidth = el.clientWidth
       const lf = lastFitRef.current
       if (lf != null && Math.abs(zoomLiveRef.current - lf.value) <= 0.5) {
-        refitZoom(lf.mode)
+        refitZoom(lf.mode, lf.ceiling)
         return
       }
 
       if (!widthChanged || zoomLiveRef.current <= raw + 0.5) return
-      refitZoom('width')
+      refitZoom('width', zoomLiveRef.current)
     })
     ro.observe(el)
     return () => ro.disconnect()
@@ -3362,13 +3372,13 @@ export function App() {
     const raw = rawFitWidth()
     if (raw == null) return
     const lf = lastFitRef.current
-    if (lf != null && Math.abs(zoomLiveRef.current - lf.value) <= 0.5) refitZoom(lf.mode)
-    else if (zoomLiveRef.current > raw + 0.5) refitZoom('width')
+    if (lf != null && Math.abs(zoomLiveRef.current - lf.value) <= 0.5) refitZoom(lf.mode, lf.ceiling)
+    else if (zoomLiveRef.current > raw + 0.5) refitZoom('width', zoomLiveRef.current)
   }, [doc, markupExtra, rawFitWidth, refitZoom])
 
   const preReadZoomRef = useRef<{
     zoom: number
-    fit: { mode: ZoomFitMode; value: number } | null
+    fit: FitState | null
   } | null>(null)
   useLayoutEffect(() => {
     if (readMode) {
@@ -5737,17 +5747,17 @@ export function App() {
     localStorage.setItem(AI_REWRITE_ACK_KEY, '1')
     setShowAi(true)
     setAiPreset({ text: t('ribbonEditorPrompt'), nonce: Date.now(), autoRun: true })
-  }, [])
+  }, [setShowAi])
 
   const anyDirtyRef = useRef(false)
-  const hasUnsavedChanges = isDocDirty(fileCtxRef.current)
+  const hasUnsavedChanges = !doc?.sourcePreview && isDocDirty(fileCtxRef.current)
   anyDirtyRef.current = hasUnsavedChanges
 
   useEffect(() => {
     const offCheck = window.desktop.onCloseCheck?.(() => {
       window.desktop.reportCloseCheck({
-        dirty: !!doc && (anyDirtyRef.current || dirtyRef.current),
-        autoSave: autoSave && !!doc?.filePath && !formatTaskNeedsManualSave(editor),
+        dirty: !!doc && !doc.sourcePreview && (anyDirtyRef.current || dirtyRef.current),
+        autoSave: autoSave && !!doc?.filePath && !doc.sourcePreview && !formatTaskNeedsManualSave(editor),
         filePath: doc?.filePath ?? null,
       })
     })
@@ -5769,7 +5779,7 @@ export function App() {
   }, [doc, save, autoSave, editor])
 
   useEffect(() => {
-    if (tornDown || !autoSave || !doc || !doc.filePath) return
+    if (tornDown || !autoSave || !doc || !doc.filePath || doc.sourcePreview) return
     const tick = () => {
       if (!isDocDirty(fileCtxRef.current) || formatTaskNeedsManualSave(editor)) return
       if (editor?.view.composing) return
@@ -5804,6 +5814,7 @@ export function App() {
       return !!(el as HTMLElement).closest('.ProseMirror, td[contenteditable]')
     }
     const handler = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return
       const canEdit = !!editor?.isEditable && focusInEditor()
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 's') {
         e.preventDefault()
@@ -6268,6 +6279,7 @@ export function App() {
     printDoc,
     zoomFit,
     openStats,
+    setShowAi,
     startNewComment,
     runAiProofread,
     toggleTableGridlines,
@@ -6718,7 +6730,7 @@ export function App() {
 
   useEffect(() => {
     ;(window as unknown as Record<string, unknown>).__neuproseControl = (req: ControlRequest) =>
-      handleDocsControl(req, editor, doc !== null)
+      handleDocsControl(req, editor, doc !== null && !docLoading)
   })
 
   useEffect(() => (editor ? installSelectionBar(editor) : undefined), [editor])
@@ -7316,7 +7328,9 @@ export function App() {
     if (!chatSelection || !editor) return
     const clear = () => setChatSelection(null)
     const timer = window.setTimeout(clear, 15 * 60_000)
-    const invalidate = ({ transaction }: { transaction: import('@tiptap/pm/state').Transaction }) => { if (transaction.docChanged) clear() }
+    const invalidate = ({ transaction }: { transaction: import('@tiptap/pm/state').Transaction }) => {
+      if (transaction.docChanged && !isMetadataOnlySave(transaction, fileCtxRef.current)) clear()
+    }
     editor.on('transaction', invalidate)
     return () => { window.clearTimeout(timer); editor.off('transaction', invalidate) }
   }, [chatSelection, editor])
@@ -7622,7 +7636,7 @@ export function App() {
     )
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [commentFocus?.id, commentPopup])
+  }, [commentFocus?.id, commentPopup, revisionRanges.length])
 
   const marginHandlersRef = useRef<MarginHandlers>({})
   marginHandlersRef.current = {
@@ -8278,7 +8292,7 @@ export function App() {
               <NavPane
                 comments={comments}
                 onDraftChapter={aiSidebarEnabled ? notes => {
-                  const { from, to } = editor.state.selection
+                  const { from, to } = wordSelectionBounds(editor)
                   const text = projectedSelectionText(editor, from, to, doc.parsed.blocks)
                   const focusToken = text.trim() && agentFocusCaptureRef.current?.(true)
                   if (!focusToken) return
@@ -8674,7 +8688,14 @@ export function App() {
                 </>
               )}
               {!doc && t('appReady')}
-              {status && <span className="status-msg"> — {status}</span>}
+              <span
+                className={
+                  typeof statusNotice === 'string' ? 'status-msg' : 'status-msg is-revision-accepted'
+                }
+                role="status"
+              >
+                {status && <> — {status}</>}
+              </span>
             </div>
             <div className="status-right">
               {doc && (
@@ -8801,8 +8822,8 @@ export function App() {
           editor={editor}
           menu={ctxMenu}
           onInsertIntoChat={aiSidebarEnabled ? () => {
-            const { from, to, empty } = editor.state.selection
-            if (empty || !agentAccessRef.current.ready) return
+            if (editor.state.selection.empty || !agentAccessRef.current.ready) return
+            const { from, to } = wordSelectionBounds(editor)
             const text = projectedSelectionText(editor, from, to, doc.parsed.blocks)
             if (!text.trim()) return
             const focusToken = agentFocusCaptureRef.current?.()

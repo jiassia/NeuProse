@@ -187,9 +187,13 @@ export function BookmarkModal({ editor, onClose }: { editor: Editor; onClose: ()
   }
 
   const jumpTo = (pos: number) => {
+    const target = editor.state.doc.nodeAt(pos)
     const dom = editor.view.nodeDOM(pos) as HTMLElement | null
-    dom?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     onClose()
+    if (target?.isTextblock) {
+      editor.chain().setTextSelection(pos + 1).focus(undefined, { scrollIntoView: false }).run()
+    }
+    dom?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
 
   return (

@@ -1,3 +1,20 @@
+import { XMLValidator } from 'fast-xml-parser'
+
+/** Accept one self-contained Word math expression; never carry external relationships into a slide. */
+export function standaloneWordEquation(xml: string): string {
+  const math = 'http://schemas.openxmlformats.org/officeDocument/2006/math'
+  const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+  if (xml.length > 200000 || !/^<m:oMath(?=[\s>])/.test(xml) || !xml.endsWith('</m:oMath>') ||
+      /<!|<\?|\br:(?:id|embed|link)\s*=/.test(xml) || /<\/?(?![mw]:)[A-Za-z]/.test(xml) ||
+      [...xml.matchAll(/\bxmlns:([\w.-]+)=["']([^"']+)["']/g)].some(([, prefix, uri]) =>
+        (prefix === 'm' && uri !== math) || (prefix === 'w' && uri !== word)) ||
+      XMLValidator.validate(xml) !== true) throw new Error('Unsupported Word OMML expression')
+  const namespaced = xml.replace(/^<m:oMath\b([^>]*)>/, (_tag, attrs: string) =>
+    '<m:oMath' + attrs + (/\bxmlns:m=/.test(attrs) ? '' : ' xmlns:m="' + math + '"') +
+    (/\bxmlns:w=/.test(attrs) ? '' : ' xmlns:w="' + word + '"') + '>')
+  return namespaced
+}
+
 export interface NativeEquationSource {
   omml: string
   latex?: string

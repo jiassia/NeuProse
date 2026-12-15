@@ -225,7 +225,7 @@ export const PageGapNavExtension = Extension.create({
               : gapPos <= pending.head && gapPos > selection.head,
           )
           if (crossed.length <= 1) return null
-          // eslint-disable-next-line no-console -- deliberate breadcrumb: the
+
 
 
           console.warn('[gap-nav] clamped a multi-boundary native jump', {

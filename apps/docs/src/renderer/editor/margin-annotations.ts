@@ -101,12 +101,14 @@ function makeCommentHead(c: CommentInfo): HTMLElement {
   const name = c.author || t('appUnknownAuthor')
   const avatar = document.createElement('span')
   avatar.className = 'comment-avatar'
-  avatar.style.background = authorInk(name)
+  avatar.style.setProperty('--comment-ink', authorInk(name))
+  avatar.setAttribute('aria-hidden', 'true')
   avatar.textContent = authorInitials(c)
   const meta = document.createElement('span')
   meta.className = 'comment-meta'
   const author = document.createElement('span')
   author.className = 'comment-author'
+  author.title = name
   author.textContent = name
   meta.appendChild(author)
   if (c.date) {
@@ -150,9 +152,14 @@ function iconButton(
 function menuItem(cls: string, label: string, onClick: () => void): HTMLButtonElement {
   const btn = document.createElement('button')
   btn.type = 'button'
-  btn.className = cls
+  const remove = cls === 'comment-card-del'
+  btn.className = cls + ' as-v2-menu-item' + (remove ? ' is-danger' : '')
   btn.setAttribute('role', 'menuitem')
-  btn.textContent = label
+  const path = remove
+    ? 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7'
+    : 'M15 5l4 4M4 16L17 3a2.8 2.8 0 0 1 4 4L8 20l-5 1z'
+  btn.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`
+  btn.append(label)
   btn.addEventListener('click', (e) => {
     e.stopPropagation()
     onClick()
@@ -181,10 +188,14 @@ function makeCardActions(
     )
   }
   if (h.onCommentEdit || h.onCommentDelete) {
-    const more = iconButton('comment-more', t('appMoreActions'), '⋯', () => toggle())
+    const more = iconButton('comment-more', t('appMoreActions'),
+      '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="13" cy="8" r="1.25"/></svg>', () => toggle())
     more.setAttribute('aria-haspopup', 'menu')
+    more.setAttribute('aria-expanded', 'false')
     const menu = document.createElement('div')
-    menu.className = 'comment-menu'
+    menu.className = 'comment-menu as-v2-menu'
+    menu.popover = 'manual'
+    menu.setAttribute('aria-label', t('appMoreActions'))
     menu.setAttribute('role', 'menu')
     menu.hidden = true
     if (h.onCommentEdit)
@@ -200,21 +211,36 @@ function makeCardActions(
           ? t('appDeleteCommentWithReplies')
           : t('appDeleteComment')
         : t('appDeleteReply')
-      menu.appendChild(menuItem('comment-card-del', label, () => h.onCommentDelete!(c.id)))
+      menu.appendChild(menuItem('comment-card-del', label, () => {
+        close()
+        h.onCommentDelete!(c.id)
+      }))
     }
     const onDocDown = (e: PointerEvent) => {
-      if (!actions.contains(e.target as Node)) close()
+      if (!menu.contains(e.target as Node) && !more.contains(e.target as Node)) close()
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      close()
+      more.focus({ preventScroll: true })
     }
     const close = () => {
+      menu.hidePopover?.()
       menu.hidden = true
       more.setAttribute('aria-expanded', 'false')
       document.removeEventListener('pointerdown', onDocDown, true)
+      document.removeEventListener('keydown', onKey, true)
     }
+    menu.addEventListener('comment-dismiss', close)
     const toggle = () => {
       if (!menu.hidden) return close()
       menu.hidden = false
       more.setAttribute('aria-expanded', 'true')
+      menu.showPopover?.()
       document.addEventListener('pointerdown', onDocDown, true)
+      document.addEventListener('keydown', onKey, true)
+      menu.querySelector('button')?.focus({ preventScroll: true })
     }
     actions.append(more, menu)
   }
@@ -252,14 +278,6 @@ function makeBubble(
     const text = document.createElement('div')
     text.className = 'comment-text'
     text.textContent = c.text
-    if (c.image) {
-
-      const img = document.createElement('img')
-      img.className = 'comment-image'
-      img.src = `data:${c.image.mime};base64,${c.image.base64}`
-      img.alt = ''
-      text.after(img)
-    }
     const head = makeCommentHead(c)
     const startEdit = () => {
       if (!h.onCommentEdit || entry.querySelector('textarea')) return
@@ -305,6 +323,13 @@ function makeBubble(
     const actions = makeCardActions(c, isRoot, replies.length, h, startEdit, flushEdits)
     if (actions) head.appendChild(actions)
     entry.append(head, text)
+    if (c.image) {
+      const img = document.createElement('img')
+      img.className = 'comment-image'
+      img.src = `data:${c.image.mime};base64,${c.image.base64}`
+      img.alt = ''
+      entry.append(img)
+    }
     bubble.appendChild(entry)
   }
   addEntry(root, true)
@@ -853,6 +878,7 @@ export function syncMarginAnnotations(
     value: typing.value,
     caret: typing.selectionStart ?? typing.value.length,
   }
+  layer.querySelectorAll('.comment-menu:not([hidden])').forEach(menu => menu.dispatchEvent(new Event('comment-dismiss')))
   layer.textContent = ''
 
   const revColumn = !simple && placed.some((p) => !p.sticky)

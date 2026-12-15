@@ -94,12 +94,14 @@ import {
   materializeSlideBundle,
   type SlideBundle,
 } from './slide-transfer'
-import { moveSlide } from './sections'
+import { getSections, moveSlide, setSections } from './sections'
 import { MODEL3D_REL_TYPE, syncModel3dFrame } from './model3d'
 import { cleanupSupersededSlideResources, removePartWithOwnedResources } from './resource-cleanup'
+import { templateSlideFrame } from './template'
 
 export * from './types'
 export {
+  standaloneWordEquation,
   equationSourceComment,
   equationSourceFromRawXml,
   type NativeEquationSource,
@@ -252,6 +254,14 @@ export {
   type FormatPatchResult,
 } from './format-brush'
 export { listSlideLayouts, type SlideLayoutInfo, type LayoutPlaceholder } from './layout'
+export {
+  readTemplateGeometry,
+  templateElementBounds,
+  templateSlideElementXml,
+  type TemplateBox,
+  type TemplateGeometry,
+  type TemplatePageGeometry,
+} from './template'
 export {
   BUILTIN_LAYOUTS,
   BUILTIN_LAYOUT_PREFIX,
@@ -1876,6 +1886,41 @@ export function insertBlankSlide(opened: OpenedPptx, sourceIndex: number): Slide
   archive.entries.set(relsPathFor(newPath), Buffer.from(rels, 'utf8'))
 
   return registerNewSlide(opened, sourceIndex, newPath)
+}
+
+/** Replaces the examples with the template appearance of a range of planned pages. */
+export function reserveTemplateSlides(
+  opened: OpenedPptx,
+  pageCount: number,
+  firstPageIndex = 0,
+): boolean {
+  const { deck, archive } = opened
+  const examples = [...deck.slides]
+  if (
+    !examples.length || !Number.isSafeInteger(pageCount) || pageCount < 1 ||
+    !Number.isSafeInteger(firstPageIndex) || firstPageIndex < 0
+  ) return false
+  const frames = Array.from({ length: pageCount }, (_, index) => {
+    const pageIndex = firstPageIndex + index
+    return templateSlideFrame(opened, examples[Math.min(pageIndex, examples.length - 1)]!, pageIndex + 1)
+  })
+  if (frames.some((frame) => !frame)) return false
+  for (const frame of frames) {
+    const newPath = nextSlidePath(archive)
+    archive.entries.set(newPath, Buffer.from(frame!.xml, 'utf8'))
+    archive.entries.set(relsPathFor(newPath), Buffer.from(frame!.relsXml, 'utf8'))
+    if (!registerNewSlide(opened, deck.slides.length - 1, newPath)) return false
+  }
+  for (let index = examples.length - 1; index >= 0; index--) {
+    if (!deleteSlide(opened, index)) return false
+  }
+  if (getSections(opened).length) setSections(opened, [])
+  const presentationPath = 'ppt/presentation.xml'
+  const presentation = archive.readText(presentationPath)
+  const withoutExampleShows = presentation?.replace(/<p:custShowLst\b[^>]*>[\s\S]*?<\/p:custShowLst>/, '')
+  if (withoutExampleShows && withoutExampleShows !== presentation)
+    archive.entries.set(presentationPath, Buffer.from(withoutExampleShows, 'utf8'))
+  return true
 }
 
 const IMAGE_REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image'

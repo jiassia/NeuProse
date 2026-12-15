@@ -929,6 +929,24 @@ export function createImage2PptWorkflow(deps: Image2PptWorkflowDependencies): {
     return items
   }
 
+  // Different pages prepare independently. Reserve all people synchronously
+  // before awaiting prompt I/O so an overlapping team cannot double-book one.
+  const pendingWorkers = new WeakMap<State, Set<string>>()
+  async function withWorkers<T>(state: State, ids: string[], task: () => Promise<T>): Promise<T> {
+    const pending = pendingWorkers.get(state) ?? new Set<string>()
+    if (ids.some(id => pending.has(id) ||
+        [...state.bindings.values()].some(b => b.workerId === id) ||
+        [...state.collaborations.values()].some(c => [...c.members.values()].some(m => m.workerId === id))))
+      reject('CAPABILITY_DENIED', 'A worker can hold only one page assignment')
+    pendingWorkers.set(state, pending)
+    for (const id of ids) pending.add(id)
+    try {
+      return await task()
+    } finally {
+      for (const id of ids) pending.delete(id)
+    }
+  }
+
   async function waitForActiveChild(
     context: RuntimeToolContext,
     target: string,
@@ -1541,6 +1559,7 @@ export function createImage2PptWorkflow(deps: Image2PptWorkflowDependencies): {
     const previewPage = pageIndex >= 0 ? state.preview.pages[pageIndex] : undefined
     const norm = (v: string) =>
       v
+        // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
         .replace(/([^\x00-\x7F])\s*\r?\n\s*([^\x00-\x7F])/g, '$1$2')
         .replace(/\s*\r?\n\s*/g, ' ')
         .replace(/\s+/g, ' ')
@@ -1750,30 +1769,7 @@ export function createImage2PptWorkflow(deps: Image2PptWorkflowDependencies): {
       comparison_note: 'Assembled from parallel page region workers.',
     }
 
-    const mergedRegions = regions.length
-      ? regions
-      : [
-          {
-            id: 'main-slide-region',
-            label: 'Primary slide canvas',
-            source_bbox_px: [0, 0, widthPx, heightPx],
-            risk_level: 'low',
-            strategy: images.length ? 'mixed-reconstruction' : 'native-text-layout',
-            reason: 'Parallel region assembly across geometry, assets and typography.',
-            manifest_ids: {
-              shapes: shapes
-                .map((s) => (s && typeof s === 'object' ? (s as Record<string, unknown>).id : undefined))
-                .filter((id): id is string => typeof id === 'string'),
-              text_boxes: textBoxes
-                .map((t) => (t && typeof t === 'object' ? (t as Record<string, unknown>).id : undefined))
-                .filter((id): id is string => typeof id === 'string'),
-              images: images
-                .map((img) => (img && typeof img === 'object' ? (img as Record<string, unknown>).id : undefined))
-                .filter((id): id is string => typeof id === 'string'),
-            },
-            protected_visual_anchors: [],
-          },
-        ]
+
 
     const defaultQualityChecks = {
       font_size_calibrated: true,
@@ -1920,7 +1916,7 @@ export function createImage2PptWorkflow(deps: Image2PptWorkflowDependencies): {
       },
     ] : []
 
-    let finalRegions: unknown[] = []
+    let finalRegions: unknown[]
     if (candidateRegions.length) {
       const assignedShapes = new Set<string>()
       const assignedTexts = new Set<string>()
@@ -2626,7 +2622,7 @@ export function createImage2PptWorkflow(deps: Image2PptWorkflowDependencies): {
       })),
       workerInstructions: guide,
       maxCollaborators: IMAGE2PPT_MAX_COLLABORATORS,
-      instruction: `Conversion is already approved. Do not ask again. Spawn up to ${IMAGE2PPT_MAX_COLLABORATORS} active teammates, or stop at the runtime limit if lower. ALWAYS spawn your standby teammates FIRST with distinct simple names (e.g. w1, w2, w3) and NO page-work instructions yet BEFORE calling action="assign", and pass those exact spawned teammate names (never a pageId or duplicate name) as target. For standard multi-page decks (including covers, KPI slides, comparison slides, and text lists), default to action="assign" with one distinct whole-page specialist per page (e.g. three pages use three specialists in parallel). For decks of 1–3 pages, spawn and assign exactly one distinct whole-page specialist per page (w1, w2, and w3 for three pages), and no other teammates. NEVER spawn an extra fourth specialist or a separate lead coordinator, and NEVER use action="collaborate" for these decks, even for complex pages; always pass the exact teammate member name returned by list_agents as target in action="assign". Once the standby specialists are ready, issue ALL action="assign" calls for the current wave in parallel in the same turn; never assign pages serially across turns. Assign dispatches internally; wait for status="dispatched" BEFORE waking teammates. After every assign call in the wave has returned status="dispatched", send ALL send_message wake-ups with page-work instructions in parallel in the same turn; never start page work before binding. Record completed pages and reuse available teammates for the next wave. Never use action="collaborate" for simple covers, KPI cards, or table slides. Use action="collaborate" only when a single page has both a complex foreground illustration and more than 15 complex layers. Use 1..${IMAGE2PPT_MAX_COLLABORATORS} distinct teammates by exact name and wake every returned part target in parallel. Do not stage any part before binding.`,
+      instruction: `Conversion is already approved. Choose whole-page assignments or split complex pages by role across 1..${IMAGE2PPT_MAX_COLLABORATORS} distinct teammates within the runtime limit. Reuse available teammates or use spawn_teammate with unique names. For independent pages issue action="assign" calls in parallel and always pass the exact teammate member name returned by list_agents as target in action="assign". For each page wait for status="dispatched" BEFORE waking teammates with send_message. Start bound pages without waiting for unrelated pages. Record QA-passed pages and reuse released teammates.`,
     }
   }
 
@@ -2756,7 +2752,8 @@ export function createImage2PptWorkflow(deps: Image2PptWorkflowDependencies): {
       exact(input, ['action', 'pageId', 'target'])
       const id = requirePage(),
         target = text(input.target, 'teammate target')
-      if ((await runner.inspectRun(state.runId)).pages.some((page) => page.pageId === id && page.status === 'recorded'))
+      const existing = await runner.readPageInfo(state.runId, id)
+      if (existing.status === 'recorded')
         reject('INVALID_STATE', `Page ${id} is already recorded; reuse it and skip to the next page or finalize`)
       const existingBinding = state.bindings.get(id)
       if (existingBinding) {
@@ -2777,56 +2774,91 @@ export function createImage2PptWorkflow(deps: Image2PptWorkflowDependencies): {
         await current(context, state)
         return assignWorkerNotReady(target, availableTargets)
       }
-      const busyElsewhere =
-        [...state.bindings.values()].some((binding) => binding.workerId === workerId) ||
-        [...state.collaborations.values()].some((c) =>
-          [...c.members.values()].some((m) => m.workerId === workerId),
-        )
-      if (busyElsewhere)
-        reject('CAPABILITY_DENIED', 'A worker can hold only one page assignment')
-      if (state.unsettledDispatches.has(id))
-        reject('INVALID_STATE', 'The prior dispatch process has not been confirmed terminated')
-      const run = await runner.inspectRun(state.runId)
-      const existing = run.pages.find((page) => page.pageId === id)
-      const store = ensurePageAssetStore(state, id)
-      if (existing?.status === 'dispatched') {
-        const dispatch = obj(existing.job.dispatch, 'upstream page dispatch')
-        if (
-          dispatch.agent_id !== workerId ||
-          dispatch.execution_mode !== 'worker' ||
-          dispatch.prompt !== `pages/${id}/worker-prompt.md` ||
-          typeof dispatch.prompt_sha256 !== 'string' ||
-          !/^[a-f0-9]{64}$/.test(dispatch.prompt_sha256) ||
-          typeof dispatch.page_request_sha256 !== 'string' ||
-          !/^[a-f0-9]{64}$/.test(dispatch.page_request_sha256)
-        )
-          reject(
-            'CAPABILITY_DENIED',
-            'The active child does not match the upstream dispatch record',
+      return withWorkers(state, [workerId], async () => {
+        if (state.unsettledDispatches.has(id))
+          reject('INVALID_STATE', 'The prior dispatch process has not been confirmed terminated')
+        const store = ensurePageAssetStore(state, id)
+        if (existing.status === 'dispatched') {
+          const dispatch = obj(existing.job.dispatch, 'upstream page dispatch')
+          if (
+            dispatch.agent_id !== workerId ||
+            dispatch.execution_mode !== 'worker' ||
+            dispatch.prompt !== `pages/${id}/worker-prompt.md` ||
+            typeof dispatch.prompt_sha256 !== 'string' ||
+            !/^[a-f0-9]{64}$/.test(dispatch.prompt_sha256) ||
+            typeof dispatch.page_request_sha256 !== 'string' ||
+            !/^[a-f0-9]{64}$/.test(dispatch.page_request_sha256)
           )
-        const prompt = await boundedFile(
-          join(existing.pageDir, 'worker-prompt.md'),
-          8 * 1024 * 1024,
-        )
-        const request = await boundedFile(
-          join(existing.pageDir, 'page_request.json'),
-          8 * 1024 * 1024,
-        )
-        if (
-          hash(prompt) !== dispatch.prompt_sha256 ||
-          hash(request) !== dispatch.page_request_sha256
-        )
-          reject('CAPABILITY_DENIED', 'The upstream page dispatch evidence has changed')
-        const rechecked = (await runner.inspectRun(state.runId)).pages.find(
-          (page) => page.pageId === id,
-        )
+            reject(
+              'CAPABILITY_DENIED',
+              'The active child does not match the upstream dispatch record',
+            )
+          const prompt = await boundedFile(
+            join(existing.pageDir, 'worker-prompt.md'),
+            8 * 1024 * 1024,
+          )
+          const request = await boundedFile(
+            join(existing.pageDir, 'page_request.json'),
+            8 * 1024 * 1024,
+          )
+          if (
+            hash(prompt) !== dispatch.prompt_sha256 ||
+            hash(request) !== dispatch.page_request_sha256
+          )
+            reject('CAPABILITY_DENIED', 'The upstream page dispatch evidence has changed')
+          const rechecked = await runner.readPageInfo(state.runId, id)
+          await current(context, state)
+          if (
+            !context.isActiveChild(workerId) ||
+            rechecked?.status !== 'dispatched' ||
+            !isDeepStrictEqual(rechecked.job.dispatch, dispatch)
+          )
+            reject('CAPABILITY_DENIED', 'The page worker or dispatch record changed during recovery')
+          state.bindings.set(id, {
+            workerId,
+            target,
+            seen: new Map(),
+            assets: store.assets,
+            jobs: store.jobs,
+          })
+          return {
+            status: 'dispatched',
+            pageId: id,
+            target,
+            recovered: true,
+            workerInstructions: guide,
+          }
+        }
+        const prompt = await runner.workerPrompt(state.runId, id, context.signal)
         await current(context, state)
-        if (
-          !context.isActiveChild(workerId) ||
-          rechecked?.status !== 'dispatched' ||
-          !isDeepStrictEqual(rechecked.job.dispatch, dispatch)
-        )
-          reject('CAPABILITY_DENIED', 'The page worker or dispatch record changed during recovery')
+        if (!successful(prompt.result))
+          return {
+            status: 'prompt_failed',
+            diagnostic: diagnostic(prompt.result, deps.privateDataDirectory),
+          }
+        if (!context.isActiveChild(workerId)) {
+          const availableTargets = (await context.listActiveChildren?.()) ?? []
+          await current(context, state)
+          return assignWorkerNotReady(target, availableTargets)
+        }
+        const authorityKey = `${state.runId}\0${id}`
+        authorities.set(authorityKey, { context, runId: state.runId, pageId: id, workerId })
+        let result: Image2PptProcessResult
+        try {
+          result = await runner.dispatch(state.runId, id, workerId, context.signal)
+        } catch (error) {
+          state.unsettledDispatches.add(id)
+          throw error
+        } finally {
+          authorities.delete(authorityKey)
+        }
+        if (!successful(result)) {
+          if (result.status === 'termination_failed') state.unsettledDispatches.add(id)
+          return {
+            status: 'dispatch_failed',
+            diagnostic: diagnostic(result, deps.privateDataDirectory),
+          }
+        }
         state.bindings.set(id, {
           workerId,
           target,
@@ -2834,65 +2866,21 @@ export function createImage2PptWorkflow(deps: Image2PptWorkflowDependencies): {
           assets: store.assets,
           jobs: store.jobs,
         })
+        await current(context, state)
         return {
           status: 'dispatched',
           pageId: id,
           target,
-          recovered: true,
           workerInstructions: guide,
+          instruction: `Page ${id} is bound to ${target}. Wake ${target} via send_message (in parallel with other bound workers): context + source -> assets -> manifest -> build -> review(finalizePage=true).`,
         }
-      }
-      const prompt = await runner.workerPrompt(state.runId, id, context.signal)
-      await current(context, state)
-      if (!successful(prompt.result))
-        return {
-          status: 'prompt_failed',
-          diagnostic: diagnostic(prompt.result, deps.privateDataDirectory),
-        }
-      if (!context.isActiveChild(workerId)) {
-        const availableTargets = (await context.listActiveChildren?.()) ?? []
-        await current(context, state)
-        return assignWorkerNotReady(target, availableTargets)
-      }
-      const authorityKey = `${state.runId}\0${id}`
-      authorities.set(authorityKey, { context, runId: state.runId, pageId: id, workerId })
-      let result: Image2PptProcessResult
-      try {
-        result = await runner.dispatch(state.runId, id, workerId, context.signal)
-      } catch (error) {
-        state.unsettledDispatches.add(id)
-        throw error
-      } finally {
-        authorities.delete(authorityKey)
-      }
-      if (!successful(result)) {
-        if (result.status === 'termination_failed') state.unsettledDispatches.add(id)
-        return {
-          status: 'dispatch_failed',
-          diagnostic: diagnostic(result, deps.privateDataDirectory),
-        }
-      }
-      state.bindings.set(id, {
-        workerId,
-        target,
-        seen: new Map(),
-        assets: store.assets,
-        jobs: store.jobs,
       })
-      await current(context, state)
-      return {
-        status: 'dispatched',
-        pageId: id,
-        target,
-        workerInstructions: guide,
-        instruction: `Page ${id} is bound to ${target}. Wake ${target} via send_message (in parallel with other bound workers): context + source -> assets -> manifest -> build -> review(finalizePage=true).`,
-      }
     }
     if (action === 'collaborate') {
 
       exact(input, ['action', 'pageId', 'workers'])
       const id = requirePage()
-      if ((await runner.inspectRun(state.runId)).pages.some((page) => page.pageId === id && page.status === 'recorded'))
+      if ((await runner.readPageInfo(state.runId, id)).status === 'recorded')
         reject('INVALID_STATE', `Page ${id} is already recorded; reuse it and skip to the next page or finalize`)
       if (state.bindings.has(id) || state.collaborations.has(id))
         reject('INVALID_STATE', 'This page already has an active assignment or collaboration; reset or assemble first')
@@ -2934,54 +2922,49 @@ export function createImage2PptWorkflow(deps: Image2PptWorkflowDependencies): {
         if (seenWorkers.has(workerId))
           reject('INVALID_ARGUMENT', 'Each collaborative part requires a different active teammate')
         seenWorkers.add(workerId)
-        const busyElsewhere =
-          [...state.bindings.values()].some((b) => b.workerId === workerId) ||
-          [...state.collaborations.values()].some((c) =>
-            [...c.members.values()].some((m) => m.workerId === workerId),
-          )
-        if (busyElsewhere)
-          reject('CAPABILITY_DENIED', `Worker ${target} already holds an active page assignment`)
         resolved.push({ workerId, ...spec })
       }
-      const leaseWorkerId = resolved[0]!.workerId
-      const prompt = await runner.workerPrompt(state.runId, id, context.signal)
-      await current(context, state)
-      if (!successful(prompt.result))
-        return { status: 'prompt_failed', diagnostic: diagnostic(prompt.result, deps.privateDataDirectory) }
-      const inactive = resolved.find(({ workerId }) => !context.isActiveChild(workerId))
-      if (inactive) return { status: 'worker_not_ready', retryable: true, target: inactive.target }
-      const authorityKey = `${state.runId}\0${id}`
-      authorities.set(authorityKey, { context, runId: state.runId, pageId: id, workerId: leaseWorkerId })
-      let result: Image2PptProcessResult
-      try {
-        result = await runner.dispatch(state.runId, id, leaseWorkerId, context.signal)
-      } catch (error) {
-        state.unsettledDispatches.add(id)
-        throw error
-      } finally {
-        authorities.delete(authorityKey)
-      }
-      if (!successful(result)) {
-        if (result.status === 'termination_failed') state.unsettledDispatches.add(id)
-        return { status: 'dispatch_failed', diagnostic: diagnostic(result, deps.privateDataDirectory) }
-      }
-      const members = new Map<string, CollaborationMember>()
-      for (const m of resolved) members.set(m.partId, m)
-      state.collaborations.set(id, {
-        leaseWorkerId,
-        members,
-        stagedParts: new Map(),
-        seen: new Map(),
+      return withWorkers(state, [...seenWorkers], async () => {
+        const leaseWorkerId = resolved[0]!.workerId
+        const prompt = await runner.workerPrompt(state.runId, id, context.signal)
+        await current(context, state)
+        if (!successful(prompt.result))
+          return { status: 'prompt_failed', diagnostic: diagnostic(prompt.result, deps.privateDataDirectory) }
+        const inactive = resolved.find(({ workerId }) => !context.isActiveChild(workerId))
+        if (inactive) return { status: 'worker_not_ready', retryable: true, target: inactive.target }
+        const authorityKey = `${state.runId}\0${id}`
+        authorities.set(authorityKey, { context, runId: state.runId, pageId: id, workerId: leaseWorkerId })
+        let result: Image2PptProcessResult
+        try {
+          result = await runner.dispatch(state.runId, id, leaseWorkerId, context.signal)
+        } catch (error) {
+          state.unsettledDispatches.add(id)
+          throw error
+        } finally {
+          authorities.delete(authorityKey)
+        }
+        if (!successful(result)) {
+          if (result.status === 'termination_failed') state.unsettledDispatches.add(id)
+          return { status: 'dispatch_failed', diagnostic: diagnostic(result, deps.privateDataDirectory) }
+        }
+        const members = new Map<string, CollaborationMember>()
+        for (const m of resolved) members.set(m.partId, m)
+        state.collaborations.set(id, {
+          leaseWorkerId,
+          members,
+          stagedParts: new Map(),
+          seen: new Map(),
+        })
+        ensurePageAssetStore(state, id)
+        await current(context, state)
+        return {
+          status: 'collaborating',
+          pageId: id,
+          parts: resolved.map((m) => ({ target: m.target, partId: m.partId, role: m.role })),
+          workerInstructions: guide,
+          instruction: `Collaboration is now bound for ${id}. Immediately send parallel send_message calls in ONE turn to [${resolved.map((m) => m.target).join(', ')}] so every teammate (including any already idle) wakes up, reads context + source in one turn, performs only its role, calls action=stage_part, and finishes. Once all parts report done, call action=assemble_manifest.`,
+        }
       })
-      ensurePageAssetStore(state, id)
-      await current(context, state)
-      return {
-        status: 'collaborating',
-        pageId: id,
-        parts: resolved.map((m) => ({ target: m.target, partId: m.partId, role: m.role })),
-        workerInstructions: guide,
-        instruction: `Collaboration is now bound for ${id}. Immediately send parallel send_message calls in ONE turn to [${resolved.map((m) => m.target).join(', ')}] so every teammate (including any already idle) wakes up, reads context + source in one turn, performs only its role, calls action=stage_part, and finishes. Once all parts report done, call action=assemble_manifest.`,
-      }
     }
     if (action === 'assemble_manifest') {
 
@@ -4175,11 +4158,16 @@ export function createImage2PptWorkflow(deps: Image2PptWorkflowDependencies): {
             required: ['action'],
             additionalProperties: false,
           },
-          execute: (input, context) =>
-            (input.action === 'assemble_manifest' || input.action === 'complete_page') &&
-              states.has(context.runId) && !states.get(context.runId)?.recoveryOwnerPending
-              ? controlWithRecovery(input, context)
-              : runLock(context.runId, () => controlWithRecovery(input, context)),
+          execute: (input, context) => {
+            const state = states.get(context.runId)
+            if (state && !state.recoveryOwnerPending) {
+              if (input.action === 'assign' || input.action === 'collaborate')
+                return pageLock(context.runId, text(input.pageId, 'page ID'), () => controlWithRecovery(input, context))
+              if (input.action === 'assemble_manifest' || input.action === 'complete_page')
+                return controlWithRecovery(input, context)
+            }
+            return runLock(context.runId, () => controlWithRecovery(input, context))
+          },
         },
         {
           name: 'image2ppt_stage_page_proposal',

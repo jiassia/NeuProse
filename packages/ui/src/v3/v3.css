@@ -7,17 +7,6 @@
   }
 }
 
-@keyframes ai-v3-pulse {
-  0%,
-  100% {
-    opacity: 0.45;
-    transform: scale(0.92);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.12);
-  }
-}
 
 .ai-v3-runtime-container {
   position: relative;
@@ -142,8 +131,7 @@
   transition:
     background var(--as-motion-fast) ease,
     border-color var(--as-motion-fast) ease,
-    color var(--as-motion-fast) ease,
-    transform var(--as-motion-fast) var(--as-spring-ease);
+    color var(--as-motion-fast) ease;
 }
 
 .ai-v3-icon-btn:hover:not(:disabled) {
@@ -151,7 +139,7 @@
 }
 
 .ai-v3-icon-btn:active:not(:disabled) {
-  transform: scale(0.94);
+  opacity: 0.82;
 }
 
 .ai-v3-icon-btn:disabled {
@@ -393,7 +381,6 @@
   border-radius: 50%;
   background: currentColor;
   flex-shrink: 0;
-  animation: ai-v3-pulse 1.4s ease-in-out infinite;
 }
 
 .ai-v3-task-card {
@@ -491,7 +478,6 @@
 
 .ai-v3-sub-dot.running {
   background: var(--as-accent);
-  animation: ai-v3-pulse 1.4s ease-in-out infinite;
 }
 
 .ai-v3-sub-dot.completed {
@@ -689,7 +675,6 @@
   justify-content: center;
   padding: 20px;
   background: var(--color-bg-overlay);
-  backdrop-filter: blur(6px);
   animation: ai-v3-fade-in var(--as-motion-fast) ease;
 }
 
@@ -897,7 +882,7 @@
 @keyframes as-ios-clarify-in {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.98);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -915,7 +900,7 @@
   box-shadow: var(--as-shadow-card);
   max-height: 360px;
   overflow: hidden;
-  animation: as-ios-clarify-in var(--as-motion-medium) var(--as-spring-sheet);
+  animation: as-ios-clarify-in var(--as-motion-medium) var(--as-spring-ease);
 }
 
 .ai-clarify-card.expired {
@@ -997,7 +982,7 @@
 @keyframes ai-clarify-slide-next {
   from {
     opacity: 0;
-    transform: translateX(14px);
+    transform: translateX(4px);
   }
   to {
     opacity: 1;
@@ -1008,7 +993,7 @@
 @keyframes ai-clarify-slide-prev {
   from {
     opacity: 0;
-    transform: translateX(-14px);
+    transform: translateX(-4px);
   }
   to {
     opacity: 1;
@@ -1071,8 +1056,7 @@
   cursor: pointer;
   transition:
     background var(--as-motion-fast) ease,
-    border-color var(--as-motion-fast) ease,
-    transform var(--as-motion-fast) var(--as-spring-press);
+    border-color var(--as-motion-fast) ease;
 }
 
 .ai-clarify-opt:hover:not(:disabled) {
@@ -1081,7 +1065,7 @@
 }
 
 .ai-clarify-opt:active:not(:disabled) {
-  transform: scale(0.982);
+  opacity: 0.82;
 }
 
 .ai-clarify-opt-on {
@@ -1354,6 +1338,31 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+.ai-v3-checkpoint-item {
+  cursor: default;
+}
+
+.ai-v3-checkpoint-item:has([aria-pressed='true']) {
+  background: var(--as-accent-soft);
+  border-color: var(--as-accent);
+}
+
+.ai-v3-checkpoint-item time {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-v3-checkpoint-item details {
+  margin-top: 4px;
+  color: var(--as-secondary);
+  font-size: var(--as-text-caption);
+  overflow-wrap: anywhere;
+}
+
+.ai-v3-checkpoint-item summary {
+  cursor: pointer;
 }
 
 .ai-v3-checkpoint-item > div {

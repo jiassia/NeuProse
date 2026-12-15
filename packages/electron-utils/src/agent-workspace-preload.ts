@@ -6,10 +6,12 @@ import {
   type AgentWorkspaceRequest,
 } from './agent-workspace-wire'
 import { AGENT_UI_CHANNELS } from '../../agent-runtime/src/ui-contracts'
+import { installAgentImagePaste } from './agent-image-paste'
 import { installAgentExtensionsBridge } from './agent-extensions-preload'
 
 export function installAgentWorkspaceBridge(): void {
   installAgentExtensionsBridge()
+  installAgentImagePaste()
   let active = false
   ipcRenderer.on(AGENT_WORKSPACE_CHANNELS.probeReady, () =>
     ipcRenderer.send(AGENT_WORKSPACE_CHANNELS.ready, { ready: active }),

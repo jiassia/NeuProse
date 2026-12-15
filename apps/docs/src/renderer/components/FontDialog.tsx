@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import type { Selection, Transaction } from '@tiptap/pm/state'
-import { Dropdown, isSymbolFontFamily, type DropdownOption } from '@neuprose/ui'
+import { ComboBox, Dropdown, isSymbolFontFamily, type DropdownOption } from '@neuprose/ui'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { fontFamiliesFor, systemFamiliesBesidesCandidates } from '../font-list'
 import { fontSizeLabel, fontSizeOptions, parseFontSize } from '../font-sizes'
@@ -383,25 +383,11 @@ export function FontDialog({ editor, onClose }: { editor: Editor; onClose: () =>
       <div className="font-dialog-row">
         <label>
           {t('appCharScale')}
-          <input
-            type="number"
-            list="font-scale-presets"
-            min="1"
-            max="600"
-            value={adv.scalePct}
-            onChange={(e) =>
-              setAdvField(
-                'scale',
-                'scalePct',
-                Math.min(600, Math.max(1, Number(e.target.value) || 100)),
-              )
-            }
+          <ComboBox
+            type="number" min="1" max="600" aria-label={t('appCharScale')}
+            value={adv.scalePct} suggestions={SCALE_PRESETS}
+            onValueChange={value => setAdvField('scale', 'scalePct', Math.min(600, Math.max(1, Number(value) || 100)))}
           />
-          <datalist id="font-scale-presets">
-            {SCALE_PRESETS.map((p) => (
-              <option key={p} value={p} />
-            ))}
-          </datalist>
         </label>
       </div>
       <div className="font-dialog-row">

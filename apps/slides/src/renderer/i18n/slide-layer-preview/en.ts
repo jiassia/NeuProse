@@ -1,0 +1,27 @@
+import type { zh } from './zh'
+
+export const en = {
+  title: 'Layer preview',
+  count: '{n} layers',
+  expand: 'Expand layers',
+  collapse: 'Collapse layers',
+  close: 'Close preview',
+  select: 'Select',
+  previous: 'Previous editable object',
+  next: 'Next editable object',
+  browse: 'Browse objects in layer {n}',
+  keys: 'Use the arrow keys to browse, Enter to select, Space to expand or collapse, and Esc to close.',
+  singleImage: 'This slide is a single image. Its contents can’t be selected separately.',
+  single: 'This slide has just one object.',
+  empty: 'This slide has no editable objects.',
+  limited: 'This slide is too large to preview. You can still browse and select editable objects.',
+  background: 'Background',
+  mixed: 'Mixed',
+  'placeholder-chip': 'Placeholder',
+  text: 'Text',
+  picture: 'Image',
+  shape: 'Shape',
+  chart: 'Chart',
+  table: 'Table',
+  group: 'Group',
+} satisfies Record<keyof typeof zh, string>

@@ -103,7 +103,7 @@ export async function inspectOrDerivePresentation(bytes: Buffer, sourcePath: str
   // A hyperlink, zoom or retained presentation object may still require an omitted slide.
   for (const rels of reopened.archive.entries.keys()) {
     if (!rels.endsWith('.rels')) continue
-    const part = rels === '_rels/.rels' ? '' : rels.replace(/(^|\/)\_rels\/([^/]+)\.rels$/, '$1$2')
+    const part = rels === '_rels/.rels' ? '' : rels.replace(/(^|\/)_rels\/([^/]+)\.rels$/, '$1$2')
     for (const rel of reopened.archive.readRels(part).values()) {
       if (rel.targetMode === 'External' || !rel.target || rel.target.startsWith('#')) continue
       const target = decodeURIComponent(rel.target.split('#')[0]!).replaceAll('\\', '/')

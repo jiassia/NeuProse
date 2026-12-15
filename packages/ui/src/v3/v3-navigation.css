@@ -13,7 +13,7 @@
   min-width: 30px;
   height: 30px;
   padding: 0;
-  border-radius: var(--as-radius-field);
+  border-radius: var(--as-radius-capsule);
 }
 
 .ai-v3-panel .ai-v3-conversation-menu {
@@ -56,16 +56,16 @@
   box-sizing: border-box;
   width: min(360px, calc(100vw - 32px));
   max-height: min(640px, calc(100vh - 110px));
-  border: 1px solid var(--as-glass-border);
-  border-radius: var(--as-radius-smallCard);
-  box-shadow: var(--as-shadow-popover);
+  border: 1px solid var(--as-glass-edge);
+  border-radius: var(--as-radius-hero);
+  box-shadow: var(--as-glass-shadow);
   color: var(--as-text);
   font-family: var(--as-font-ui);
   font-size: var(--as-text-compact);
   text-align: start;
   interpolate-size: allow-keywords;
   transform-origin: top left;
-  animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
+  animation: as-pop-in var(--as-liquid-duration) var(--as-liquid-ease) backwards;
 }
 
 .ai-v3-conv-menu-popover::before {
@@ -74,11 +74,8 @@
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  /* Glass tint over an opaque base: the menu is form-heavy, so the transcript behind it must
-     never bleed through the fields. */
-  background: linear-gradient(var(--as-glass-card), var(--as-glass-card)), var(--as-surface);
-  backdrop-filter: var(--as-glass-blur-popover);
-  -webkit-backdrop-filter: var(--as-glass-blur-popover);
+  background: var(--as-glass-fill);
+  backdrop-filter: var(--as-glass-filter);
   pointer-events: none;
 }
 
@@ -123,7 +120,7 @@
   gap: var(--as-space-micro);
   padding: 3px;
   border-radius: var(--as-radius-capsule);
-  background: var(--as-surface-subtle);
+  background: var(--as-surface-inset);
 }
 
 .ai-v3-scope-item {
@@ -133,7 +130,7 @@
   justify-content: center;
   gap: 6px;
   min-width: 0;
-  height: 28px;
+  height: 30px;
   padding: 0 var(--as-space-md);
   border: none;
   border-radius: var(--as-radius-capsule);
@@ -145,10 +142,10 @@
   white-space: nowrap;
   cursor: pointer;
   transition:
+    scale var(--as-liquid-duration) var(--as-liquid-ease),
     color var(--as-motion-fast) var(--as-ease-exit),
     background var(--as-motion-fast) var(--as-ease-exit),
-    box-shadow var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+    box-shadow var(--as-motion-fast) var(--as-ease-exit);
 }
 
 .ai-v3-scope-item:hover:not(:disabled) {
@@ -161,8 +158,8 @@
   box-shadow: var(--as-shadow-pill);
 }
 
-.ai-v3-scope-item:active:not(:disabled) {
-  transform: scale(0.97);
+@media (prefers-reduced-motion: no-preference) {
+  .ai-v3-scope-item:active:not(:disabled) { scale: .96; }
 }
 
 .ai-v3-scope-item:focus-visible {
@@ -342,7 +339,7 @@
   display: inline-flex;
   flex-shrink: 0;
   color: var(--as-secondary);
-  transition: transform var(--as-motion-medium) var(--as-spring-snappy);
+  transition: transform var(--as-motion-medium) var(--as-spring-ease);
 }
 
 details[open] > .ai-v3-disclosure > .ai-v3-disclosure-chevron {
@@ -686,11 +683,11 @@ details[open] > .ai-v3-disclosure > .ai-v3-disclosure-chevron {
   flex: 1 1 auto;
   box-sizing: border-box;
   min-width: 0;
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--as-border);
-  border-radius: var(--as-radius-field);
-  background: var(--as-surface);
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--as-radius-capsule);
+  background: var(--as-surface-subtle);
   color: var(--as-text);
   font-family: inherit;
   font-size: var(--as-text-compact);
@@ -759,7 +756,7 @@ details[open] > .ai-v3-disclosure > .ai-v3-disclosure-chevron {
   gap: var(--as-space-micro);
   min-width: 0;
   padding-inline-end: var(--as-space-xs);
-  border-radius: var(--as-radius-field);
+  border-radius: var(--as-radius-card);
   transition: background var(--as-motion-fast) var(--as-ease-exit);
 }
 
@@ -771,16 +768,15 @@ details[open] > .ai-v3-disclosure > .ai-v3-disclosure-chevron {
   background: var(--as-selection);
 }
 
-/* Active accent: a short capsule bar on the leading edge. */
-.ai-v3-conv-row.active::before {
+.ai-v3-conv-row.active:not(.is-editing)::before {
   content: '';
   position: absolute;
-  inset-inline-start: 3px;
-  top: 10px;
-  bottom: 10px;
-  width: 3px;
-  border-radius: var(--as-radius-capsule);
+  inset-inline-start: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
   background: var(--as-action);
+  pointer-events: none;
 }
 
 .ai-v3-conv-row .ai-v3-conv-item {
@@ -788,10 +784,10 @@ details[open] > .ai-v3-disclosure > .ai-v3-disclosure-chevron {
   flex: 1 1 0;
   align-items: center;
   min-width: 0;
-  min-height: 44px;
-  padding: 5px var(--as-space-sm) 5px var(--as-space-md);
+  min-height: 50px;
+  padding: 7px var(--as-space-sm) 7px 21px;
   border: 0;
-  border-radius: var(--as-radius-field);
+  border-radius: inherit;
   background: transparent;
   color: var(--as-text);
   font-family: inherit;
@@ -822,7 +818,7 @@ details[open] > .ai-v3-disclosure > .ai-v3-disclosure-chevron {
 
 .ai-v3-conv-item-title {
   overflow: hidden;
-  font-size: var(--as-text-compact);
+  font-size: var(--as-text-body);
   font-weight: 500;
   line-height: 18px;
   text-overflow: ellipsis;
@@ -875,7 +871,7 @@ details[open] > .ai-v3-disclosure > .ai-v3-disclosure-chevron {
   min-width: 26px;
   height: 26px;
   padding: 0;
-  border-radius: var(--as-radius-compact);
+  border-radius: var(--as-radius-capsule);
   color: var(--as-secondary);
 }
 
@@ -947,25 +943,18 @@ details[open] > .ai-v3-disclosure > .ai-v3-disclosure-chevron {
 
 .ai-v3-composer-target {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px 10px;
+  align-items: center;
+  gap: 5px;
   min-width: 0;
-  padding: 0 4px 4px;
   color: var(--as-secondary);
   font-size: var(--as-text-caption);
 }
 
-.ai-v3-composer-target.is-workspace-scope span::before {
-  content: '';
-  display: inline-block;
-  margin-inline: 2px 7px;
-  vertical-align: 1px;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--as-radius-capsule);
-  background: var(--as-success);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-success) 16%, transparent);
+.ai-v3-composer-target svg {
+  flex: none;
+  color: var(--as-action-text);
 }
+
 .ai-v3-composer-target span {
   overflow: hidden;
   max-width: 100%;

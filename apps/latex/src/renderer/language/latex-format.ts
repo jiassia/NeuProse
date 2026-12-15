@@ -258,7 +258,18 @@ export function formatLatex(doc: Text, anchor: number, head: number, action: Lat
   const expanded = from !== origFrom || to !== origTo
   const wrapper = scan.wrappers.filter((w) => family(w.action) === kind && contains(w, from, to))
     .sort((a, b) => (a.to - a.from) - (b.to - b.from))[0]
-  if (wrapper && (wrapper.locked || (from !== to && !(wrapper.bodyFrom === from && wrapper.bodyTo === to) && !(wrapper.from === from && wrapper.to === to)))) return unsafe
+  // The display template adds a newline on each side of the selection.
+  // Strip only that pair, preserving whitespace authored inside the formula.
+  let innerFrom = wrapper?.bodyFrom ?? from, innerTo = wrapper?.bodyTo ?? to
+  if (wrapper?.action === 'displayMath' && innerTo - innerFrom >= 2 &&
+      text[innerFrom] === '\n' && text[innerTo - 1] === '\n') {
+    innerFrom++
+    innerTo--
+  }
+  if (wrapper && (wrapper.locked || (from !== to &&
+    !(innerFrom === from && innerTo === to) &&
+    !(wrapper.bodyFrom === from && wrapper.bodyTo === to) &&
+    !(wrapper.from === from && wrapper.to === to)))) return unsafe
   const removing = wrapper?.action === action && action !== 'title' || action === 'body'
   if (action === 'body' && !wrapper) return unsafe
   if (!removing && action === 'strike' && !scan.packages.has('ulem')) return { reason: 'package-ulem' }
@@ -273,7 +284,6 @@ export function formatLatex(doc: Text, anchor: number, head: number, action: Lat
     if (text.slice(doc.lineAt(from).from, from).trim() || (action !== 'pageBreak' && text.slice(to, doc.lineAt(to).to).trim())) return unsafe
     if (action === 'pageBreak' && from !== to) return unsafe
   }
-  const innerFrom = wrapper?.bodyFrom ?? from, innerTo = wrapper?.bodyTo ?? to
   const body = text.slice(innerFrom, innerTo)
   const editFrom = wrapper?.from ?? from, editTo = wrapper?.to ?? to
   const mathWrapper = wrapper && family(wrapper.action) === 'math'

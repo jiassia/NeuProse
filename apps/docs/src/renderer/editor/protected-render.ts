@@ -1296,9 +1296,7 @@ function drawScatter(svg: SVGElement, chart: ChartDisplay, geom: ChartGeom): voi
     chart.categories.length === 0 ||
     chart.categories.every((c) => c === '' || Number.isFinite(Number(c)))
   const labelY = String(geom.height - geom.bottom + 14)
-  if (chart.xAxis?.deleted) {
-
-  } else if (catNumeric) {
+  if (chart.xAxis?.deleted) { /* Omit the deleted axis. */ } else if (catNumeric) {
     const xSteps = Math.max(1, Math.round(ax.span / ax.step))
     for (let i = 0; i <= xSteps; i++) {
       const v = ax.min + ax.step * i

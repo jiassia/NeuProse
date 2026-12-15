@@ -44,13 +44,13 @@
   flex-direction: column;
   width: 292px;
   max-height: min(420px, 70vh);
-  padding: 6px;
-  background: var(--as-glass-surface, var(--surface));
-  backdrop-filter: var(--as-glass-blur-popover, blur(20px));
-  -webkit-backdrop-filter: var(--as-glass-blur-popover, blur(20px));
-  border: 1px solid var(--as-glass-border, var(--border-strong));
-  border-radius: var(--as-radius-smallCard, var(--radius-12));
-  box-shadow: var(--as-shadow-popover, var(--shadow-menu));
+  padding: var(--as-menu-padding);
+  border-radius: var(--as-radius-inspector);
+  border: 1px solid var(--as-glass-edge);
+  background: var(--as-glass-fill);
+  backdrop-filter: var(--as-glass-filter);
+  color: var(--as-text);
+  box-shadow: var(--as-glass-shadow);
   font-size: var(--as-text-compact, 13px);
   transform-origin: bottom left;
   animation: as-pop-up-in var(--as-motion-medium) var(--as-spring-ease) both;
@@ -281,14 +281,6 @@
 .ai-skill-chip-remove:hover {
   background: var(--hover);
   color: var(--as-text);
-}
-
-.ai-plus-pop {
-  border-radius: var(--as-radius-smallCard);
-  border: 1px solid var(--as-glass-border);
-  background: var(--as-surface);
-  color: var(--as-text);
-  box-shadow: var(--as-shadow-popover);
 }
 
 .ai-plus-search {

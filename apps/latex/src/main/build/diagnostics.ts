@@ -35,8 +35,11 @@ export interface BuildLog {
 
 export function stripLogControls(text: string): string {
   return text
+    // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
     .replace(/(?:\x1b\]|\x9d)[^\n\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|(?=\n|$))/g, '')
+    // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
     .replace(/(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g, '')
+    // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, '')
 }
 

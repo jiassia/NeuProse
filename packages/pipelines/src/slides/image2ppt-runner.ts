@@ -196,6 +196,7 @@ function workerId(value: string): string {
     !value.trim() ||
     value.length > 256 ||
     value.startsWith('-') ||
+    // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
     /[\x00-\x1f\x7f]/.test(value)
   )
     fail('INVALID_WORKER', 'A valid real worker ID is required')
@@ -223,7 +224,7 @@ function redact(
     .sort((a, b) => b.length - a.length)
   for (const secret of secrets) result = result.split(secret).join('[REDACTED]')
   return result
-    .replace(/(\bBearer\s+)[A-Za-z0-9._~+\/-]+/gi, '$1[REDACTED]')
+    .replace(/(\bBearer\s+)[A-Za-z0-9._~+/-]+/gi, '$1[REDACTED]')
     .replace(/([?&](?:token|api[_-]?key|secret|password)=)[^&#\s]*/gi, '$1[REDACTED]')
     .replace(
       /("(?:[^"]*[_-])?(?:token|api[_-]?key|secret|password|authorization)"\s*:\s*)"(?:\\.|[^"\\])*"/gi,
@@ -272,6 +273,7 @@ function validatePageNotes(notes: readonly string[], inputPaths: readonly string
     if (
       typeof text !== 'string' ||
       Buffer.byteLength(text) > 1024 * 1024 ||
+      // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
       /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/u.test(text) ||
       /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(text)
     )
@@ -1096,6 +1098,7 @@ export class Image2PptRunner {
           !model.trim() ||
           model.length > 256 ||
           model.startsWith('-') ||
+          // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
           /[\x00-\x1f\x7f]/.test(model))
       )
         fail('INVALID_ARGUMENT', 'Invalid producer model')
@@ -1110,6 +1113,7 @@ export class Image2PptRunner {
       const provider = input.producer.provider
       if (input.producer.backend === 'neuprose-image') {
         if (typeof provider !== 'string' || !provider.trim() || provider.length > 256 || provider.startsWith('-') ||
+          // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
           /[\x00-\x1f\x7f]/.test(provider) || !model || fallback)
           fail('INVALID_ARGUMENT', 'Neuprose image imports require the actual provider and model without a fallback reason')
       } else if (provider !== undefined) fail('INVALID_ARGUMENT', 'Provider is only valid for Neuprose image imports')

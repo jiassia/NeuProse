@@ -107,7 +107,7 @@ export function markdownCompletionContext(text: string, pos: number): MarkdownCo
     else if ((lineBefore + lineAfter).includes('|')) {
       const nextLineEnd = text.indexOf('\n', lineEnd + 1)
       const nextLine = lineEnd < 0 ? '' : text.slice(lineEnd + 1, nextLineEnd < 0 ? undefined : nextLineEnd)
-      if ([...recentLines, nextLine].some(line => /^\s*\|?\s*:?-{3,}[\s:|\-]*$/.test(line))) kind = 'table'
+      if ([...recentLines, nextLine].some(line => /^\s*\|?\s*:?-{3,}[\s:|-]*$/.test(line))) kind = 'table'
     }
   }
   return { kind, text, pos, lineBefore, lineAfter, mathDelimiter: math, listIndent, headingPath: headings }
@@ -139,6 +139,7 @@ function bracketErrors(text: string): number {
 
 /** Reject wrappers, duplicate suffixes, unsafe destinations and structural changes. */
 export function normalizeMarkdownCompletion(raw: string, context: MarkdownCompletionContext): string {
+  // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
   if (!raw || raw.length > 24_000 || /[\0\u0001-\u0008\u000b\u000c\u000e-\u001f]/.test(raw)) return ''
   let result = raw.replace(/\r\n?/g, '\n')
   if (!result.trim() || /^\s*(?:```|~~~|here(?:'s| is)\b|以下是|当然[，,:：])/i.test(result)) return ''

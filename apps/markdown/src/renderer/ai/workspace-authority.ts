@@ -12,6 +12,7 @@ import {
 } from '@neuprose/electron-utils/agent-workspace-wire'
 import { AI_REVIEW_KEY, type AiReviewRange } from '@neuprose/ui/ai-review'
 import { buildExtensions } from '../editor/extensions'
+import { isHtmlCommentJson } from '../editor/htmlComment'
 import { buildOpsGuide, runOps, validateOps, type BlockTarget, type MdOp } from '../editor/ops'
 import { modelTextOf } from '../editor/redact'
 import {
@@ -102,7 +103,9 @@ function withheld(node: unknown): { label: string } | undefined {
 }
 
 function projectMarkdownJson(node: unknown): unknown {
-  if (Array.isArray(node)) return node.map(projectMarkdownJson)
+  if (Array.isArray(node)) {
+    return node.filter((item) => !isHtmlCommentJson(item)).map(projectMarkdownJson)
+  }
   if (!node || typeof node !== 'object') return node
   const hidden = withheld(node)
   if (hidden) return { type: 'text', text: `{{${hidden.label}}}` }

@@ -35,6 +35,7 @@ export function parseLatexModelAnswer(raw: string): LatexModelAnswer | null {
     Object.keys(edit).some((key) => key !== 'replacement') ||
     typeof edit.replacement !== 'string' ||
     edit.replacement.length > MAX_LATEX_REPLACEMENT_CHARS ||
+    // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
     /[\u0000\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(
       edit.replacement,
     )

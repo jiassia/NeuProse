@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useRef, useEffect, useId, useCallback } from 'react'
+import { AgentMark } from './AgentMark'
+import React, { useState, useMemo, useRef, useEffect, useId, useCallback, useImperativeHandle } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { ConversationRecord, WorkspaceNavigation } from './types'
 import type { Lang } from '@neuprose/i18n'
@@ -12,8 +13,14 @@ import { DisclosureSummary } from './WorkspaceDisclosure'
 import { Dropdown } from '../dropdown'
 import { V2Icon } from '../v2-sprite'
 
+export interface ScopeMenuHandle {
+  openScope: (trigger: HTMLButtonElement) => void
+}
+
 export interface AiV3ConversationMenuProps {
+  readonly scopeMenuRef?: React.Ref<ScopeMenuHandle>
   readonly lang?: Lang
+  readonly homeScope?: boolean
 
   readonly activeConversationId: string
 
@@ -125,7 +132,9 @@ function WorkspaceBrief({ folder, lang, pending, open, onToggle, onSave }: {
 }
 
 export function AiV3ConversationMenu({
+  scopeMenuRef,
   lang = 'zh',
+  homeScope = false,
   activeConversationId,
   conversations,
   onSelectConversation,
@@ -139,6 +148,9 @@ export function AiV3ConversationMenu({
   onDeleteConversation,
 }: AiV3ConversationMenuProps): React.JSX.Element {
   const [open, setOpen] = useState(false)
+  const [scopeOpen, setScopeOpen] = useState(false)
+  const scopeRef = useRef<HTMLElement>(null)
+  const originRef = useRef<HTMLButtonElement>(null)
   const [closing, setClosing] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [includeArchived, setIncludeArchived] = useState(false)
@@ -177,12 +189,22 @@ export function AiV3ConversationMenu({
 
   useEffect(() => () => window.clearTimeout(closeTimer.current), [])
 
-  const openMenu = () => {
+  const openMenu = (source?: HTMLButtonElement) => {
+    originRef.current = source ?? triggerRef.current
+    setScopeOpen(Boolean(source))
     window.clearTimeout(closeTimer.current)
     setClosing(false)
     setNow(Date.now())
     setOpen(true)
   }
+
+  useImperativeHandle(scopeMenuRef, () => ({ openScope: openMenu }))
+
+  useEffect(() => {
+    if (visible && scopeOpen) {
+      scopeRef.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus()
+    }
+  }, [visible, scopeOpen])
 
   useEffect(() => {
     if (!visible) return
@@ -191,7 +213,7 @@ export function AiV3ConversationMenu({
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) beginClose()
     }
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.isComposing || event.keyCode === 229 || event.key !== 'Escape') return
       event.preventDefault()
       if (deletingId) {
         setDeletingId(null)
@@ -204,7 +226,7 @@ export function AiV3ConversationMenu({
         return
       }
       beginClose()
-      triggerRef.current?.focus()
+      originRef.current?.focus()
     }
     window.addEventListener('mousedown', handleClickOutside)
     window.addEventListener('keydown', handleKeyDown)
@@ -245,13 +267,14 @@ export function AiV3ConversationMenu({
     [conversations, activeConversationId],
   )
 
+  const chatTitle = useCallback((name: string) => name === '新会话' ? tV3Panel(lang, 'agentNew') : name, [lang])
   const filteredConversations = useMemo(() => {
     const visibleItems = includeArchived
       ? conversations
       : conversations.filter((item) => item.status !== 'archived')
     const query = searchQuery.trim().toLowerCase()
-    return query ? visibleItems.filter((item) => item.title.toLowerCase().includes(query)) : visibleItems
-  }, [conversations, searchQuery, includeArchived])
+    return query ? visibleItems.filter((item) => chatTitle(item.title).toLowerCase().includes(query)) : visibleItems
+  }, [conversations, searchQuery, includeArchived, chatTitle])
   const selectedWorkspace = workspaceNavigation?.workspaces.find(
     (item) => item.projectWorkspaceId === workspaceNavigation.projectWorkspaceId,
   )
@@ -260,7 +283,7 @@ export function AiV3ConversationMenu({
 
   const closeMenu = () => {
     beginClose()
-    triggerRef.current?.focus()
+    originRef.current?.focus()
   }
 
   const handleApplyRename = (conversationId: string) => {
@@ -287,6 +310,11 @@ export function AiV3ConversationMenu({
     }
   }
 
+  const title = !activeConversation?.title || activeConversation.title === '新会话'
+    ? 'Agent'
+    : activeConversation.title
+  const pickerLabel = tV3Panel(lang, 'agentChatPicker')
+
   return (
     <div className="ai-v3-conversation-menu" ref={menuRef}>
       <button
@@ -297,13 +325,14 @@ export function AiV3ConversationMenu({
           if (visible) closeMenu()
           else openMenu()
         }}
-        title="切换或管理会话"
-        aria-label={`当前会话：${activeConversation?.title || '新会话'}，切换或管理会话`}
+        title={pickerLabel}
+        data-testid="agent-chat-picker"
+        aria-label={`${pickerLabel} · ${title}`}
         aria-haspopup="dialog"
         aria-expanded={visible}
         aria-controls={visible ? popoverId : undefined}
       >
-        <span>{activeConversation?.title || '新会话'}</span>
+        <span><AgentMark />{title}</span>
         <span className={`asp-conv-chevron${visible ? ' is-open' : ''}`} aria-hidden="true">
           <ChevronDown size={14} strokeWidth={1.75} />
         </span>
@@ -314,7 +343,7 @@ export function AiV3ConversationMenu({
           id={popoverId}
           className={`ai-v3-conv-menu-popover${closing ? ' is-closing' : ''}`}
           role="dialog"
-          aria-label="管理会话"
+          aria-label={tV3Panel(lang, 'agentManage')}
           style={availableHeight === undefined ? undefined : { maxHeight: availableHeight }}
           onAnimationEnd={(event) => {
             if (closing && event.target === event.currentTarget) finishClose()
@@ -322,8 +351,17 @@ export function AiV3ConversationMenu({
         >
           <div className="ai-v3-conv-menu-scroll">
           {workspaceNavigation && (
-            <section className="ai-v3-workspace-navigation">
-              <div className="ai-v3-conversation-scope" role="group" aria-label="会话范围">
+            <details className="asp-scope-disclosure" open={scopeOpen}
+              onToggle={event => setScopeOpen(event.currentTarget.open)}>
+              <summary>
+                <V2Icon name="folder" size={15} aria-hidden="true" />
+                {tV3Panel(lang, 'agentScope')}
+                <span>{workspaceNavigation.view === 'workspace' ? selectedWorkspace?.title
+                  : tV3Panel(lang, homeScope ? 'agentStarred' : 'agentCurrentDoc')}</span>
+                <ChevronDown size={14} aria-hidden="true" />
+              </summary>
+            <section className="ai-v3-workspace-navigation" ref={scopeRef}>
+              <div className="ai-v3-conversation-scope" role="group" aria-label={tV3Panel(lang, 'agentScope')}>
                 <button
                   type="button"
                   className="ai-v3-scope-item"
@@ -332,7 +370,7 @@ export function AiV3ConversationMenu({
                   onClick={() => workspaceNavigation.onSelect('document', workspaceId)}
                 >
                   <V2Icon name="file-text" size={14} aria-hidden="true" />
-                  当前文档
+                  {tV3Panel(lang, homeScope ? 'agentStarred' : 'agentCurrentDoc')}
                 </button>
                 <button
                   type="button"
@@ -345,14 +383,14 @@ export function AiV3ConversationMenu({
                   )}
                 >
                   <V2Icon name="folder" size={14} aria-hidden="true" />
-                  整个工作区
+                  {tV3Panel(lang, 'agentWorkspace')}
                 </button>
               </div>
               <div className="ai-v3-workspace-actions ai-v3-workspace-row">
                 {workspaceNavigation.workspaces.length > 0 && (
                   <Dropdown
                     className="ai-v3-workspace-picker"
-                    ariaLabel="选择工作区"
+                    ariaLabel={tV3Panel(lang, 'agentPickWorkspace')}
                     value={workspaceId ?? ''}
                     tip={selectedWorkspace?.directory}
                     disabled={pending}
@@ -360,7 +398,7 @@ export function AiV3ConversationMenu({
                       if (id && id !== workspaceId) workspaceNavigation.onSelect('workspace', id)
                     }}
                     options={[
-                      { value: '', label: '选择工作区', disabled: true },
+                      { value: '', label: tV3Panel(lang, 'agentPickWorkspace'), disabled: true },
                       ...workspaceNavigation.workspaces.map(workspaceOption),
                     ]}
                   />
@@ -378,7 +416,9 @@ export function AiV3ConversationMenu({
                 </button>
               </div>
               {selectedWorkspace && (
-                <div className="ai-v3-workspace-group">
+                <details className="ai-v3-workspace-facts">
+                  <DisclosureSummary icon="folder" label={tV3Panel(lang, 'agentWorkspaceOptions')} />
+                  <div className="ai-v3-workspace-group">
                   <WorkspaceBrief
                     key={JSON.stringify([workspaceId, selectedWorkspace.brief])}
                     folder={selectedWorkspace}
@@ -416,7 +456,7 @@ export function AiV3ConversationMenu({
                       <ul className="ai-v3-disclosure-body ai-v3-pending-list">
                         {selectedWorkspace.pendingConversations.map(conversation => (
                           <li key={conversation.conversationId}>
-                            <div className="ai-v3-pending-title">{conversation.title}</div>
+                            <div className="ai-v3-pending-title">{chatTitle(conversation.title)}</div>
                             <small>{conversation.paths.join(' · ')}</small>
                             <div className="ai-v3-disclosure-actions">
                               <button type="button" className="as-v2-btn as-v2-btn--sm" disabled={pending || selectedWorkspace.unavailable}
@@ -433,24 +473,26 @@ export function AiV3ConversationMenu({
                   <div className="ai-v3-workspace-actions ai-v3-workspace-footer">
                     <button type="button" className="as-v2-btn as-v2-btn--sm is-ghost" disabled={pending} onClick={() => workspaceNavigation.onRelink(selectedWorkspace.projectWorkspaceId)}>
                       <V2Icon name="refresh" size={14} aria-hidden="true" />
-                      重新关联目录
+                      {tV3Panel(lang, 'agentRelink')}
                     </button>
                     {workspaceNavigation.onAttachConversation && (
                       <button
                         type="button"
                         className="as-v2-btn as-v2-btn--sm is-ghost"
                         disabled={pending}
-                        title={`将当前会话关联到 ${selectedWorkspace.title}`}
+                        title={tV3Panel(lang, 'agentLinkTo', { name: selectedWorkspace.title })}
                         onClick={() => workspaceNavigation.onAttachConversation?.(selectedWorkspace.projectWorkspaceId)}
                       >
                         <V2Icon name="link" size={14} aria-hidden="true" />
-                        关联当前会话
+                        {tV3Panel(lang, 'agentLink')}
                       </button>
                     )}
                   </div>
-                </div>
+                  </div>
+                </details>
               )}
             </section>
+            </details>
           )}
           <section className="ai-v3-conv-section" aria-labelledby={`${popoverId}-conversations`}>
             <div className="ai-v3-conv-head">
@@ -466,11 +508,11 @@ export function AiV3ConversationMenu({
                   onCreateConversation()
                   closeMenu()
                 }}
-                title="新建会话"
+                title={tV3Panel(lang, 'agentNew')}
                 data-testid="agent-conversation-new-in-menu"
               >
                 <V2Icon name="plus" size={14} aria-hidden="true" />
-                <span>新建</span>
+                <span>{tV3Panel(lang, 'agentNew')}</span>
               </button>
             </div>
             <div className="ai-v3-conv-search-box">
@@ -481,15 +523,15 @@ export function AiV3ConversationMenu({
                 ref={searchRef}
                 type="search"
                 className="ai-v3-search-input"
-                placeholder="搜索会话"
-                aria-label="搜索会话"
+                placeholder={tV3Panel(lang, 'agentSearch')}
+                aria-label={tV3Panel(lang, 'agentSearch')}
                 value={searchQuery}
                 maxLength={200}
                 onChange={(event) => {
                   setSearchQuery(event.target.value)
                   onSearch?.(event.target.value, includeArchived)
                 }}
-                autoFocus
+                autoFocus={!scopeOpen}
               />
             </div>
             <label className="as-v2-check ai-v3-conv-archived-filter">
@@ -504,14 +546,14 @@ export function AiV3ConversationMenu({
               <span className="as-v2-check-box" aria-hidden="true">
                 <V2Icon name="check" size={11} />
               </span>
-              包括归档会话
+              {tV3Panel(lang, 'agentArchive')}
             </label>
 
             <ul className="ai-v3-conv-list">
               {filteredConversations.length === 0 ? (
                 <li className="ai-v3-conv-empty">
                   <V2Icon name={searchQuery.trim() ? 'search' : 'comments'} size={20} aria-hidden="true" />
-                  <span>{searchQuery.trim() ? '未找到会话' : '暂无会话'}</span>
+                  <span>{tV3Panel(lang, searchQuery.trim() ? 'agentNoMatch' : 'agentNoChats')}</span>
                 </li>
               ) : (
                 filteredConversations.map((conversation) => {
@@ -519,7 +561,7 @@ export function AiV3ConversationMenu({
                   const isRenaming = renamingId === conversation.conversationId
                   const isDeleting = deletingId === conversation.conversationId
                   const isArchived = conversation.status === 'archived'
-                  const archiveLabel = isArchived ? '取消归档' : '归档'
+                  const archiveLabel = tV3Panel(lang, isArchived ? 'agentUndoArchive' : 'agentArchiveChat')
 
                   return (
                     <li
@@ -531,9 +573,10 @@ export function AiV3ConversationMenu({
                           <input
                             type="text"
                             value={renameText}
-                            aria-label="会话名称"
+                            aria-label={tV3Panel(lang, 'agentChatName')}
                             onChange={(event) => setRenameText(event.target.value)}
                             onKeyDown={(event) => {
+                              if (event.nativeEvent.isComposing || event.keyCode === 229) return
                               if (event.key === 'Enter')
                                 handleApplyRename(conversation.conversationId)
                               if (event.key === 'Escape') {
@@ -548,8 +591,8 @@ export function AiV3ConversationMenu({
                           <button
                             type="button"
                             className="ai-v3-icon-btn"
-                            title="确认重命名"
-                            aria-label="确认重命名"
+                            title={tV3Panel(lang, 'agentConfirmRename')}
+                            aria-label={tV3Panel(lang, 'agentConfirmRename')}
                             onClick={() => handleApplyRename(conversation.conversationId)}
                           >
                             <V2Icon name="check" size={14} aria-hidden="true" />
@@ -557,8 +600,8 @@ export function AiV3ConversationMenu({
                           <button
                             type="button"
                             className="ai-v3-icon-btn"
-                            title="取消重命名"
-                            aria-label="取消重命名"
+                            title={tV3Panel(lang, 'agentCancelRename')}
+                            aria-label={tV3Panel(lang, 'agentCancelRename')}
                             onClick={() => {
                               setRenamingId(null)
                               searchRef.current?.focus()
@@ -582,19 +625,19 @@ export function AiV3ConversationMenu({
                             }}
                           >
                             <span className="ai-v3-conv-item-info">
-                              <span className="ai-v3-conv-item-title">{conversation.title}</span>
+                              <span className="ai-v3-conv-item-title">{chatTitle(conversation.title)}</span>
                               <span
                                 className="ai-v3-conv-item-time"
                                 title={conversation.updatedAt ? new Date(conversation.updatedAt).toLocaleString() : undefined}
                               >
-                                {isArchived && <span className="ai-v3-conv-archived-tag">已归档</span>}
+                                {isArchived && <span className="ai-v3-conv-archived-tag">{tV3Panel(lang, 'agentArchived')}</span>}
                                 {conversation.updatedAt ? relativeTime(conversation.updatedAt, lang, now) : ''}
                               </span>
                             </span>
                           </button>
                           {isDeleting ? (
                             <div className="ai-v3-conv-delete-confirm">
-                              <span>确认删除？</span>
+                              <span>{tV3Panel(lang, 'agentDeleteCheck')}</span>
                               <button
                                 type="button"
                                 className="as-v2-btn as-v2-btn--sm is-danger ai-v3-conv-delete"
@@ -605,7 +648,7 @@ export function AiV3ConversationMenu({
                                   searchRef.current?.focus()
                                 }}
                               >
-                                删除
+                                {tV3Panel(lang, 'agentDelete')}
                               </button>
                               <button
                                 type="button"
@@ -615,7 +658,7 @@ export function AiV3ConversationMenu({
                                   searchRef.current?.focus()
                                 }}
                               >
-                                取消
+                                {tV3Panel(lang, 'agentCancel')}
                               </button>
                             </div>
                           ) : (
@@ -624,8 +667,8 @@ export function AiV3ConversationMenu({
                                 <button
                                   type="button"
                                   className="ai-v3-icon-btn"
-                                  title="重命名"
-                                  aria-label={`重命名会话：${conversation.title}`}
+                                  title={tV3Panel(lang, 'agentRename')}
+                                  aria-label={`${tV3Panel(lang, 'agentRename')} · ${chatTitle(conversation.title)}`}
                                   onClick={() => {
                                     setRenamingId(conversation.conversationId)
                                     setRenameText(conversation.title)
@@ -639,7 +682,7 @@ export function AiV3ConversationMenu({
                                   type="button"
                                   className="ai-v3-icon-btn"
                                   title={archiveLabel}
-                                  aria-label={`${archiveLabel}会话：${conversation.title}`}
+                                  aria-label={`${archiveLabel} · ${chatTitle(conversation.title)}`}
                                   onClick={() => {
                                     onArchiveConversation(conversation.conversationId, !isArchived)
                                     if (!isArchived && !includeArchived) {
@@ -654,8 +697,8 @@ export function AiV3ConversationMenu({
                                 <button
                                   type="button"
                                   className="ai-v3-icon-btn"
-                                  title="导出为 Markdown"
-                                  aria-label={`导出会话为 Markdown：${conversation.title}`}
+                                  title={tV3Panel(lang, 'agentExport')}
+                                  aria-label={`${tV3Panel(lang, 'agentExport')} · ${chatTitle(conversation.title)}`}
                                   onClick={() =>
                                     onExportConversation(conversation.conversationId, 'markdown')
                                   }
@@ -667,8 +710,8 @@ export function AiV3ConversationMenu({
                                 <button
                                   type="button"
                                   className="ai-v3-icon-btn is-danger"
-                                  title="删除会话"
-                                  aria-label={`删除会话：${conversation.title}`}
+                                  title={tV3Panel(lang, 'agentDeleteChat')}
+                                  aria-label={`${tV3Panel(lang, 'agentDeleteChat')} · ${chatTitle(conversation.title)}`}
                                   onClick={() => setDeletingId(conversation.conversationId)}
                                 >
                                   <V2Icon name="trash" size={14} aria-hidden="true" />

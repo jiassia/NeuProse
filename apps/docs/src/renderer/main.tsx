@@ -1,3 +1,4 @@
+import { applyChromeTheme } from '@neuprose/ui'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { htmlDir, htmlLang, type Lang } from '@neuprose/i18n'
@@ -34,10 +35,6 @@ if (window.desktop?.convertAltChunkHtml) {
   setAltChunkHtmlConverter((html) => window.desktop.convertAltChunkHtml(html))
 }
 
-function applyTheme(theme: UiTheme): void {
-  if (theme === 'system') document.documentElement.removeAttribute('data-theme')
-  else document.documentElement.setAttribute('data-theme', theme)
-}
 
 function applyDocumentTheme(theme: DocTheme): void {
 
@@ -69,9 +66,9 @@ async function bootstrap(): Promise<void> {
   setModuleLang(lang)
   document.documentElement.lang = htmlLang(lang)
   document.documentElement.dir = htmlDir(lang)
-  applyTheme(theme)
+  applyChromeTheme(theme)
   applyDocumentTheme(docTheme ?? 'follow')
-  window.desktop?.onThemeChanged(applyTheme)
+  window.desktop?.onThemeChanged(applyChromeTheme)
   window.desktop?.onDocumentThemeChanged?.(applyDocumentTheme)
   window.desktop?.onAiPanelPrefsChanged?.(applyAiPanelPrefs)
   window.desktop?.onAuthorNameChanged?.(setAuthorName)

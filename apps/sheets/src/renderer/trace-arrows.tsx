@@ -1,6 +1,7 @@
 import type { createUniver } from './create-univer'
 
 import { qualifierMatches } from '@neuprose/xlsx-gateway/gateway/xlsx-structure'
+import { offsetFormulaRefs } from '@neuprose/xlsx-gateway/domain/formula-shift'
 import { getSheetsCanvasColors } from './canvas-colors'
 import { parseFormulaReferences } from './formula-closure'
 
@@ -76,6 +77,7 @@ type CellDataMatrix = Record<
       number,
       | {
           readonly f?: unknown
+          readonly si?: unknown
         }
       | null
       | undefined
@@ -112,13 +114,28 @@ export function collectDependents(
   for (const sheet of Object.values(source.sheets)) {
     if (!sheet?.cellData) continue
     const onActiveSheet = sheet.name === activeSheetName
+    // A fill can store only a shared ID on followers. Index anchors per sheet
+    // before resolving references, since a follower may precede its anchor.
+    const anchors = new Map<string, CellPoint & { formula: string }>()
+    for (const [row, cells] of Object.entries(sheet.cellData)) {
+      for (const [column, cell] of Object.entries(cells ?? {})) {
+        if (typeof cell?.si === 'string' && cell.si && typeof cell.f === 'string' && cell.f.startsWith('=')) {
+          anchors.set(cell.si, { row: Number(row), column: Number(column), formula: cell.f })
+        }
+      }
+    }
     for (const [rowKey, rowCells] of Object.entries(sheet.cellData)) {
       for (const [columnKey, cell] of Object.entries(rowCells ?? {})) {
-        const formula = cell?.f
-        if (typeof formula !== 'string' || !formula.startsWith('=')) continue
+        if (!cell?.f && !cell?.si) continue
         const row = Number(rowKey)
         const column = Number(columnKey)
         if (onActiveSheet && row === target.row && column === target.column) continue
+        let formula = cell.f
+        if (!formula && typeof cell.si === 'string') {
+          const anchor = anchors.get(cell.si)
+          if (anchor) formula = offsetFormulaRefs(anchor.formula, row - anchor.row, column - anchor.column)
+        }
+        if (typeof formula !== 'string' || !formula.startsWith('=')) continue
         if (!formulaReadsCell(formula, onActiveSheet, activeSheetName, target)) continue
         if (onActiveSheet) cells.push({ row, column })
         else offSheet += 1

@@ -18,7 +18,7 @@ export function formatTabTooltip(tab: TabSummary): string {
 }
 
 const KIND_ICON: Record<TabSummary['kind'], ReactElement> = {
-  home: <V2Icon name="home" size={15} />,
+  home: <V2Icon name="home" size={17} />,
   docs: <FileBadge ext="docx" size={16} />,
   sheets: <FileBadge ext="xlsx" size={16} />,
   slides: <FileBadge ext="pptx" size={16} />,
@@ -113,7 +113,9 @@ export function TabBar() {
     pointerId: number
     id: string
     from: number
+    source: HTMLDivElement
     startX: number
+    startY: number
     lefts: number[]
     widths: number[]
     stripTop: number
@@ -126,7 +128,6 @@ export function TabBar() {
   const dragRef = useRef<DragInfo | null>(null)
   const [dragVisual, setDragVisual] = useState<{
     id: string
-    dx: number
     from: number
     target: number
     width: number
@@ -143,6 +144,8 @@ export function TabBar() {
     const drag = dragRef.current
     if (!drag || pointerId !== drag.pointerId) return
     dragRef.current = null
+    drag.source.style.removeProperty('--tab-drag-x')
+    if (drag.tearing) setDragVisual(null)
     if (drag.torn) {
       void window.aiOfficeTabs.endTornDrag()
       return
@@ -183,6 +186,7 @@ export function TabBar() {
     const drag = dragRef.current
     if (drag && !drag.torn && !drag.tearing && !tabs.some((tb) => tb.id === drag.id)) {
       dragRef.current = null
+      drag.source.style.removeProperty('--tab-drag-x')
       setDragVisual(null)
     }
   }, [tabs])
@@ -225,9 +229,9 @@ export function TabBar() {
     }
     if (drag.tearing) return
     let dx = event.clientX - drag.startX
-    if (!drag.started) {
-      if (Math.abs(dx) < 4 && Math.abs(event.clientY - (drag.stripTop + drag.stripBottom) / 2) < 4)
-        return
+    const firstMove = !drag.started
+    if (firstMove) {
+      if (Math.abs(dx) < 4 && Math.abs(event.clientY - drag.startY) < 4) return
       const rects = tabRects()
       drag.lefts = rects.map((r) => r.left)
       drag.widths = rects.map((r) => r.width)
@@ -244,6 +248,7 @@ export function TabBar() {
         }
         current.tearing = false
         if (!ok) return
+        current.source.style.removeProperty('--tab-drag-x')
         current.torn = true
         setDragVisual(null)
       })
@@ -269,10 +274,12 @@ export function TabBar() {
         break
       }
     }
+    // Keep pointer tracking local. React only needs to move siblings when the slot changes.
+    drag.source.style.setProperty('--tab-drag-x', dx + 'px')
+    if (!firstMove && drag.target === target && dragVisual?.id === drag.id) return
     drag.target = target
     setDragVisual({
       id: drag.id,
-      dx,
       from: drag.from,
       target,
       width: drag.widths[drag.from],
@@ -300,7 +307,7 @@ export function TabBar() {
       ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   }, [activeId])
 
-  const overflowMenuItems: MenuEntry[] = tabs.map((tab) => ({
+  const overflowMenuItems: MenuEntry[] = !overflowAnchorEl ? [] : tabs.map((tab) => ({
     id: tab.id,
     label: tab.dirty ? `${tab.title} •` : tab.title,
     icon: KIND_ICON[tab.kind],
@@ -331,6 +338,7 @@ export function TabBar() {
                   key={tab.id}
                   type="button"
                   className={`tab-item tab-home ${tab.active ? 'active' : ''}`}
+                  data-kind={tab.kind}
                   title={t('tabHome')}
                   aria-label={t('tabHome')}
                   aria-current={tab.active ? 'page' : undefined}
@@ -354,10 +362,8 @@ export function TabBar() {
               )
             }
             let dragStyle: CSSProperties | undefined
-            if (dragVisual) {
-              if (dragVisual.id === tab.id) {
-                dragStyle = { transform: `translateX(${dragVisual.dx}px)` }
-              } else if (dragVisual.target <= index && index < dragVisual.from) {
+            if (dragVisual && dragVisual.id !== tab.id) {
+              if (dragVisual.target <= index && index < dragVisual.from) {
                 dragStyle = { transform: `translateX(${dragVisual.width}px)` }
               } else if (dragVisual.from < index && index <= dragVisual.target) {
                 dragStyle = { transform: `translateX(-${dragVisual.width}px)` }
@@ -366,6 +372,7 @@ export function TabBar() {
             return (
               <div
                 key={tab.id}
+                data-kind={tab.kind}
                 className={`tab-item ${tab.active ? 'active' : ''} ${tab.dirty ? 'dirty' : ''} ${tab.dormant ? 'tab-dormant' : ''} ${dragVisual?.id === tab.id ? 'drag-source' : ''}`}
                 title={
                   tab.dormant
@@ -405,15 +412,16 @@ export function TabBar() {
                   if (!tab.active) void window.aiOfficeTabs.activate(tab.id)
                   const strip = stripRef.current
                   if (!strip) return
-                  const rects = tabRects()
                   const band = strip.getBoundingClientRect()
                   dragRef.current = {
                     pointerId: event.pointerId,
                     id: tab.id,
                     from: index,
+                    source: event.currentTarget,
                     startX: event.clientX,
-                    lefts: rects.map((r) => r.left),
-                    widths: rects.map((r) => r.width),
+                    startY: event.clientY,
+                    lefts: [],
+                    widths: [],
                     stripTop: band.top,
                     stripBottom: band.bottom,
                     target: index,
@@ -478,7 +486,7 @@ export function TabBar() {
               void window.aiOfficeTabs.showNewMenu(Math.round(rect.left), Math.round(rect.bottom))
             }}
           >
-            <V2Icon name="plus" size={14} />
+            <V2Icon name="plus" size={16} />
           </button>
         </div>
         <button

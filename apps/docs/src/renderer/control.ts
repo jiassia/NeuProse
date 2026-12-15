@@ -60,7 +60,15 @@ export function handleDocsControl(
     return { status: 'ok', result: { text: quote } }
   }
   const { block } = req.target
-  if (block === undefined || !Number.isInteger(block) || block < 0 || block >= doc.childCount) {
+  let index = block ?? -1
+  if (req.target.kind === 'source-block') {
+    const matches: number[] = []
+    doc.forEach((node, _pos, childIndex) => {
+      if (node.attrs.docxIndex === block) matches.push(childIndex)
+    })
+    index = matches.length === 1 ? matches[0]! : -1
+  }
+  if (!Number.isInteger(block) || index < 0 || index >= doc.childCount) {
     return {
       status: 'error',
       error: {
@@ -70,6 +78,6 @@ export function handleDocsControl(
       },
     }
   }
-  navigateToBlock(editor, block)
-  return { status: 'ok', result: { block, type: doc.child(block).type.name } }
+  navigateToBlock(editor, index)
+  return { status: 'ok', result: { block, type: doc.child(index).type.name } }
 }

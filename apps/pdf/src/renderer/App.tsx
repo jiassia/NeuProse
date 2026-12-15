@@ -15,7 +15,6 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { AiPanel } from './ai/AiPanel'
 import { PdfStreamOverlay } from './ai/PdfStreamOverlay'
-import appIcon from '../../../../packages/ui/src/assets/app-icon.png'
 import { createPdfLiveAuthority } from './ai/live-authority'
 import { renderPdfLivePages } from './ai/live-render'
 import { pdfSelectionQuote, selectionTextHasPageGeometry } from './ai/selection-quote'
@@ -55,7 +54,7 @@ import {
 } from './annotations'
 import type { LocalMarkup, PageGeom } from './annotations'
 import { groupLineSpans } from './text-line'
-import { DRAW_COLORS, DrawLayer, cssRgb } from './DrawLayer'
+import { DRAW_COLORS, DrawLayer, cssRgb, notePinBox } from './DrawLayer'
 import { ColorPickerPopover } from './ColorPicker'
 import type { DrawTool, LocalDrawing, SavedNotePin } from './DrawLayer'
 import { NoteMarginColumn } from './NoteMargin'
@@ -350,6 +349,8 @@ import {
 } from './icons'
 
 GlobalWorkerOptions.workerSrc = workerUrl
+
+const NOTE_DRAFT_NOTICE = Symbol('noteDraftFinish')
 
 const DRAW_TOOLS = [
   { tool: 'ink' as const, icon: IconInk, key: 'drawInk' as const },
@@ -838,6 +839,9 @@ export default function App() {
   const noteDraftRef = useRef<PdfNoteDraft | null>(null)
   const setNoteDraft = (update: PdfNoteDraft | null | ((previous: PdfNoteDraft | null) => PdfNoteDraft | null)) => {
     const next = typeof update === 'function' ? update(noteDraftRef.current) : update
+    if (noteDraftBlocksSave(noteDraftRef.current) && !noteDraftBlocksSave(next)) {
+      setNotice((current) => current === NOTE_DRAFT_NOTICE ? null : current)
+    }
     noteDraftRef.current = next
     updateNoteDraft(next)
   }
@@ -998,7 +1002,7 @@ export default function App() {
   const checkpointRestoreEpochRef = useRef(0)
   const [saveError, setSaveError] = useState('')
 
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | typeof NOTE_DRAFT_NOTICE | null>(null)
   const noticeTimerRef = useRef<number | null>(null)
 
   const savedOnceRef = useRef(false)
@@ -1674,21 +1678,34 @@ export default function App() {
     [dispSize],
   )
 
-  const rowTop = useCallback(
-    (rowIdx: number) => {
-      let y = PAGE_GAP
-      for (let i = 0; i < rowIdx; i++) y += rowSize(rows[i]!).height * scale + PAGE_GAP
-      return y
-    },
-    [rows, rowSize, scale],
-  )
+  // Share layout measurements between fit, zoom, scroll and view persistence.
+  const { rowHeights, maxWidth, maxHeight } = useMemo(() => {
+    let maxWidth = 0
+    let maxHeight = 0
+    const rowHeights = rows.map((row) => {
+      const { width, height } = rowSize(row)
+      maxWidth = Math.max(maxWidth, width)
+      maxHeight = Math.max(maxHeight, height)
+      return height
+    })
+    return { rowHeights, maxWidth, maxHeight }
+  }, [rows, rowSize])
+
+  const rowTops = useMemo(() => {
+    let top = PAGE_GAP
+    return rowHeights.map((height) => {
+      const current = top
+      top += height * scale + PAGE_GAP
+      return current
+    })
+  }, [rowHeights, scale])
+  const rowTop = useCallback((rowIdx: number) => rowTops[rowIdx] ?? PAGE_GAP, [rowTops])
 
   const zoomAnchorRef = useRef<
     (ZoomAnchor & { col: number; pageX: number | null; vx: number; vy: number }) | null
   >(null)
   const rowPages = (el: HTMLElement, rowIdx: number) =>
     el.querySelectorAll(`.pdf-row[data-idx="${rowIdx}"] > .pdf-page`)
-  const rowHeights = useMemo(() => rows.map((row) => rowSize(row).height), [rows, rowSize])
 
   const layoutRef = useRef({ scale, rowHeights })
   useLayoutEffect(() => {
@@ -1746,22 +1763,20 @@ export default function App() {
     const mode = fitModeRef.current
     const el = scrollRef.current
     if (!mode || !el || rows.length === 0) return
-    const dims = rows.map((r) => rowSize(r))
-    const maxW = Math.max(...dims.map((s) => s.width))
 
     const availW = el.clientWidth - SCROLL_PAD * 2 - (noteMarginOn ? NOTE_MARGIN_W + PAGE_GAP : 0)
     const next =
       mode === 'width'
-        ? clampScale(availW / maxW)
+        ? clampScale(availW / maxWidth)
         : clampScale(
             Math.min(
-              availW / maxW,
-              (el.clientHeight - PAGE_GAP * 2) / Math.max(...dims.map((s) => s.height)),
+              availW / maxWidth,
+              (el.clientHeight - PAGE_GAP * 2) / maxHeight,
             ),
           )
     anchorZoomScroll(next)
     setScale(next)
-  }, [rows, rowSize, anchorZoomScroll, noteMarginOn])
+  }, [rows.length, maxWidth, maxHeight, anchorZoomScroll, noteMarginOn])
 
   useEffect(() => {
     if (status !== 'ready') return
@@ -1806,13 +1821,12 @@ export default function App() {
       window.clearTimeout(timer)
 
       if (pendingViewRestoreRef.current) return
-      const visPos = new Map(visList.map((origIdx, i) => [origIdx, i]))
       saveViewState(
         filePath,
         captureViewState({
           scrollTop: el.scrollTop,
-          rowHeights: rows.map((row) => rowSize(row).height * scale),
-          rowPages: rows.map((row) => (visPos.get(row[0]!) ?? 0) + 1),
+          rowHeights: rowHeights.map((height) => height * scale),
+          rowPages: rows.map((_, i) => i * spread + 1),
           gap: PAGE_GAP,
           scale,
           fitMode: fitModeRef.current,
@@ -1832,7 +1846,7 @@ export default function App() {
       window.removeEventListener('pagehide', saveNow)
       window.clearTimeout(timer)
     }
-  }, [status, filePath, rows, rowSize, visList, scale])
+  }, [status, filePath, rows, rowHeights, spread, scale])
 
   const pageTop = useCallback((visIdx: number) => rowTop(rowOfVis(visIdx)), [rowTop, rowOfVis])
 
@@ -1841,14 +1855,16 @@ export default function App() {
     if (!el || rows.length === 0) return
     const anchor = el.scrollTop + el.clientHeight * 0.4
     let rowIdx = 0
-    for (let i = 0; i < rows.length; i++) {
-      if (rowTop(i) <= anchor) rowIdx = i
-      else break
+    let end = rowTops.length
+    while (rowIdx + 1 < end) {
+      const mid = Math.floor((rowIdx + end) / 2)
+      if (rowTops[mid]! <= anchor) rowIdx = mid
+      else end = mid
     }
-    const page = visList.indexOf(rows[rowIdx]![0]!) + 1
+    const page = rowIdx * spread + 1
     setCurrentPage(page)
     setPageInput(String(page))
-  }, [rows, rowTop, visList])
+  }, [rows.length, rowTops, spread])
 
   const scrollToPage = (n: number) => {
     const el = scrollRef.current
@@ -1860,7 +1876,7 @@ export default function App() {
   useEffect(() => {
     ;(window as unknown as Record<string, unknown>).__neuproseControl = (req: ControlRequest) =>
       handlePdfControl(req, {
-        loaded: doc !== null,
+        loaded: doc !== null && scrollRef.current !== null && rows.length > 0,
         pageCount,
         currentPage,
         scrollToPage,
@@ -2046,6 +2062,8 @@ export default function App() {
 
   const pushUndo = (coalesceKey?: string) => {
     closeSaveFence.changed()
+    // The delete toast must only offer undo while that deletion is the latest edit.
+    setDeleteToast(false)
     if (coalesceKey && coalesceKeyRef.current === coalesceKey) return
     coalesceKeyRef.current = coalesceKey ?? null
     const snap = snapshot()
@@ -2201,6 +2219,7 @@ export default function App() {
   }
 
   const undo = () => {
+    setDeleteToast(false)
     const top = undoStack[undoStack.length - 1]
     if (!top) return void stepWritten('undo')
 
@@ -2366,7 +2385,7 @@ export default function App() {
     clearBlockHover()
 
     clearLineHover()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [doc])
 
   useEffect(() => {
@@ -3764,7 +3783,7 @@ export default function App() {
       ? latest.remove.filter((n) => n !== row.name) : [...latest.remove, row.name] })
   }
 
-  const showNotice = (msg: string) => {
+  const showNotice = (msg: string | typeof NOTE_DRAFT_NOTICE) => {
     if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current)
     setNotice(msg)
     noticeTimerRef.current = window.setTimeout(() => setNotice(null), 8000)
@@ -3859,7 +3878,7 @@ export default function App() {
 
   const save = (autosave = false, flushAll = false): Promise<boolean> => {
     if (noteDraftBlocksSave(noteDraftRef.current)) {
-      if (!autosave) showNotice(t('noteDraftFinish'))
+      if (!autosave) showNotice(NOTE_DRAFT_NOTICE)
       return Promise.resolve(false)
     }
     if (committedReloadErrorRef.current) {
@@ -3982,7 +4001,7 @@ export default function App() {
       }
       const lateAttachments = attachmentEditsRef.current.add.length > 0 || attachmentEditsRef.current.remove.length > 0
       const lateNoteDraft = noteDraftBlocksSave(noteDraftRef.current)
-      if (flushAll && lateNoteDraft) showNotice(t('noteDraftFinish'))
+      if (flushAll && lateNoteDraft) showNotice(NOTE_DRAFT_NOTICE)
       setSaveState(lateAttachments || lateNoteDraft ? 'idle' : 'saved')
       setTimeout(() => setSaveState((s) => (s === 'saved' ? 'idle' : s)), 2000)
       return !flushAll || (!lateAttachments && !lateNoteDraft)
@@ -4026,7 +4045,7 @@ export default function App() {
 
   const saveAsTo = async (targetPath: string): Promise<boolean> => {
     if (noteDraftBlocksSave(noteDraftRef.current)) {
-      showNotice(t('noteDraftFinish'))
+      showNotice(NOTE_DRAFT_NOTICE)
       return false
     }
     if (committedReloadErrorRef.current) {
@@ -4250,7 +4269,7 @@ export default function App() {
   const deletePage = (origIdx: number) => {
     if (noteDraftRef.current?.origIdx === origIdx) {
       if (noteDraftBlocksSave(noteDraftRef.current)) {
-        showNotice(t('noteDraftFinish'))
+        showNotice(NOTE_DRAFT_NOTICE)
         return
       }
       setNoteDraft(null)
@@ -5442,7 +5461,10 @@ export default function App() {
   const savedNotePins = (origIdx: number): SavedNotePin[] =>
     noteThreadsOn(origIdx).flatMap((root) =>
       root.saved
-        ? [{ key: root.key, at: root.at, color: root.color, contents: root.contents }]
+        ? [{
+            key: root.key, at: root.at, color: root.color, contents: root.contents,
+            appearanceRect: root.saved.hasAppearance ? root.saved.rect : undefined,
+          }]
         : [],
     )
 
@@ -6481,6 +6503,23 @@ export default function App() {
       state: () => livePdfRef.current.snapshot(),
       extraState: () => livePdfRef.current.extra,
       focus: () => livePdfRef.current.focus(),
+      editPagesCommitted: (pages) => {
+        const viewport = scrollRef.current
+        if (!viewport) return
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        for (const page of pages) {
+          const target = viewport.querySelector<HTMLElement>(`.pdf-page[data-page="${page}"]`)
+          if (!target) continue
+          const outline = '2px solid var(--accent)'
+          target.animate(
+            [
+              { outline, outlineOffset: '-2px' },
+              { outline: reduceMotion ? outline : '2px solid transparent', outlineOffset: '-2px' },
+            ],
+            { duration: reduceMotion ? 1000 : 720, easing: 'ease-out' },
+          )
+        }
+      },
       validateTextEdit: async (input) => {
         const {request} = livePdfRef.current.nativeSave.current()
         if (!request.sourceSha256) throw new Error('DOCUMENT_NOT_READY: Versioned PDF source is unavailable')
@@ -8519,18 +8558,21 @@ export default function App() {
                   pageIdxInRow: number,
                   geom: PageGeom,
                   at: [number, number],
+                  appearanceRect?: SavedNotePin['appearanceRect'],
                 ): [number, number] => {
-                  const [vx, vy] = pdfToView(geom, at[0], at[1])
+                  const box = notePinBox(geom, scale, at, appearanceRect)
                   return [
-                    pageOffset(pageIdxInRow) + vx * scale + 10 - (rowW + PAGE_GAP),
-                    vy * scale - 10,
+                    pageOffset(pageIdxInRow) + box.left + box.width / 2 - (rowW + PAGE_GAP),
+                    box.top + box.height / 2,
                   ]
                 }
                 const marginThreads: NoteMarginThread[] =
                   noteMarginOn && rowVisible
                     ? row.flatMap((origIdx, i) =>
                         noteThreadsOn(origIdx).map((root) => {
-                          const [pinX, pinY] = pinAnchor(i, pageGeom(origIdx), root.at)
+                          const [pinX, pinY] = pinAnchor(
+                            i, pageGeom(origIdx), root.at, root.saved?.hasAppearance ? root.saved.rect : undefined,
+                          )
                           return { origIdx, root, pinX, pinY }
                         }),
                       )
@@ -9961,7 +10003,7 @@ export default function App() {
             )}
             {notice && (
               <div className="pdf-toast pdf-toast-notice" role="status">
-                <span>{notice}</span>
+                <span>{notice === NOTE_DRAFT_NOTICE ? t('noteDraftFinish') : notice}</span>
                 <button type="button" onClick={() => setNotice(null)}>
                   {t('ok')}
                 </button>
@@ -10241,7 +10283,7 @@ export default function App() {
               />
             )}
             {stampDlg && (
-              <StampDialog t={t} onCancel={() => setStampDlg(false)} onApply={applyStamps} />
+              <StampDialog t={t} initial={stampCfg} onCancel={() => setStampDlg(false)} onApply={applyStamps} />
             )}
             {linkDraft && (
               <LinkDialog

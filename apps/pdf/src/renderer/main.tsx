@@ -1,8 +1,8 @@
+import { applyChromeTheme } from '@neuprose/ui'
 import { createRoot } from 'react-dom/client'
 import { htmlDir, htmlLang, type Lang } from '@neuprose/i18n'
 import App from './App'
 import { LocaleProvider } from './i18n/locale'
-import type { UiTheme } from '../shared/ipc'
 import '@neuprose/ui/tokens.css'
 import '@neuprose/ui/screentip.css'
 import '@neuprose/ui/ai-model-picker.css'
@@ -23,10 +23,6 @@ import { applyAiPanelPrefs, installScreenTips, V2SpriteRoot } from '@neuprose/ui
 
 installScreenTips()
 
-function applyTheme(theme: UiTheme): void {
-  if (theme === 'system') document.documentElement.removeAttribute('data-theme')
-  else document.documentElement.setAttribute('data-theme', theme)
-}
 
 void (async () => {
   const [lang, theme] = await Promise.all([
@@ -35,8 +31,8 @@ void (async () => {
   ])
   document.documentElement.lang = htmlLang(lang as Lang)
   document.documentElement.dir = htmlDir(lang)
-  applyTheme(theme)
-  window.pdfApi.onThemeChanged(applyTheme)
+  applyChromeTheme(theme)
+  window.pdfApi.onThemeChanged(applyChromeTheme)
   await window.pdfApi
     ?.getAiPanelPrefs?.()
     .then(applyAiPanelPrefs)

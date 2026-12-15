@@ -11,7 +11,6 @@ import {
   PDFOptionList,
   PDFRef,
   PDFString,
-  StandardFonts,
   degrees,
   rgb,
 } from 'pdf-lib'
@@ -40,6 +39,8 @@ import type {
   TextInsertFailure,
 } from '../shared/ipc'
 import { writePdfAtomically } from './atomic-write'
+import { createMeasureLabelWriter, MEASURE_LABEL_SIZE, type MeasureLabel } from './measure-label'
+import { pruneDeletedOutlineTargets } from './outline-targets'
 import { redactPdf } from './redaction'
 
 const num = (v: number) => Math.round(v * 100) / 100
@@ -543,7 +544,7 @@ function addDrawing(
 
   noteRefs?: Map<string, PDFRef>,
 
-  measureFontRef?: PDFRef,
+  measureLabel?: MeasureLabel,
   author = DEFAULT_ANNOT_AUTHOR,
 ): void {
   if (d.kind === 'image') return
@@ -673,23 +674,41 @@ function addDrawing(
     ops.push(`${num(fx)} ${num(fy)} m ${num(tx)} ${num(ty)} l S`)
     xs = [fx, tx]
     ys = [fy, ty]
-    if (d.kind === 'measure') {
+    if (d.kind === 'measure' && measureLabel) {
 
       const mx = (fx + tx) / 2
       const my = (fy + ty) / 2
       const ang = Math.atan2(ty - fy, tx - fx)
       const flip = Math.abs(ang) > Math.PI / 2
       const tilt = flip ? ang + Math.PI : ang
-      ops.push(`BT ${r} ${g} ${b} rg /F1 9 Tf`)
-      ops.push(
-        `${num(Math.cos(tilt))} ${num(Math.sin(tilt))} ${num(-Math.sin(tilt))} ${num(Math.cos(tilt))} ${num(mx)} ${num(my + 6)} Tm`,
-      )
-      const esc = d.label.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')
-      ops.push(`(${esc}) Tj ET`)
+      const cos = num(Math.cos(tilt))
+      const sin = num(Math.sin(tilt))
+      const transform = `${cos} ${sin} ${-sin} ${cos} ${num(mx)} ${num(my + 6)}`
+      const size = MEASURE_LABEL_SIZE
+      let halfW: number
+      let top: number
+      let bottom: number
+      if (measureLabel.kind === 'standard') {
+        const { font, text } = measureLabel
+        halfW = font.widthOfTextAtSize(text, size) / 2
+        top = font.heightAtSize(size, { descender: false })
+        bottom = top - font.heightAtSize(size)
+        ops.push(`BT ${r} ${g} ${b} rg /F1 ${size} Tf`, `${transform} Tm`)
+        ops.push(`${num(-halfW)} 0 Td`, `${font.encodeText(text)} Tj ET`)
+      } else {
+        halfW = measureLabel.page.width / 2
+        bottom = measureLabel.bottom
+        top = bottom + measureLabel.page.height
+        ops.push(`q ${transform} cm`, `1 0 0 1 ${num(-halfW)} ${num(bottom)} cm /Label Do Q`)
+      }
 
-      const halfW = (d.label.length * 4.5) / 2
-      xs.push(mx + Math.cos(tilt) * halfW, mx - Math.cos(tilt) * halfW)
-      ys.push(my + 6 + Math.sin(tilt) * halfW, my + 6 - Math.sin(tilt) * halfW)
+      // Include the entire rotated label, not just its baseline, in the appearance.
+      for (const x of [-halfW, halfW]) {
+        for (const y of [bottom, top]) {
+          xs.push(mx + cos * x - sin * y)
+          ys.push(my + 6 + sin * x + cos * y)
+        }
+      }
     }
     if (d.kind === 'arrow') {
       const ang = Math.atan2(ty - fy, tx - fx)
@@ -716,9 +735,8 @@ function addDrawing(
     Type: 'XObject',
     Subtype: 'Form',
     BBox: rect,
-    ...(d.kind === 'measure' && measureFontRef
-      ? { Resources: { Font: { F1: measureFontRef } } }
-      : {}),
+    ...(measureLabel?.kind === 'standard' ? { Resources: { Font: { F1: measureLabel.font.ref } } } : {}),
+    ...(measureLabel?.kind === 'embedded' ? { Resources: { XObject: { Label: measureLabel.page.ref } } } : {}),
   })
   const annot = pdfDoc.context.obj({
     Type: 'Annot',
@@ -1293,15 +1311,16 @@ export async function applySaveRequest(
   const noteRefs = new Map<string, PDFRef>()
 
   const drawings = request.drawings ?? []
-  const measureFontRef = drawings.some((d) => d.kind === 'measure')
-    ? (await pdfDoc.embedFont(StandardFonts.Helvetica)).ref
-    : undefined
+  const writeMeasureLabel = createMeasureLabelWriter(pdfDoc)
   for (const d of drawings) {
     const page = pages[d.pageIndex]
     if (!page) continue
     if (d.kind === 'image') await addImageStamp(pdfDoc, page, d, author)
     else if (d.kind === 'link') addLinkAnnot(pdfDoc, pages, page, d)
-    else addDrawing(pdfDoc, page, d, noteRefs, measureFontRef, author)
+    else {
+      const label = d.kind === 'measure' ? await writeMeasureLabel(d.label, d.color) : undefined
+      addDrawing(pdfDoc, page, d, noteRefs, label, author)
+    }
   }
 
   for (const e of request.noteEdits ?? []) {
@@ -1343,15 +1362,20 @@ export async function applySaveRequest(
     page.node.delete(PDFName.of('PieceInfo'))
   }
 
-  for (const idx of [...(request.deletedPages ?? [])].sort((a, b) => b - a)) {
-    if (idx >= 0 && idx < pdfDoc.getPageCount() && pdfDoc.getPageCount() > 1) pdfDoc.removePage(idx)
+  const deleted = new Set(request.deletedPages ?? [])
+  const deletedPageRefs = new Set<PDFRef>()
+  for (const idx of [...deleted].sort((a, b) => b - a)) {
+    if (idx >= 0 && idx < pdfDoc.getPageCount() && pdfDoc.getPageCount() > 1) {
+      deletedPageRefs.add(pages[idx]!.ref)
+      pdfDoc.removePage(idx)
+    }
   }
+  pruneDeletedOutlineTargets(pdfDoc, deletedPageRefs)
 
   const order = request.pageOrder
   if (order && order.length > 0) {
-    const deletedSet = new Set(request.deletedPages ?? [])
     const target = order
-      .filter((o) => !deletedSet.has(o))
+      .filter((o) => !deleted.has(o))
       .map((o) => pages[o])
       .filter((p) => p !== undefined)
     if (target.length === pdfDoc.getPageCount()) {

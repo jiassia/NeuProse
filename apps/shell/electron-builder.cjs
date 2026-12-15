@@ -1,7 +1,8 @@
 const { Buffer } = require('node:buffer')
 const { execFileSync } = require('node:child_process')
-const { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync } = require('node:fs')
-const { dirname, join } = require('node:path')
+const { createHash } = require('node:crypto')
+const { closeSync, copyFileSync, createReadStream, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, rmSync, statSync } = require('node:fs')
+const { basename, dirname, isAbsolute, join } = require('node:path')
 const { getPath7za } = require('app-builder-lib/out/toolsets/7zip')
 const installerToolDir = join(__dirname, '../../node_modules/.neuprose-installer')
 
@@ -18,6 +19,8 @@ async function prepareWindowsInstallerDecoder() {
 
 const { productVersionOutput, readProductVersion } = require('../../tools/product-version.mjs')
 const { desktopReleaseConfig } = require('./build/product-release-config.cjs')
+const { auditPackagedPayload, excludeDevelopmentPayload } = require('./build/packaged-payload.cjs')
+const researchDemo = require('./build/research-demo.json')
 const desktopRelease = desktopReleaseConfig(readProductVersion().version, process.env)
 const releaseTitle = productVersionOutput(['--release-title'])
 
@@ -47,6 +50,8 @@ if (macArch && macArch !== 'arm64' && macArch !== 'x64') {
 const macArchitectures = macArch ? [macArch] : includeMacX64 ? ['arm64', 'x64'] : ['arm64']
 
 const winArm64 = process.env.NEUPROSE_WIN_ARM64 === '1'
+const windowsElectronZip = process.env.NEUPROSE_WIN_ELECTRON_ZIP
+const electronVersion = require('electron/package.json').version
 
 if (winArm64 && !process.env.ELECTRON_BUILDER_7Z_FILTER) {
   process.env.ELECTRON_BUILDER_7Z_FILTER = 'BCJ'
@@ -535,6 +540,39 @@ const HWP_WASM_RESOURCE = {
  * Chromium UI locales for the supported interface languages; other locales fall back to en-US.
  */
 const ELECTRON_LANGUAGES = ['en-US', 'zh-CN', 'zh-TW']
+// Directory builds are portable distributions. Installer smoke fixtures stay out of them.
+const includeDemo = !process.argv.includes('--dir')
+const DEMO_RESOURCE = {
+  from: `resources/${researchDemo.directory}`,
+  to: researchDemo.directory,
+  filter: Object.values(researchDemo.files),
+}
+const SOURCE_DEMO_DIRECTORY = join(__dirname, DEMO_RESOURCE.from)
+const CLI_SKILL_RESOURCES = [
+  { from: '../../skills/neuprose/SKILL.md', to: 'cli/skills/neuprose/SKILL.md' },
+  { from: '../../packages/cli/skills/neuprose-ppt/SKILL.md', to: 'cli/skills/neuprose-ppt/SKILL.md' },
+]
+
+function assertResearchDemoResources(directory, reference) {
+  const folder = lstatSync(directory, { throwIfNoEntry: false })
+  if (!folder?.isDirectory() || folder.isSymbolicLink())
+    throw new Error(`Research demo resource directory is missing or invalid: ${directory}`)
+  const actual = readdirSync(directory).sort()
+  const expected = [...DEMO_RESOURCE.filter].sort()
+  if (actual.length !== expected.length || actual.some((name, index) => name !== expected[index]))
+    throw new Error(`Research demo resources differ from the six expected files: ${directory}`)
+  let total = 0
+  for (const name of expected) {
+    const path = join(directory, name)
+    const info = lstatSync(path)
+    if (!info.isFile() || info.isSymbolicLink() || info.size === 0)
+      throw new Error(`Research demo resource is invalid: ${path}`)
+    total += info.size
+    if (reference && !readFileSync(path).equals(readFileSync(join(reference, name))))
+      throw new Error(`Packaged research demo resource changed: ${path}`)
+  }
+  if (total > researchDemo.maxBytes) throw new Error('Research demo resources exceed 8 MB.')
+}
 
 const config = {
   appId: 'com.neuprose.app',
@@ -542,14 +580,16 @@ const config = {
   releaseInfo: { releaseName: releaseTitle },
   electronLanguages: ELECTRON_LANGUAGES,
 
-  electronVersion: require('electron/package.json').version,
+  electronVersion,
+  ...(windowsElectronZip ? { electronDist: windowsElectronZip } : {}),
   directories: {
     output: process.env.BUILD_DIR || 'release',
   },
-  files: ['out/**', '!**/garbage/**'],
+  files: ['out/**', '!**/garbage/**', ...excludeDevelopmentPayload],
   // Node worker threads load their entry and its lazy parser chunks from disk.
   asarUnpack: ['out/main/extract-worker-*.js', 'out/main/chunks/**'],
   extraResources: [
+    ...(includeDemo ? [DEMO_RESOURCE] : []),
 
     {
       from: '../../tools/runtime',
@@ -572,6 +612,7 @@ const config = {
         'release-lock/**/*',
         '!**/.cache/**',
         '!**/garbage/**',
+        ...excludeDevelopmentPayload,
       ],
     },
 
@@ -580,7 +621,8 @@ const config = {
       to: 'agent-runtime/node_modules',
       filter: [
         '**/*', '!**/.cache/**', '!**/garbage/**',
-        ...NODE_MODULES_DEV_ONLY, ...excludeForeignPtyPrebuilds, ...windowsSdkPayloadFilters,
+        ...NODE_MODULES_DEV_ONLY, ...excludeDevelopmentPayload,
+        ...excludeForeignPtyPrebuilds, ...windowsSdkPayloadFilters,
       ],
     },
     {
@@ -591,7 +633,7 @@ const config = {
     ...MODULES.map((module) => ({
       from: `../${module}/out`,
       to: `modules/${module}`,
-      filter: ['renderer/**/*', 'preload/**/*'],
+      filter: ['renderer/**/*', 'preload/**/*', ...excludeDevelopmentPayload],
     })),
 
     {
@@ -629,15 +671,12 @@ const config = {
       from: '../../packages/cli/package.json',
       to: 'cli/package.json',
     },
-    {
-      from: '../../skills/neuprose/SKILL.md',
-      to: 'cli/skills/neuprose/SKILL.md',
-    },
+    ...CLI_SKILL_RESOURCES,
 
     {
       from: '../../packages/cli/dist/node_modules',
       to: 'cli/node_modules',
-      filter: ['**/*', ...NODE_MODULES_DEV_ONLY],
+      filter: ['**/*', ...NODE_MODULES_DEV_ONLY, ...excludeDevelopmentPayload],
     },
   ],
 
@@ -689,13 +728,12 @@ const config = {
         to: 'installer-licenses/7zip',
         filter: ['LICENSE.txt', 'COPYING', 'SOURCE.txt'],
       },
-
       {
         from: '../../tools/image2ppt-runtime',
         to: 'image2ppt-runtime',
         filter: [
-          '**/*', '!**/.build/**', '!**/__pycache__/**', '!**/*.pyc',
-          '!python/Lib/site-packages/**/{tests,__tests__}/**',
+          'index.cjs', 'README.md', 'requirements.lock.txt', 'sitecustomize.py',
+          'upstream/**/*', 'python/**/*', '!**/*.pyc', ...excludeDevelopmentPayload,
         ],
       },
       {
@@ -777,6 +815,25 @@ const config = {
     artifactName: winArm64 ? 'Neuprose-Setup-${version}-arm64.${ext}' : 'Neuprose-Setup-${version}.${ext}',
   },
   beforePack: async (context) => {
+    const targetArch =
+      typeof context.arch === 'number'
+        ? ['ia32', 'x64', 'armv7l', 'arm64', 'universal'][context.arch]
+        : context.arch || (context.electronPlatformName === 'win32' ? winArch : process.arch)
+    if (windowsElectronZip) {
+      const filename = `electron-v${electronVersion}-win32-${targetArch}.zip`
+      if (
+        context.electronPlatformName !== 'win32' ||
+        !isAbsolute(windowsElectronZip) ||
+        basename(windowsElectronZip) !== filename ||
+        !lstatSync(windowsElectronZip, { throwIfNoEntry: false })?.isFile()
+      ) {
+        throw new Error(`NEUPROSE_WIN_ELECTRON_ZIP must be the absolute path to ${filename} for a Windows build`)
+      }
+      const expected = require('electron/checksums.json')[filename]
+      const hash = createHash('sha256')
+      for await (const chunk of createReadStream(windowsElectronZip)) hash.update(chunk)
+      if (hash.digest('hex') !== expected) throw new Error(`Electron archive SHA-256 mismatch: ${filename}`)
+    }
     desktopReleaseConfig(desktopRelease.version, process.env, {
       version: context.packager.appInfo.version,
       releaseName: context.packager.config.releaseInfo?.releaseName,
@@ -790,13 +847,10 @@ const config = {
       await prepareWindowsInstallerDecoder()
     }
     assertExtraResourceSources()
+    if (includeDemo) assertResearchDemoResources(SOURCE_DEMO_DIRECTORY)
     ensureThirdPartyNotices()
     assertModuleTreesPresent()
     ensureCliBundleCarriesAppVersion()
-    const targetArch =
-      typeof context.arch === 'number'
-        ? ['ia32', 'x64', 'armv7l', 'arm64', 'universal'][context.arch]
-        : context.arch || (context.electronPlatformName === 'win32' ? winArch : process.arch)
     require('../../tools/check-agent-runtime.cjs').verifyAgentRuntimeResources({
       root: join(__dirname, '../../tools/runtime'),
       platform: context.electronPlatformName,
@@ -841,6 +895,13 @@ const config = {
         ? ['ia32', 'x64', 'armv7l', 'arm64', 'universal'][context.arch]
         : context.arch || (context.electronPlatformName === 'win32' ? winArch : process.arch)
     const resourcesDir = context.packager.getResourcesDir(context.appOutDir)
+    if (includeDemo) assertResearchDemoResources(join(resourcesDir, DEMO_RESOURCE.to), SOURCE_DEMO_DIRECTORY)
+    for (const { from, to } of CLI_SKILL_RESOURCES) {
+      const installed = join(resourcesDir, to)
+      const source = join(__dirname, from)
+      if (!existsSync(installed) || !readFileSync(installed).equals(readFileSync(source)))
+        throw new Error(`Packaged CLI Skill is missing or changed: ${to}`)
+    }
     if (context.electronPlatformName === 'win32') {
       for (const required of [
         join(context.appOutDir, 'LICENSES.chromium.html'),
@@ -854,6 +915,7 @@ const config = {
       platform: context.electronPlatformName,
       arch: targetArch,
     })
+    auditPackagedPayload(context.appOutDir, resourcesDir)
   },
   dmg: {
     sign: true,

@@ -1258,19 +1258,28 @@ export async function saveDocx(
   let commentsExtXml: string | null = null
   let commentsExtIsNew = false
   if (options.comments) {
-
-    let paraSeq = 1
-    const withParaIds = options.comments.map((c) =>
-      c.paraId
-        ? c
-        : {
-            ...c,
-            paraId: (0x10000000 + paraSeq++ * 0x1111 + parseInt(c.id, 10))
-              .toString(16)
-              .toUpperCase()
-              .padStart(8, '0'),
-          },
-    )
+    const originals = new Map(parsed.comments.map((comment) => [comment.id, comment.paraId]))
+    const threadedIds = new Set<string>()
+    for (const comment of options.comments) {
+      if (comment.parentId) threadedIds.add(comment.parentId)
+      if (comment.parentId || comment.done !== undefined) threadedIds.add(comment.id)
+    }
+    const usedParaIds = new Set<string>()
+    for (const value of [...originals.values(), ...options.comments.map((c) => c.paraId)]) {
+      if (value) usedParaIds.add(value.toUpperCase())
+    }
+    let paraSeq = 0x10000000
+    const withParaIds = options.comments.map((comment) => {
+      const existingId = comment.paraId ?? originals.get(comment.id)
+      if (existingId) return { ...comment, paraId: existingId }
+      if (originals.has(comment.id) && !threadedIds.has(comment.id)) return comment
+      let paraId: string
+      do {
+        paraId = (++paraSeq).toString(16).toUpperCase()
+      } while (usedParaIds.has(paraId))
+      usedParaIds.add(paraId)
+      return { ...comment, paraId }
+    })
 
     const commentsFile = zip.file(commentsPath)
     const imageRuns = new Map<string, string>()
@@ -2449,9 +2458,7 @@ function headerFooterPartXml(
               parts.push(body)
               injected = true
             }
-          } else if (isWatermarkChild(c) && watermarkXml !== undefined) {
-
-          } else if (c.name === 'w:tbl') {
+          } else if (isWatermarkChild(c) && watermarkXml !== undefined) { /* The replacement watermark is emitted separately. */ } else if (c.name === 'w:tbl') {
             parts.push(patchTable(c.xml))
           } else if (c.name === 'w:sdt') {
             parts.push(patchSdt(c.xml))
@@ -2478,6 +2485,27 @@ const COMMENTS_NS =
   'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
   'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"'
 
+function commentXmlWithParaId(xml: string, paraId: string | undefined): string {
+  if (!paraId) return xml
+  const bodyStart = xmlTagEnd(xml, 0)
+  const bodyEnd = xml.lastIndexOf('</w:comment>')
+  const attribute = ` w14:paraId="${escapeXmlAttr(paraId)}"`
+  let cursor = bodyStart
+  let lastParagraph = -1
+  for (const child of splitXmlChildren(xml.slice(bodyStart, bodyEnd))) {
+    const start = xml.indexOf(child.xml, cursor)
+    if (child.name === 'w:p') lastParagraph = start
+    cursor = start + child.xml.length
+  }
+  if (lastParagraph < 0)
+    return `${xml.slice(0, bodyEnd)}<w:p${attribute}/>${xml.slice(bodyEnd)}`
+  const end = xmlTagEnd(xml, lastParagraph)
+  const tag = xml.slice(lastParagraph, end)
+  if (/\s+w14:paraId\s*=/.test(tag)) return xml
+  const nameEnd = lastParagraph + '<w:p'.length
+  return `${xml.slice(0, nameEnd)}${attribute}${xml.slice(nameEnd)}`
+}
+
 function buildCommentsXml(
   comments: CommentInfo[],
   originalXml: string | null,
@@ -2497,11 +2525,12 @@ function buildCommentsXml(
     .map((c) => {
       const orig = originals.get(c.id)
 
-      if (orig && orig.text === c.text && !imageRuns?.has(c.id)) return orig.xml
+      if (orig && orig.text === c.text && !imageRuns?.has(c.id))
+        return commentXmlWithParaId(orig.xml, c.paraId)
       if (orig && !imageRuns?.has(c.id)) {
 
         const patched = patchParagraphTexts(orig.xml, c.text)
-        if (patched !== null) return patched
+        if (patched !== null) return commentXmlWithParaId(patched, c.paraId)
       }
       const attrs =
         `w:id="${escapeXmlAttr(c.id)}" w:author="${escapeXmlAttr(c.author)}"` +

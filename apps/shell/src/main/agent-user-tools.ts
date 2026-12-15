@@ -13,7 +13,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import {  dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type {
   AgentToolCatalogEntry,
   AgentToolEffect,

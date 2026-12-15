@@ -1,12 +1,100 @@
 import { posix } from 'node:path'
-import { RuntimeError, type ConversationScope, type RuntimeToolContext, type RuntimeToolDefinition } from '../../../../packages/agent-runtime/src/types'
+import { lstat, opendir } from 'node:fs/promises'
+import type { Lang } from '@neuprose/i18n'
+import { RuntimeError, type ConversationScope, type RuntimeResearchPresentation, type RuntimeToolContext, type RuntimeToolDefinition } from '../../../../packages/agent-runtime/src/types'
 import { manuscriptParagraphs } from './project-fact-check'
+import {
+  isResearchManuscript, researchSourceRole, selectResearchSourceRoles, MAX_RESEARCH_REFERENCES,
+  type ResearchSourceRoleLedger, type ResearchSourceSelection,
+} from './research-source-roles'
 
 type Search = { results: { url: string; title: string; snippet: string; publishedAt?: string }[]; retrievedAt?: string }
 const field = (maxLength: number) => ({ type: 'string', minLength: 1, maxLength })
 const invalid = (message: string): never => { throw new RuntimeError('INVALID_ARGUMENT', message) }
 const oneLine = (text: string) => text.replace(/[\r\n]+/g, ' ')
-const escapeLabel = (text: string) => oneLine(text).replace(/[\\\[\]]/g, '\\$&')
+const escapeLabel = (text: string) => oneLine(text).replace(/[\\[\]]/g, '\\$&')
+
+export type ResearchSourceBasket = Pick<RuntimeResearchPresentation, 'sourcePaths' | 'sourceDirectories'>
+
+export function researchBasketContains(basket: ResearchSourceBasket, path: string): boolean {
+  return basket.sourcePaths.includes(path) || (basket.sourceDirectories?.some(directory =>
+    directory === '.' || directory === path || path.startsWith(directory + '/')) ?? false)
+}
+
+/** Inventory only. Naming a file, or putting it next to a thesis, does not establish authorship. */
+export function researchFolderIndexTool(
+  locate: (scope: ConversationScope, path: unknown, right: 'read') => { path: string; actual: string },
+  authority?: {
+    ledger: ResearchSourceRoleLedger
+    inheritedSelection?: (scope: ConversationScope) => ResearchSourceSelection | undefined
+    getLanguage?: () => Lang
+  },
+  basket?: ResearchSourceBasket,
+): RuntimeToolDefinition {
+  return {
+    name: 'folder_index_research_sources', effect: 'read',
+    description: 'Inventory a mixed research folder and report user-authorized manuscript and reference roles. Omit role proposals to simply inventory. Supplying mainManuscript or references without an explicit user designation requests a host confirmation. Unassigned sources have no author identity.',
+    inputSchema: { type: 'object', additionalProperties: false, properties: {
+      mainManuscript: field(512), references: { type: 'array', maxItems: MAX_RESEARCH_REFERENCES, uniqueItems: true, items: field(512) },
+    } },
+    async execute(input, ctx) {
+      if (input.references !== undefined && (!Array.isArray(input.references) || input.references.length > MAX_RESEARCH_REFERENCES))
+        return invalid('Choose up to twenty reference sources')
+      const main = input.mainManuscript === undefined ? null : locate(ctx.scope, input.mainManuscript, 'read').path
+      const references = ((input.references as unknown[] | undefined) ?? []).map(value => locate(ctx.scope, value, 'read').path)
+      if (main && references.includes(main)) return invalid('Choose a different path for each source role')
+      const files = new Map<string, { path: string; format: string }>()
+      const remember = (path: string) => {
+        if (!researchSourceRole(path)) return
+        files.set(path, { path, format: posix.extname(path).slice(1).toLowerCase() })
+        if (files.size > 2000) throw new RuntimeError('PAYLOAD_LIMIT', 'Select a folder with at most 2000 research inputs')
+      }
+      for (const path of basket?.sourcePaths ?? []) {
+        if (ctx.signal.aborted) throw new RuntimeError('TASK_STOPPING', 'Research inventory cancelled')
+        const location = locate(ctx.scope, path, 'read')
+        const stat = await lstat(location.actual)
+        if (!stat.isFile() || locate(ctx.scope, path, 'read').actual !== location.actual)
+          throw new RuntimeError('CONFLICT', 'A selected source file changed')
+        remember(location.path)
+      }
+      const pending = basket ? [...(basket.sourceDirectories ?? [])] : ['.']
+      const visited = new Set<string>()
+      let inspected = 0
+      while (pending.length) {
+        const dir = pending.pop()!
+        const location = locate(ctx.scope, dir, 'read')
+        if (visited.has(location.path)) continue
+        visited.add(location.path)
+        for await (const entry of await opendir(location.actual)) {
+          if (ctx.signal.aborted) throw new RuntimeError('TASK_STOPPING', 'Research inventory cancelled')
+          if (++inspected > 20000) throw new RuntimeError('PAYLOAD_LIMIT', 'Select a smaller research folder')
+          if (entry.name.startsWith('.') || entry.name.startsWith('~$') || entry.name === 'node_modules' || entry.isSymbolicLink()) continue
+          const path = posix.join(location.path, entry.name)
+          if (entry.isDirectory()) { pending.push(path); continue }
+          if (!entry.isFile() || !researchSourceRole(path)) continue
+          remember(locate(ctx.scope, path, 'read').path)
+        }
+        if (locate(ctx.scope, dir, 'read').actual !== location.actual) throw new RuntimeError('CONFLICT', 'Research folder changed')
+      }
+      const available = [...files.keys()]
+      if (main && (!available.includes(main) || !isResearchManuscript(main)))
+        return invalid('The proposed main manuscript must be an indexed research document')
+      if (references.some(path => !available.includes(path))) return invalid('Choose references from the indexed files')
+      const selection = await selectResearchSourceRoles({
+        ledger: authority?.ledger, context: ctx, available, proposal: { mainManuscript: main, references },
+        inherited: authority?.inheritedSelection?.(ctx.scope),
+        language: authority?.getLanguage?.(),
+      })
+      if (ctx.signal.aborted) throw new RuntimeError('TASK_STOPPING', 'Research inventory cancelled')
+      return {
+        mainManuscript: selection.mainManuscript,
+        references: selection.references,
+        files: [...files.values()].sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
+          .map(file => ({ ...file, role: researchSourceRole(file.path, selection)! })),
+      }
+    },
+  }
+}
 type Entry = { title: string; href: string; quote: string; kind: 'search-snippet' | 'local-excerpt'; chapters: string[]; version?: string; published?: string; retrieved?: string }
 export function sourceBasketTool(deps: {
   search(scope: ConversationScope, receipt: string): Search | undefined

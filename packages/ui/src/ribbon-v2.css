@@ -1,20 +1,15 @@
+/* Animate paint only. Fixed descendants must stay in viewport coordinates. */
 @keyframes as-v2-island-rise {
-  from {
-    opacity: 0.94;
-  }
-  to {
-    opacity: 1;
-  }
+  from { opacity: 0.62; }
+  to { opacity: 1; }
 }
 
 @keyframes as-v2-deck-reveal {
   from {
-    opacity: 0;
-    transform: translateY(3px);
+    opacity: 0.76;
   }
   to {
     opacity: 1;
-    transform: none;
   }
 }
 
@@ -43,7 +38,14 @@ body,
 }
 
 .ribbon, .ribbon-tabs, .excel-header {
-  --np-ribbon-margin: 4px 8px;
+  --np-ribbon-margin: 4px 8px 7px;
+  --np-brand-ink: color-mix(in srgb, var(--accent) 54%, var(--as-text));
+  --np-brand-wash: color-mix(in srgb, var(--accent) 8%, var(--as-surface));
+  --np-tool-ease: var(--as-motion-fast) var(--as-ease-out);
+  --np-tool-fade: var(--as-motion-fast) ease-out;
+  --np-deck-radius: var(--as-radius-card);
+  --np-divider: linear-gradient(transparent, var(--as-ribbon-divider) 12% 88%, transparent);
+  --np-tool-hover: color-mix(in srgb, var(--as-action-text) 8%, var(--as-surface));
   --np-ribbon-bar-height: 42px;
   --np-ribbon-bar-padding: 4px 10px;
   --np-ribbon-deck-padding: 6px 12px 5px;
@@ -60,7 +62,7 @@ body,
   font-family: var(--as-font-ui);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
 .ribbon-tabs {
@@ -71,7 +73,7 @@ body,
   min-height: var(--np-ribbon-bar-height);
   padding: var(--np-ribbon-bar-padding);
   gap: 6px;
-  border-radius: var(--as-radius-capsule);
+  border-radius: var(--as-radius-row);
   background: transparent;
   border: none;
   min-width: 0;
@@ -86,21 +88,20 @@ body,
   padding-right: 150px;
 }
 
-.ribbon-tabs::before {
+/* The tab rail floats on the workspace. One surface unifies all tools below it.
+   No backdrop filter on the full-width deck or its fixed-position ancestors. */
+.ribbon:not([data-ribbon-body]):not(:has(.ribbon-body, [data-ribbon-body]))::before,
+.ribbon-body::before,
+.ribbon > [data-ribbon-body]::before,
+.excel-header > .ribbon[data-ribbon-body]::before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  border-radius: var(--as-radius-capsule);
-  background: var(--as-chrome-tint);
-  border: 1px solid var(--as-chrome-rim);
-  box-shadow: var(--as-shadow-chrome);
-  backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
-  -webkit-backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
-  transition:
-    background var(--as-opacity-transition) var(--as-ease-out),
-    box-shadow var(--as-motion-exit) var(--as-ease-out);
+  border-radius: inherit;
+  background: linear-gradient(var(--as-surface), var(--as-ribbon-surface));
+  box-shadow: inset 0 0 0 1px var(--as-chrome-stroke), var(--as-shadow-card);
 }
 
 .ribbon:not([data-ribbon-body]):not(:has(.ribbon-body, [data-ribbon-body])) {
@@ -111,128 +112,13 @@ body,
   min-height: var(--np-ribbon-bar-height);
   padding: var(--np-ribbon-bar-padding);
   gap: 6px;
-  border-radius: var(--as-radius-capsule);
+  border-radius: var(--np-deck-radius);
   min-width: 0;
   overflow: visible;
 }
 
-.ribbon:not([data-ribbon-body]):not(:has(.ribbon-body, [data-ribbon-body]))::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  border-radius: var(--as-radius-capsule);
-  background: var(--as-chrome-tint);
-  border: 1px solid var(--as-chrome-rim);
-  box-shadow: var(--as-shadow-chrome);
-  backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
-  -webkit-backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
-}
-
+.ribbon-tab,
 .ribbon-tabs .ribbon-tab-file {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 30px;
-  min-height: 30px;
-  padding: 0 13px;
-  border: 1px solid var(--as-chrome-stroke);
-  border-radius: var(--as-radius-capsule);
-  background: var(--as-surface-subtle);
-  color: var(--as-text);
-  font-size: var(--as-text-tab);
-  font-weight: 500;
-  letter-spacing: -0.005em;
-  flex-shrink: 0;
-  cursor: pointer;
-  box-shadow: none;
-  transition:
-    background var(--as-motion-fast) var(--as-ease-out),
-    color var(--as-motion-fast) var(--as-ease-out),
-    border-color var(--as-motion-fast) var(--as-ease-out),
-    transform var(--as-motion-fast) var(--as-spring-ease);
-}
-
-.ribbon-tabs .ribbon-tab-file:hover {
-  background: var(--as-ribbon-btn-hover);
-  color: var(--as-text);
-  box-shadow: none;
-}
-
-.ribbon-tabs .ribbon-tab-file.open {
-  background: var(--as-selection);
-  color: var(--as-selection-text);
-  border-color: transparent;
-  box-shadow: none;
-}
-
-.ribbon-tabs .ribbon-tab-file:active {
-  background: var(--as-ribbon-btn-active);
-  opacity: 0.92;
-}
-
-.ribbon-tab-track {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border-radius: var(--as-radius-capsule);
-  background: var(--as-ribbon-tab-bg);
-  flex-shrink: 0;
-}
-
-.ribbon-tab-track > .ribbon-tab {
-  height: 28px;
-  min-height: 28px;
-  padding: 0 13px;
-  border: none;
-  border-radius: var(--as-radius-capsule);
-  background: transparent;
-  color: var(--as-secondary);
-  box-shadow: none;
-}
-
-.ribbon-tab-track > .ribbon-tab:hover:not(.active):not(:disabled) {
-  background: var(--as-ribbon-btn-hover);
-  color: var(--as-text);
-}
-
-.ribbon-tab-track > .ribbon-tab.active {
-  background: var(--as-ribbon-tab-active);
-  color: var(--as-text);
-  font-weight: 600;
-  border-color: transparent;
-  box-shadow: var(--as-ribbon-tab-shadow);
-}
-
-.ribbon-tab-track.ribbon-tab-track-ctx {
-  background: var(--as-contextual-active-bg);
-}
-
-.ribbon-tab-track.ribbon-tab-track-ctx > .ribbon-tab[data-contextual='true'],
-.ribbon-tab-track.ribbon-tab-track-ctx > .ribbon-tab.contextual {
-  background: transparent;
-  color: var(--as-selection-text);
-  border: none;
-}
-
-.ribbon-tab-track.ribbon-tab-track-ctx > .ribbon-tab[data-contextual='true']:hover:not(.active),
-.ribbon-tab-track.ribbon-tab-track-ctx > .ribbon-tab.contextual:hover:not(.active) {
-  background: var(--as-ribbon-btn-active);
-}
-
-.ribbon-tab-track.ribbon-tab-track-ctx > .ribbon-tab[data-contextual='true'].active,
-.ribbon-tab-track.ribbon-tab-track-ctx > .ribbon-tab.contextual.active {
-  background: var(--as-ribbon-tab-active);
-  color: var(--as-action-text);
-  font-weight: 600;
-  border-color: transparent;
-  box-shadow: var(--as-ribbon-tab-shadow);
-}
-
-.ribbon-tab {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -241,61 +127,100 @@ body,
   height: 32px;
   padding: 0 13px;
   border: 1px solid transparent;
-  border-radius: var(--as-radius-capsule);
+  border-radius: var(--as-radius-field);
   background: transparent;
-  color: var(--as-secondary);
+  color: var(--as-text);
   font-family: var(--as-font-ui);
   font-size: var(--as-text-tab);
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
   transition:
-    background var(--as-motion-fast) var(--as-spring-snappy),
-    color var(--as-motion-fast) var(--as-ease-out),
-    border-color var(--as-motion-fast) var(--as-ease-out),
-    box-shadow var(--as-motion-medium) var(--as-spring-ease),
-    transform var(--as-motion-fast) var(--as-spring-press);
+    background-color var(--np-tool-fade),
+    color var(--np-tool-fade),
+    box-shadow var(--np-tool-ease),
+    scale var(--np-tool-ease);
 }
 
-.ribbon-tab:hover:not(.active):not(:disabled) {
-  background: var(--as-ribbon-btn-hover);
+.ribbon-tabs .ribbon-tab-file {
+  height: 30px;
+  min-height: 30px;
+  padding-inline: 13px;
+  background: var(--np-brand-wash);
+  color: var(--np-brand-ink);
+  box-shadow: none;
+}
+
+.ribbon-tabs .ribbon-tab-file:is(:hover, .open):not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 15%, var(--as-surface));
+  color: var(--np-brand-ink);
+}
+
+.ribbon-tab-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--as-radius-row);
+  flex-shrink: 0;
+}
+
+.ribbon-tab-track > .ribbon-tab {
+  -webkit-app-region: no-drag;
+  height: 28px;
+  min-height: 28px;
+  border: none;
+  color: color-mix(in srgb, var(--as-text) 70%, var(--as-secondary));
+}
+
+.ribbon-tab-track > .ribbon-tab:hover:not(.active):not(:disabled) {
+  background-color: var(--as-ribbon-tab-active);
   color: var(--as-text);
 }
 
-.ribbon-tab:active:not(:disabled) {
-  transform: scale(0.97);
+.ribbon-tab-track-ctx {
+  background: var(--np-brand-wash);
 }
 
+.ribbon-tab-track-ctx > .ribbon-tab:is(.contextual, [data-contextual='true']) {
+  color: var(--np-brand-ink);
+}
+
+.ribbon-tab-track > .ribbon-tab.active,
 .ribbon-tab.active {
-  background: var(--as-ribbon-tab-active);
-  color: var(--as-text);
-  font-weight: 600;
-  border-color: var(--as-chrome-stroke);
-  box-shadow: var(--as-ribbon-tab-shadow);
+  background: transparent;
+  color: var(--as-action-text);
+  border-color: transparent;
+  box-shadow: none;
 }
 
-.ribbon-tab.active::after {
-  display: none;
-  content: none;
-}
-
-.ribbon-tab.contextual,
-.ribbon-tab[data-contextual='true'] {
-  color: var(--as-selection-text);
-  background: var(--as-contextual-active-bg);
-}
-
-.ribbon-tab.contextual:hover:not(.active),
-.ribbon-tab[data-contextual='true']:hover:not(.active) {
-  background: var(--as-ribbon-btn-active);
-}
-
-.ribbon-tab.contextual.active,
-.ribbon-tab[data-contextual='true'].active {
-  background: var(--as-selection);
-  color: var(--as-selection-text);
-  border-color: var(--as-focus-ring-strong);
+/* Keep the marker outside the text box. The adaptive track supplies the
+   measured offset and scale, contextual tabs use their own label width. */
+@media screen and (forced-colors: none) {
+  .ribbon-tab-track[data-np-selection]::before,
+  .ribbon-tab-track:not([data-np-selection]) > .ribbon-tab.active::after {
+    content: '';
+    display: block;
+    position: absolute;
+    pointer-events: none;
+    height: 3px;
+    border-radius: var(--as-radius-compact);
+    background: currentColor;
+  }
+  .ribbon-tab-track:not([data-np-selection]) > .ribbon-tab.active::after {
+    inset: auto 22% -3px;
+  }
+  .ribbon-tab-track[data-np-selection]::before {
+    left: 0;
+    bottom: 0;
+    width: 64px;
+    color: var(--as-action-text);
+    transform-origin: left center;
+    transform: var(--np-selection-transform) translateX(22%) scaleX(0.56);
+    transition: transform var(--np-tool-ease);
+  }
 }
 
 .ribbon-tabs .qa-btn,
@@ -307,7 +232,7 @@ body,
   height: 30px;
   padding: 0 9px;
   gap: 5px;
-  border-radius: var(--as-radius-capsule);
+  border-radius: var(--as-radius-field);
   border: 1px solid transparent;
   background: transparent;
   color: var(--as-text);
@@ -316,15 +241,24 @@ body,
   cursor: pointer;
   flex-shrink: 0;
   transition:
-    background var(--as-motion-fast) var(--as-ease-out),
-    color var(--as-motion-fast) var(--as-ease-out),
-    border-color var(--as-motion-fast) var(--as-ease-out),
-    transform var(--as-motion-fast) var(--as-spring-press);
+    background-color var(--np-tool-fade),
+    color var(--np-tool-fade),
+    scale var(--np-tool-ease);
 }
 
 .ribbon-tabs .qa-btn:hover:not(:disabled),
 .ribbon-mode-btn:hover:not(:disabled) {
-  background: var(--as-ribbon-btn-hover);
+  background-color: var(--as-ribbon-tab-active);
+  color: var(--as-action-text);
+}
+
+.ribbon-tabs .autosave-toggle:has(input:focus-visible) {
+  outline: 2px solid var(--as-focus);
+  outline-offset: 2px;
+}
+
+.ribbon-tabs .autosave-toggle:hover .autosave-text {
+  color: var(--as-text);
 }
 
 .ribbon-tabs > .qa-btn:not(.ribbon-density-btn):has(> svg) {
@@ -338,13 +272,11 @@ body,
   flex-shrink: 0;
 }
 
-.ribbon-tabs .qa-btn:active:not(:disabled),
-.ribbon-mode-btn:active:not(:disabled) {
-  transform: scale(0.96);
-}
-
-.ribbon-agent-btn:active:not(:disabled) {
-  transform: scale(0.96);
+@media (prefers-reduced-motion: no-preference) {
+  .ribbon-tabs :is(.qa-btn, .ribbon-mode-btn, .ribbon-agent-btn, .ribbon-tab, .np-tabs-more-btn):active:not(:disabled) {
+    scale: 0.98;
+    transition-duration: 90ms;
+  }
 }
 
 .ribbon-tabs .qa-btn:disabled {
@@ -368,32 +300,35 @@ body,
   height: 30px;
   min-height: 30px;
   padding: 0 12px;
-  border-radius: var(--as-radius-capsule);
+  border-radius: var(--as-radius-row);
   border: 1px solid var(--as-chrome-stroke);
-  background: var(--as-surface-subtle);
-  color: var(--as-text);
+  background: var(--as-ribbon-surface);
+  color: var(--as-action-text);
   font-family: inherit;
   font-size: var(--as-text-compact);
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
   transition:
-    background var(--as-motion-fast) var(--as-ease-out),
-    color var(--as-motion-fast) var(--as-ease-out),
-    border-color var(--as-motion-fast) var(--as-ease-out),
-    box-shadow var(--as-motion-fast) var(--as-ease-out),
-    transform var(--as-motion-fast) var(--as-spring-press);
+    background-color var(--np-tool-fade),
+    color var(--np-tool-fade),
+    box-shadow var(--np-tool-ease),
+    scale var(--np-tool-ease);
 }
 
-.ribbon-agent-btn:hover:not(:disabled):not(.active) {
-  background: var(--as-ribbon-btn-hover);
-  color: var(--as-text);
-  border-color: var(--as-border);
+.ribbon-agent-btn:hover:not(:disabled, .active, [aria-pressed='true']) {
+  background: var(--np-tool-hover);
+  box-shadow: var(--as-shadow-chrome);
 }
 
-.ribbon-tabs :is(.ribbon-tab, .ribbon-agent-btn, .qa-btn, .ribbon-mode-btn):focus-visible {
+.ribbon-tabs button:focus-visible,
+:is(.ribbon-body, .ribbon[data-ribbon-body]) button:focus-visible {
   outline: 2px solid var(--as-focus);
-  outline-offset: -2px;
+  outline-offset: 1px;
+}
+
+.ribbon-tabs .ribbon-tab:focus-visible {
+  outline-offset: -1px;
 }
 
 .ribbon-agent-btn.active,
@@ -401,7 +336,11 @@ body,
   background: var(--as-action);
   color: var(--as-on-action);
   border-color: transparent;
-  box-shadow: var(--as-shadow-pill);
+  box-shadow: var(--as-shadow-chrome);
+}
+
+.ribbon-agent-btn:is(.active, [aria-pressed='true']):hover:not(:disabled) {
+  background-color: var(--as-action-hover);
 }
 
 .ribbon-agent-btn:disabled {
@@ -430,26 +369,11 @@ body,
   align-items: stretch;
   gap: 8px;
   padding: var(--np-ribbon-deck-padding);
-  border-radius: var(--as-radius-card);
+  border-radius: var(--np-deck-radius);
   border: none;
   background: transparent;
   min-width: 0;
   overflow: visible;
-}
-
-.ribbon-body::before,
-.ribbon > [data-ribbon-body]::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  border-radius: var(--as-radius-card);
-  background: var(--as-ribbon-surface);
-  border: 1px solid var(--as-chrome-rim);
-  box-shadow: var(--as-shadow-chrome);
-  backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
-  -webkit-backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
 }
 
 .ribbon-body .ribbon-collapse-btn {
@@ -468,40 +392,38 @@ body,
   height: 100%;
   box-sizing: border-box;
   padding: 4px 6px 3px;
-  border-radius: var(--as-radius-smallCard);
-  background: var(--as-ribbon-island);
+  border-radius: calc(var(--np-deck-radius) - 6px);
+  background: transparent;
   border: none;
   box-shadow: none;
   flex-shrink: 0;
-  animation: as-v2-deck-reveal var(--as-motion-medium) var(--as-spring-ease);
-  transition:
-    background var(--as-motion-fast) var(--as-ease-out),
-    box-shadow var(--as-motion-fast) var(--as-ease-out);
+  transition: background-color var(--np-tool-fade);
 }
 
-.ribbon-body .ribbon-group + .ribbon-group::before,
-.ribbon > [data-ribbon-body] .ribbon-group + .ribbon-group::before {
+:is(.ribbon-body, .ribbon-groups) .ribbon-group + .ribbon-group::before {
   content: '';
   position: absolute;
   left: -4px;
-  top: 14%;
-  bottom: 16%;
+  top: 15%;
+  bottom: 22%;
   width: 1px;
-  background: var(--as-ribbon-divider);
+  background: var(--np-divider);
   pointer-events: none;
 }
 
 .ribbon:not(:has(.ribbon-body, [data-ribbon-body])) > .ribbon-group {
-  background: transparent;
-  border: none;
-  box-shadow: none;
   padding: 2px 4px;
   border-radius: var(--as-radius-row);
-  animation: none;
 }
 
-.ribbon-group:hover {
-  background: var(--as-ribbon-island-hover);
+/* Illuminate one group at a time without putting every tool in a card. */
+.ribbon :is(.ribbon-group, .table-tool-group):not([data-np-open], .ribbon-group-collapsed):is(:hover, :has(:focus-visible)) {
+  background-color: var(--as-ribbon-island-hover);
+}
+
+.ribbon :is(.ribbon-group, .table-tool-group):is(:hover, :has(:focus-visible))
+  > :is(.ribbon-group-label, .md-ribbon-group-label) {
+  color: var(--as-action-text);
 }
 
 .ribbon-group-items {
@@ -528,7 +450,7 @@ body,
   width: 1px;
   align-self: stretch;
   margin: 6px 1px;
-  background: var(--as-ribbon-divider);
+  background: var(--np-divider);
   opacity: 0.7;
   flex-shrink: 0;
 }
@@ -540,7 +462,7 @@ body,
   align-self: center;
   height: 58%;
   margin: 0 2px;
-  background: var(--as-ribbon-divider);
+  background: var(--np-divider);
   opacity: 0.78;
 }
 
@@ -551,27 +473,12 @@ body,
 }
 
 :where(.ribbon-body, .ribbon > [data-ribbon-body])
-  button:not(
-    :where(
-      .gs-dd-btn,
-      .gs-dd-item,
-      .as-v2-menu-item,
-      .as-v2-check,
-      .as-v2-switch,
-      .as-v2-pill-toggle,
-      [role='checkbox'],
-      [role='switch'],
-      .as-v2-btn-primary
-    )
-  ),
-:where(.ribbon-body) :is(.rb-btn, .rb-big, .rb-small) {
-  border-radius: var(--as-radius-field);
+  button:not(:where(.gs-dd-btn, .gs-dd-item, .as-v2-menu-item, .as-v2-check, .as-v2-switch,
+    .as-v2-pill-toggle, [role='checkbox'], [role='switch'], .as-v2-btn-primary)) {
+  border-radius: var(--as-radius-row);
   font-family: var(--as-font-ui);
-  transition:
-    background var(--as-motion-fast) var(--as-ease-exit),
-    color var(--as-motion-fast) var(--as-ease-exit),
-    border-color var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+  transition: background-color var(--np-tool-fade), color var(--np-tool-fade),
+    border-color var(--np-tool-fade), scale var(--np-tool-ease);
 }
 
 :where(.ribbon-body, .ribbon > [data-ribbon-body])
@@ -604,43 +511,60 @@ body,
 }
 
 :where(.ribbon-body, .ribbon > [data-ribbon-body])
-  button:not(
-    :where(
-      .gs-dd-btn,
-      .gs-dd-item,
-      .as-v2-menu-item,
-      .as-v2-check,
-      .as-v2-switch,
-      .as-v2-pill-toggle,
-      [role='checkbox'],
-      [role='switch']
-    )
-  ):not(:disabled):hover,
-:where(.ribbon-body) :is(.rb-btn, .rb-big, .rb-small):hover:not(:disabled) {
-  background: var(--as-ribbon-btn-hover);
+  button:not(:where(.gs-dd-btn, .gs-dd-item, .as-v2-menu-item, .as-v2-check, .as-v2-switch,
+    .as-v2-pill-toggle, [role='checkbox'], [role='switch'], .as-v2-btn-primary)):not(:disabled):hover {
+  background-color: var(--as-ribbon-btn-hover);
 }
 
-:where(.ribbon-body, .ribbon > [data-ribbon-body])
-  button:not(
-    :where(
-      .gs-dd-btn,
-      .gs-dd-item,
-      .as-v2-menu-item,
-      .as-v2-check,
-      .as-v2-switch,
-      .as-v2-pill-toggle,
-      [role='checkbox'],
-      [role='switch']
-    )
-  ):not(:disabled):active,
-:where(.ribbon-body) :is(.rb-btn, .rb-big, .rb-small):active:not(:disabled) {
-  transform: scale(0.96);
-  opacity: 0.9;
+.ribbon :is(.ribbon-group, .table-tool-group)
+  :is(.rb-big, .rb-small, .rb-btn, .rb-mini, .rb-icon, .ribbon-tool, .md-ribbon-group-trigger,
+      .inline-tools > button, .tool-stack > button, .styles-row.as-button, .clipboard-stack > button) {
+  transition: background-color var(--np-tool-fade), color var(--np-tool-fade),
+    border-color var(--np-tool-fade), box-shadow var(--np-tool-fade), scale var(--np-tool-ease);
 }
 
-.ribbon-body .rb-big .rb-big-icon {
+.ribbon .ribbon-group :is(.rb-big, .ribbon-tool.large, .md-ribbon-group-trigger) {
   border-radius: var(--as-radius-field);
-  transition: background var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.ribbon .ribbon-group :is(.rb-big, .ribbon-tool.large):not(.ai-entry, .active, .on, .is-current,
+    [aria-expanded='true'], [aria-pressed='true'])
+  :is(.rb-big-icon, .tool-symbol) {
+  color: color-mix(in srgb, var(--as-text) 84%, var(--as-action-text));
+}
+
+.ribbon .ribbon-group :is(.rb-big-icon, .tool-symbol, .md-ribbon-icon) {
+  transition: color var(--np-tool-fade);
+}
+
+.ribbon .ribbon-group :is(.rb-big, .rb-small, .rb-btn, .rb-icon, .rb-mini, .ribbon-tool.as-button,
+    .inline-tools > button, .tool-stack > button, .styles-row.as-button, .clipboard-stack > button):hover:not(
+    :disabled, .active, .on, .is-current, .is-active, [aria-pressed='true'], [aria-expanded='true']) {
+  background-color: var(--np-tool-hover);
+  color: var(--as-action-text);
+}
+
+.ribbon .ribbon-group :is(.rb-big, .ribbon-tool.large, .inline-tools > button, .tool-stack > button,
+    .styles-row.as-button, .clipboard-stack > button):is(:hover, [aria-expanded='true']):not(:disabled)
+  :is(.rb-big-icon, .tool-symbol, .tool-icon-row) {
+  color: inherit;
+}
+
+.ribbon .ribbon-group :is(.rb-big, .rb-small, .rb-btn, .rb-icon, .rb-mini, .ribbon-tool.as-button,
+    .inline-tools > button, .tool-stack > button, .styles-row.as-button, .clipboard-stack > button):is(
+    .active, .on, .is-active, [aria-pressed='true'], [aria-expanded='true']) {
+  background-color: var(--as-selection);
+  color: var(--as-selection-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--as-action-text) 16%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ribbon :is(.rb-big, .rb-small, .rb-btn, .rb-icon, .rb-mini, .ribbon-tool, .inline-tools > button,
+      .tool-stack > button, .styles-row.as-button, .clipboard-stack > button, .ribbon-group-disclosure,
+      .np-rg-trigger, .md-ribbon-group-trigger):active:not(:disabled) {
+    scale: 0.98;
+    transition-duration: 90ms;
+  }
 }
 
 :where(.ribbon-body, .ribbon > [data-ribbon-body])
@@ -769,14 +693,16 @@ body,
   gap: 3px;
   max-height: 100%;
   padding: 4px 3px;
-  border: 1px solid var(--as-chrome-stroke);
+  border: 1px solid transparent;
   border-radius: var(--as-radius-field);
-  background: var(--as-ribbon-island);
+  background: var(--as-ribbon-island-hover);
+  transition: background-color var(--np-tool-fade), color var(--np-tool-fade), scale var(--np-tool-ease);
   color: var(--as-text);
   font: 500 var(--as-text-caption)/1.2 var(--as-font-ui);
   cursor: pointer;
 }
 .np-adaptive-ribbon .np-rg-trigger svg {
+  color: var(--as-action-text);
   flex: none;
   width: 16px;
   height: 16px;
@@ -788,17 +714,24 @@ body,
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.np-adaptive-ribbon .np-rg-trigger:hover:not([aria-expanded='true']) {
+  background: var(--np-tool-hover);
+  color: var(--as-action-text);
+}
 .np-adaptive-ribbon .np-rg-trigger[aria-expanded='true'],
-.ribbon-tabs .np-tabs-more-btn[aria-expanded='true'] {
+.ribbon-tabs .np-tabs-more-btn[aria-expanded='true']:not([hidden]) {
   background: var(--as-selection);
   color: var(--as-selection-text);
+}
+.np-adaptive-ribbon .np-rg-trigger[aria-expanded='true'] svg {
+  color: inherit;
 }
 .np-adaptive-ribbon .np-rg-trigger:focus-visible,
 .ribbon-tabs .np-tabs-more-btn:focus-visible {
   outline: 2px solid var(--as-focus);
   outline-offset: -2px;
 }
-/* 让固定弹组高于编辑区、低于全局菜单；磨砂效果保留在伪元素上。 */
+/* 让固定弹组高于编辑区、低于全局菜单。 */
 .ribbon:not([data-ribbon-body]):has(.np-ribbon-track [data-np-open='true']) {
   z-index: 50;
 }
@@ -828,21 +761,50 @@ body,
   min-height: 0;
   max-height: var(--np-pop-max-h, calc(100dvh - var(--np-pop-top, 0px) - 8px));
   padding: 8px !important;
-  border: 1px solid var(--as-glass-border) !important;
-  border-radius: var(--as-radius-smallCard);
-  background: var(--as-surface) !important;
+  border: 1px solid var(--as-glass-edge);
+  border-radius: var(--np-deck-radius);
+  background: transparent;
   color: var(--as-text);
-  box-shadow: var(--as-shadow-popover) !important;
+  box-shadow: var(--as-shadow-popover);
   overflow: visible;
   animation: as-v2-island-rise var(--as-motion-fast) var(--as-ease-out);
 }
+
+/* Only scale the backing. Nested fixed menus still use the viewport. */
+.np-adaptive-ribbon .np-ribbon-track [data-np-open='true']::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--as-surface);
+  transform-origin: top center;
+  animation: as-pop-in var(--as-motion-medium) var(--as-ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ribbon, .ribbon-tabs, .excel-header {
+    --np-tool-ease: 0ms linear;
+    --np-tool-fade: 0ms linear;
+  }
+  .np-adaptive-ribbon .np-ribbon-track [data-np-open='true'],
+  .np-adaptive-ribbon .np-ribbon-track [data-np-open='true']::after {
+    animation: none;
+  }
+}
+
 .np-adaptive-ribbon .np-ribbon-track [data-np-open='true']::before {
-  content: none !important;
+  content: none;
 }
 @media (max-width: 600px), (max-height: 440px) {
   .np-adaptive-ribbon .np-ribbon-track [data-np-open='true'] {
     overflow: auto;
     overscroll-behavior: contain;
+    background: var(--as-surface);
+  }
+  .np-adaptive-ribbon .np-ribbon-track [data-np-open='true']::after {
+    content: none;
   }
 }
 /* 测量时让普通标签轨道恢复自然宽度，避免被 flex 收缩掩盖右侧按钮溢出。 */
@@ -858,6 +820,7 @@ body,
   padding-inline: 6px !important;
 }
 .ribbon-tabs .np-tabs-more-btn:not([hidden]) {
+  -webkit-app-region: no-drag;
   box-sizing: border-box;
   display: inline-flex;
   flex: 0 0 30px;
@@ -866,24 +829,17 @@ body,
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid var(--as-chrome-stroke);
-  border-radius: var(--as-radius-capsule);
-  background: var(--as-surface-subtle);
+  border: 1px solid transparent;
+  border-radius: var(--as-radius-field);
+  background: transparent;
+  transition: background-color var(--np-tool-fade), color var(--np-tool-fade), scale var(--np-tool-ease);
   color: var(--as-text);
   cursor: pointer;
 }
-.ribbon-tabs .np-tabs-more-btn:not([hidden]):hover {
-  background: var(--as-ribbon-btn-hover);
+.ribbon-tabs .np-tabs-more-btn:not([hidden], [aria-expanded='true']):hover {
+  background: var(--as-ribbon-tab-active);
+  color: var(--as-action-text);
 }
-@media (prefers-reduced-motion: reduce) {
-  .np-adaptive-ribbon [data-np-open='true'],
-  .np-adaptive-ribbon .np-rg-trigger,
-  .ribbon-tabs .np-tabs-more-btn {
-    animation: none !important;
-    transition: none !important;
-  }
-}
-
 .ribbon-body select,
 .ribbon-body input[type='text']:not(:where(.gs-dd-search)),
 .ribbon-body input[type='number'] {
@@ -895,8 +851,8 @@ body,
   font-size: var(--as-text-compact);
   padding: 3px 8px;
   transition:
-    border-color var(--as-motion-fast) var(--as-ease-out),
-    box-shadow var(--as-motion-fast) var(--as-ease-out);
+    border-color var(--np-tool-fade),
+    box-shadow var(--np-tool-ease);
 }
 
 .ribbon-body select:focus,
@@ -904,7 +860,7 @@ body,
 .ribbon-body input[type='number']:focus {
   outline: none;
   border-color: var(--as-focus);
-  box-shadow: 0 0 0 2.5px var(--as-focus-ring);
+  box-shadow: 0 0 0 2px var(--as-focus-ring);
 }
 
 .ribbon-body select:focus-visible,
@@ -937,22 +893,16 @@ body,
   padding: 6px 10px 10px;
 }
 
-.ctx-menu,
-.context-menu,
-.rb-menu,
-.layout-menu,
-.menu-popover,
-.ribbon-dropdown-menu {
-  border-radius: var(--as-radius-smallCard);
-  border: 1px solid var(--as-glass-border);
-  background: var(--as-glass-card);
-  backdrop-filter: var(--as-glass-blur-popover);
-  -webkit-backdrop-filter: var(--as-glass-blur-popover);
-  color: var(--as-text);
-  box-shadow: var(--as-shadow-popover);
+:is(.ctx-menu, .context-menu, .menu-popover, .rb-menu, .layout-menu, .ribbon-dropdown-menu):where(:not(.as-v2-menu)) {
   padding: var(--as-menu-padding);
   transform-origin: top left;
   animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.ctx-menu, .context-menu, .menu-popover, .rb-menu, .layout-menu, .ribbon-dropdown-menu) {
+    animation: none;
+  }
 }
 
 .ctx-menu button,
@@ -1023,32 +973,23 @@ body,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  @keyframes as-v2-deck-reveal {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
-
-  .ribbon-group,
-  .ribbon-body,
   .as-canvas-aura,
   .as-matrix-ripple,
   .as-paper-merge {
-    animation: none !important;
+    animation: none;
   }
-  .ribbon-tab,
-  .ribbon-tab-file,
-  .ribbon-mode-btn,
-  .ribbon-tabs .qa-btn,
-  .ribbon-body button {
-    transition-duration: var(--as-motion-fast) !important;
-    transition-timing-function: linear !important;
+}
+
+@media (forced-colors: active) {
+  .ribbon-tabs .ribbon-tab.active,
+  .ribbon :is(button.active, button[aria-pressed='true']) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
-  .ribbon-tab:active,
-  .ribbon-tab-file:active,
-  .ribbon-mode-btn:active,
-  .ribbon-tabs .qa-btn:active,
-  .ribbon-body button:active {
-    transform: none !important;
+  .ribbon-tabs button:focus-visible,
+  .ribbon button:focus-visible {
+    outline: 2px dashed ButtonText;
+    outline-offset: 1px;
   }
 }
 
@@ -1082,6 +1023,7 @@ body,
   font-size: var(--as-text-caption);
   font-weight: 500;
   color: var(--as-secondary);
+  transition: color var(--np-tool-fade);
 }
 
 .ribbon-body,
@@ -1097,7 +1039,7 @@ body,
   height: 52px;
   align-self: center;
   margin: 0 2px;
-  background: var(--as-ribbon-divider);
+  background: var(--np-divider);
   flex-shrink: 0;
 }
 

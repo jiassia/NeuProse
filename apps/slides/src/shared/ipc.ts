@@ -3,6 +3,13 @@ import type { AiPanelPrefs } from '@neuprose/ui'
 
 import type { RenderSlide } from '@neuprose/pptx-render'
 
+export type SlideEvidenceStatus = 'opened' | 'unbound' | 'outside-project' | 'changed' | 'missing' | 'position-unavailable' | 'unavailable'
+
+export interface ResearchDemoGuidePages {
+  evidenceSlide: number
+  editSlide: number
+}
+
 export interface AnnotatedCaptureElement {
   index: number
   tag: string
@@ -1544,6 +1551,8 @@ export interface SlidesApi {
 
   moveSlides: (op: MoveSlidesOp) => Promise<(SlideUpdate & { sections: SectionInfo[] }) | null>
 
+  openEvidence: (partPath: string, index: number, expected: import('@neuprose/pipelines/slides').ResearchLocation) => Promise<SlideEvidenceStatus>
+  getResearchDemoGuide: () => Promise<ResearchDemoGuidePages | null>
   getSourceExcerpts: (partPath: string) => Promise<import('@neuprose/pipelines/slides').SlideSourceExcerpt[]>
   getNotes: (slideIndex: number) => Promise<string>
 

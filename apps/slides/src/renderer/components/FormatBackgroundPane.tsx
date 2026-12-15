@@ -150,6 +150,10 @@ export function FormatBackgroundPane({ slide, onApply, onCollapse }: Props) {
                   debounced(gradientOp(gradFrom, hex, gradAngle, gradRadial))
                 }}
               />
+            </div>
+          )}
+          {mode === 'gradient' && (
+            <div className="fp-row">
               {GRADIENT_DIRECTIONS.map(([label, angleDeg, radial]) => (
                 <button
                   key={label}

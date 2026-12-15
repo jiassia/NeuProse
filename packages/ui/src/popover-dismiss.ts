@@ -18,6 +18,29 @@ export function subscribeChromePressed(handler: () => void): (() => void) | unde
   return undefined
 }
 
+// Escape belongs to the most recently opened layer, even for portalled children.
+const escapeStack: Array<() => void> = []
+
+function dismissTop(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+  const close = escapeStack.at(-1)
+  if (!close) return
+  event.preventDefault()
+  event.stopImmediatePropagation()
+  close()
+}
+
+function registerEscape(close: () => void): () => void {
+  const entry = () => close()
+  if (!escapeStack.length) window.addEventListener('keydown', dismissTop)
+  escapeStack.push(entry)
+  return () => {
+    const index = escapeStack.indexOf(entry)
+    if (index >= 0) escapeStack.splice(index, 1)
+    if (!escapeStack.length) window.removeEventListener('keydown', dismissTop)
+  }
+}
+
 let openPopovers = 0
 function bumpOpenPopovers(delta: 1 | -1): void {
   openPopovers = Math.max(0, openPopovers + delta)
@@ -46,13 +69,10 @@ export function installPopoverDismiss(
     close()
   }
   const onBlur = () => close()
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') close()
-  }
+  const offEscape = options?.escape ? registerEscape(close) : undefined
   if (inside) window.addEventListener('pointerdown', onPress, true)
   else window.addEventListener('mousedown', onPress)
   window.addEventListener('blur', onBlur)
-  if (options?.escape) window.addEventListener('keydown', onKey)
   const offChrome = subscribeChromePressed(close)
   bumpOpenPopovers(1)
   let tornDown = false
@@ -62,7 +82,7 @@ export function installPopoverDismiss(
     if (inside) window.removeEventListener('pointerdown', onPress, true)
     else window.removeEventListener('mousedown', onPress)
     window.removeEventListener('blur', onBlur)
-    if (options?.escape) window.removeEventListener('keydown', onKey)
+    offEscape?.()
     offChrome?.()
     bumpOpenPopovers(-1)
   }
@@ -73,11 +93,7 @@ export function useEscapeToClose(active: boolean, close: () => void): void {
   closeRef.current = close
   useEffect(() => {
     if (!active) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeRef.current()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return registerEscape(() => closeRef.current())
   }, [active])
 }
 

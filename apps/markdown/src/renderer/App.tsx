@@ -75,7 +75,6 @@ import { TableMenu } from './components/TableMenu'
 import { FrontmatterPanel } from './components/FrontmatterPanel'
 import { AiPanel, type AiPreset, type MarkdownAiDeps } from './ai/AiPanel'
 import { MdStreamHud } from './ai/MdStreamHud'
-import appIcon from '../../../../packages/ui/src/assets/app-icon.png'
 import { selectionForAnchor, type EditQueueItem } from './ai/edit-queue'
 import { clearQueueAnchors, removeQueueAnchors } from './editor/aiQueueAnchors'
 import { DOCX_MAX_IMAGE_PX, exportDocxBytes } from './export/docxExport'
@@ -400,10 +399,30 @@ export default function App() {
   }, [createWikiNoteAndOpen, insertImage, jumpToWikiFragment])
 
   const [docStats, setDocStats] = useState<{ words: number; chars: number } | null>(null)
-  const statsOf = (text: string) => ({
-    words: countWords(text),
-    chars: Array.from(text).length,
-  })
+  // Keep full-document text extraction off the typing path. Only the latest
+  // source or visual update in a burst should feed the status bar.
+  const statsTimer = useRef<number | undefined>(undefined)
+  const updateStats = useCallback((source: Editor | string, immediate = false) => {
+    window.clearTimeout(statsTimer.current)
+    const refresh = () => {
+      if (typeof source !== 'string' && source.isDestroyed) return
+      const text = typeof source === 'string' ? source : source.getText()
+      const words = countWords(text)
+      // Count Unicode code points without materializing a character array.
+      let chars = 0
+      for (let i = 0; i < text.length; i++, chars++) {
+        if (text.codePointAt(i)! > 0xffff) i++
+      }
+      setDocStats(prev => prev?.words === words && prev.chars === chars ? prev : { words, chars })
+    }
+    if (immediate) refresh()
+    else {
+      // Let a pending source-to-editor sync supersede the raw count first.
+      const delay = typeof source === 'string' ? SOURCE_APPLY_DEBOUNCE_MS + 20 : 120
+      statsTimer.current = window.setTimeout(refresh, delay)
+    }
+  }, [])
+  useEffect(() => () => window.clearTimeout(statsTimer.current), [])
 
   const editor = useEditor({
     extensions,
@@ -426,8 +445,11 @@ export default function App() {
         }
       }
       if (!transaction.getMeta('uiOnly')) markDirty()
-      setOutlineItems(collectOutline(updated))
-      setDocStats(statsOf(updated.getText()))
+      const outline = collectOutline(updated)
+      setOutlineItems(prev => prev.length === outline.length && prev.every((item, i) =>
+        item.pos === outline[i]!.pos && item.level === outline[i]!.level && item.text === outline[i]!.text
+      ) ? prev : outline)
+      updateStats(updated)
       syncSourceFromEditorRef.current()
     },
   })
@@ -497,7 +519,7 @@ export default function App() {
         sourceTextRef.current = text
         exactPlainSourceRef.current = { raw, normalized: text }
         sourceFormatRef.current = format
-        setDocStats(statsOf(text))
+        updateStats(text, true)
         setFilePath(path)
         setFmText('')
         setFmOpen(false)
@@ -524,7 +546,7 @@ export default function App() {
       setFmText(inner)
       setFmOpen(inner !== '')
     },
-    [editor, dismissAgentSelection],
+    [editor, dismissAgentSelection, updateStats],
   )
 
   useEffect(() => {
@@ -693,7 +715,7 @@ export default function App() {
 
   useEffect(() => {
     const surface = window as unknown as Record<string, unknown>
-    surface.__neuproseControl = (request: { cmd: string; target?: { kind?: string; quote?: string } }) => {
+    surface.__neuproseControl = (request: { cmd: string; target?: { kind?: string; quote?: string; line?: number } }) => {
       if (statusRef.current !== 'ready') return { status: 'not_ready' }
       const plain = isSourceMode(textModeRef.current)
       const raw = plain ? sourceTextRef.current : pendingSourceRef.current ?? currentFileText()
@@ -708,10 +730,19 @@ export default function App() {
         return { status: 'ok', result: { text: state?.doc.textBetween(state.selection.from, state.selection.to, '\n') ?? '' } }
       }
       const quote = request.target?.quote
-      const from = quote ? text.indexOf(quote) : -1
-      if (request.cmd !== 'goto' || request.target?.kind !== 'quote' || !quote || from < 0 || text.indexOf(quote, from + 1) >= 0)
-        return { status: 'error', error: { reason: 'out_of_range', message: 'The passage has no unique location in this document.' } }
-      const to = from + quote.length
+      let from: number, to: number
+      if (request.cmd === 'goto' && request.target?.kind === 'line') {
+        const n = request.target.line, lines = text.split('\n')
+        if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 1 || n > lines.length)
+          return { status: 'error', error: { reason: 'out_of_range', message: 'Source line is not available.' } }
+        from = lines.slice(0, n - 1).reduce((p, s) => p + s.length + 1, 0)
+        to = from + lines[n - 1]!.length
+      } else {
+        from = quote ? text.indexOf(quote) : -1
+        if (request.cmd !== 'goto' || request.target?.kind !== 'quote' || !quote || from < 0 || text.indexOf(quote, from + 1) >= 0)
+          return { status: 'error', error: { reason: 'out_of_range', message: 'The passage has no unique location in this document.' } }
+        to = from + quote.length
+      }
       if (plain) {
         if (!sourceRef.current?.reveal(from, to)) return { status: 'not_ready' }
       } else {
@@ -719,7 +750,7 @@ export default function App() {
         sourcePaneSelectionRef.current = { from, to }
         setAuditReveal({ from, to, source: text })
       }
-      return { status: 'ok', result: { text: quote, from, to } }
+      return { status: 'ok', result: { text: text.slice(from, to), from, to } }
     }
     return () => { delete surface.__neuproseControl }
   }, [currentFileText, openSource])
@@ -735,12 +766,12 @@ export default function App() {
       const raw = envelopeRef.current.eol === '\r\n' ? text.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n') : text
       setSourceText(raw)
       pendingSourceRef.current = raw
-      setDocStats(statsOf(raw))
+      updateStats(raw)
       markDirty()
       if (sourceApplyTimerRef.current) clearTimeout(sourceApplyTimerRef.current)
       sourceApplyTimerRef.current = setTimeout(flushSource, SOURCE_APPLY_DEBOUNCE_MS)
     },
-    [flushSource, markDirty],
+    [flushSource, markDirty, updateStats],
   )
 
   const onSourceFocusChange = useCallback(() => {
@@ -898,7 +929,7 @@ export default function App() {
           setFmText(frontmatterInner(envelope.frontmatter))
           setSourceText(text)
         }
-        setDocStats(statsOf(text))
+        updateStats(text, true)
         markDirty()
       })
     }
@@ -1012,7 +1043,7 @@ export default function App() {
     return () => { setAgentSelection(null); setSourceQuoteMenu(null); unsubscribe?.(); authority.dispose(); if (markdownAuthorityRef.current === authority) markdownAuthorityRef.current = null }
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor, status, liveSource])
+  }, [editor, status, liveSource, updateStats])
 
   const doSave = useCallback(
     async (mode: SaveMode, suggestedName?: string, proposedName?: string): Promise<boolean> => {
@@ -1551,9 +1582,11 @@ export default function App() {
   const jumpToOutline = useCallback((pos: number): void => {
     const current = editorRef.current
     if (!current) return
+    // Dragging the outline divider can clear the DOM selection. ProseMirror
+    // only scrolls a selection whose focus node is already inside the editor.
+    current.view.focus()
     const selection = TextSelection.near(current.state.doc.resolve(pos))
     current.view.dispatch(current.state.tr.setSelection(selection).scrollIntoView())
-    current.view.focus()
   }, [])
   const aiDeps: MarkdownAiDeps = {
     getEditor: () => editorRef.current,

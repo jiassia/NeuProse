@@ -1,13 +1,16 @@
+import { HomeBackgroundSetting } from './HomeBackground'
+import { applyChromeTheme } from '@neuprose/ui'
 import { isLang, LANGS, type Lang } from '@neuprose/i18n'
 import { formatPublicProductVersion } from '@neuprose/electron-utils/product-version'
 import { DeepSeekAccountRow, useDeepSeekAccount } from './DeepSeekAccountRow'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   AI_CUSTOM_FONT_MAX_PX,
   AI_CUSTOM_FONT_MIN_PX,
   AiV3ExtensionsManager,
   ConfirmDialog,
   DEFAULT_AI_PANEL_PREFS,
+  ComboBox,
   Dropdown,
   InsetGroup,
   InsetRow,
@@ -84,6 +87,18 @@ import './settings.css'
 
 const LANG_LABELS: Record<Lang, string> = { zh: '简体中文', 'zh-TW': '繁體中文', en: 'English' }
 const LANG_OPTIONS = LANGS.map(value => ({ value, label: LANG_LABELS[value] }))
+
+const GROUP_TITLES = {
+  appearance: { zh: '语言与外观', 'zh-TW': '語言與外觀', en: 'Language and appearance' },
+  sidebar: { zh: 'AI 侧栏', 'zh-TW': 'AI 側邊欄', en: 'AI sidebar' },
+  agent: { zh: '高级设置 · Agent 执行', 'zh-TW': '進階設定 · Agent 執行', en: 'Advanced · Agent execution' },
+  documents: { zh: '文档与保存', 'zh-TW': '文件與儲存', en: 'Documents and saving' },
+  opening: { zh: '打开与导入', 'zh-TW': '開啟與匯入', en: 'Opening and importing' },
+  session: { zh: '启动与标签页', 'zh-TW': '啟動與分頁', en: 'Startup and tabs' },
+  models: { zh: '模型与推理', 'zh-TW': '模型與推理', en: 'Models and reasoning' },
+  connection: { zh: '连接与认证', 'zh-TW': '連線與驗證', en: 'Connection and authentication' },
+  request: { zh: '高级请求设置', 'zh-TW': '進階請求設定', en: 'Advanced request settings' },
+} satisfies Record<string, Record<Lang, string>>
 
 const THEME_OPTIONS = [
   { value: 'system', labelKey: 'themeSystem' },
@@ -253,6 +268,7 @@ function CustomEndpointDialog({
   onSave: (patch: Partial<AiCustomEndpoint>) => void
   onClose: () => void
 }) {
+  const { lang } = useI18n()
   const [apiKeyEnv, setApiKeyEnv] = useState(endpoint.apiKeyEnv ?? '')
   const [idleSec, setIdleSec] = useState(
     endpoint.idleTimeoutMs ? String(Math.round(endpoint.idleTimeoutMs / 1000)) : '',
@@ -334,6 +350,7 @@ function CustomEndpointDialog({
     <ModalDialog
       open
       size="lg"
+      className="set-endpoint-dialog"
       title={customEndpointLabel(endpoint, providerLabel)}
       description={t('setAiCompatEchoHint')}
       showCloseButton
@@ -373,7 +390,7 @@ function CustomEndpointDialog({
         />
       </InsetSection>
 
-      <InsetGroup>
+      <InsetSection title={GROUP_TITLES.request[lang]}>
         <InsetRow
           label={
             <label className="set-label-reset" htmlFor="set-ai-endpoint-key-env">
@@ -435,7 +452,7 @@ function CustomEndpointDialog({
             }}
           />
         </div>
-      </InsetGroup>
+      </InsetSection>
     </ModalDialog>
   )
 }
@@ -531,8 +548,8 @@ function AiModelPane({
   const testSeqRef = useRef(0)
   useEffect(() => {
     const codex = settings.providers.codex
-    if (codex) void refreshCodexModels(codex.cliPath ?? '', codex.model).catch(() => undefined)
-  }, [refreshCodexModels, settings.providers.codex?.cliPath, settings.providers.codex?.model])
+    if (settings.provider === 'codex' && codex) void refreshCodexModels(codex.cliPath ?? '', codex.model).catch(() => undefined)
+  }, [refreshCodexModels, settings.provider, settings.providers.codex?.cliPath, settings.providers.codex?.model])
 
   const liveEntry = catalog.find(
     (entry) => entry.id === settings?.provider && (entry.needsBaseUrl || entry.liveModels),
@@ -962,7 +979,7 @@ function AiModelPane({
         )}
       </InsetSection>
 
-      <InsetGroup>
+      <InsetSection title={GROUP_TITLES.models[modelPaneLang]}>
         <InsetRow
           className="set-field"
           label={t('setAiModelId')}
@@ -1039,11 +1056,10 @@ function AiModelPane({
           />
         ) : null}
         <section className="set-model-parameters" aria-labelledby="set-model-parameters-title">
-          <div className="set-model-parameters-head">
-            <h4 id="set-model-parameters-title" className="set-model-parameters-title">
-              {t('setAiModelParameters')}
-            </h4>
-          </div>
+          <h4 id="set-model-parameters-title" className="set-model-parameters-title">
+            <V2Icon name="sliders" size={15} />
+            {t('setAiModelParameters')}
+          </h4>
           {limitRow(
             'contextWindow',
             'set-ai-context-window',
@@ -1069,19 +1085,15 @@ function AiModelPane({
         <InsetRow
           className="set-field"
           label={<label className="set-label-reset" htmlFor="set-ai-planning-model">{agentModelLabels(modelPaneLang).planning}</label>}
-          control={<>
-            <input id="set-ai-planning-model" className="as-v2-input as-v2-input--compact set-input" type="text"
-              value={config.planningModel ?? ''} placeholder={config.model || meta?.defaultModel || 'model-id'}
-              list="set-ai-planning-model-options" maxLength={256} spellCheck={false} autoComplete="off"
-              onChange={event => updateConfig({ planningModel: event.currentTarget.value })} />
-            <datalist id="set-ai-planning-model-options">
-              {modelOptions.map(option => <option value={option.value} key={option.value} />)}
-            </datalist>
-          </>}
+          control={<ComboBox id="set-ai-planning-model" className="as-v2-input as-v2-input--compact set-input"
+            aria-label={agentModelLabels(modelPaneLang).planning}
+            value={config.planningModel ?? ''} placeholder={config.model || meta?.defaultModel || 'model-id'}
+            suggestions={modelOptions.map(option => option.value)} maxLength={256} spellCheck={false}
+            onValueChange={planningModel => updateConfig({ planningModel })} />}
         />
-      </InsetGroup>
+      </InsetSection>
 
-      <InsetGroup>
+      <InsetSection title={GROUP_TITLES.connection[modelPaneLang]}>
         {provider === 'deepseek' && (
           <InsetRow className="set-field" label={deepSeekZh ? '认证方式' : 'Authentication'} control={
             <Dropdown className="set-dd" value={deepSeekAccountMode ? 'account' : 'api-key'}
@@ -1181,7 +1193,7 @@ function AiModelPane({
             )}
           </>
         )}
-      </InsetGroup>
+      </InsetSection>
 
       {editingEndpointOpen && endpoint && (
         <CustomEndpointDialog
@@ -1229,8 +1241,7 @@ function AiServicesPane({
   settings: AiSettings
   setSettings: AiSettingsUpdate
 }) {
-  const { lang } = useI18n()
-  const zh = lang === 'zh' || lang === 'zh-TW'
+  const [aiCatalog] = useState(() => window.aiOffice.getAiProviders?.() ?? [])
   const [mediaCatalog] = useState<AiMediaProviderMeta[]>(
     () => window.aiOffice.getAiMediaProviders?.() ?? [],
   )
@@ -1295,9 +1306,10 @@ function AiServicesPane({
       : []
 
   const aiConfig = settings.providers[settings.provider]
+  const accountOnly = settings.provider === 'deepseek' && aiConfig?.deepseekAuth === 'account'
   let reuseEndpoint: { baseUrl: string; api: AiCustomProtocol } | null = null
   try {
-    if (aiConfig) {
+    if (aiConfig && !accountOnly) {
       const endpoint = getProviderAdapter(settings.provider).resolveEndpoint(aiConfig)
       if (endpoint.protocol !== 'codex-app-server' && endpoint.baseUrl) {
         reuseEndpoint = {
@@ -1329,14 +1341,25 @@ function AiServicesPane({
   const [codexCatalog, setCodexCatalog] = useState<{ path: string; catalog?: CodexModelCatalog } | null>(null)
   const [codexRefresh, setCodexRefresh] = useState(0)
   useEffect(() => {
-    if (!nativeSelected || !window.aiOffice.getCodexModels) return
-    let alive = true
-    void window.aiOffice.getCodexModels(cliPath).then((catalog) => {
-      if (alive) setCodexCatalog({ path: cliPath, catalog })
-    }).catch(() => {
-      if (alive) setCodexCatalog({ path: cliPath })
-    })
-    return () => { alive = false }
+    if (!nativeSelected) return
+    const load = window.aiOffice.getCodexModels
+    if (!load) {
+      setCodexCatalog({ path: cliPath })
+      return
+    }
+    let active = true
+    const finish = (catalog?: CodexModelCatalog) => {
+      if (!active) return
+      active = false
+      clearTimeout(timer)
+      setCodexCatalog({ path: cliPath, catalog })
+    }
+    const timer = setTimeout(() => finish(), 10000)
+    void load(cliPath).then(finish, () => finish())
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
   }, [nativeSelected, cliPath, codexRefresh])
   const currentCodexCatalog = codexCatalog?.path === cliPath ? codexCatalog.catalog : undefined
   const [reuseCatalog, setReuseCatalog] = useState<{
@@ -1472,7 +1495,7 @@ function AiServicesPane({
       : { kind: 'err', text: result.error || t('setAiTestFail') }
   }
 
-  const subhead = (block: Capability, title: string) => (
+  const subhead = (block: Capability, title: string, unavailable = false) => (
     <div
       className="as-v2-inset-section-head set-pane-subhead set-ai-capability-subhead"
       ref={block === focusBlock ? scrollToFocused : undefined}
@@ -1484,7 +1507,7 @@ function AiServicesPane({
           <button
             type="button"
             className="as-v2-btn as-v2-btn--sm set-btn"
-            disabled={!!testing[block]}
+            disabled={unavailable || !!testing[block]}
             onClick={() => void test(block)}
           >
             {t(block === 'image' ? 'setAiTestImage' : 'setAiTestAnalysis')}
@@ -1519,7 +1542,7 @@ function AiServicesPane({
   const providerRow = (
     label: string,
     value: string,
-    options: { id: string; label: string }[],
+    options: { id: string; label: string; disabled?: boolean }[],
     onPick: (id: string) => void,
     description?: string,
   ) => (
@@ -1535,9 +1558,10 @@ function AiServicesPane({
           options={options.map((c) => ({
             value: c.id,
             label: c.label,
+            disabled: c.disabled,
             render: (
               <>
-                <ProviderLogo id={c.id} />
+                {c.id && c.id !== 'follow' && <ProviderLogo id={c.id} />}
                 {c.label}
               </>
             ),
@@ -1597,35 +1621,31 @@ function AiServicesPane({
     const models = capability === 'analysis'
       ? currentCodexCatalog?.visionModels ?? currentCodexCatalog?.models ?? []
       : currentCodexCatalog?.models ?? []
-    const label = capability === 'search' ? t('setAiSearchModel') : capability === 'image'
-      ? (zh ? '驱动生图的 Codex 模型' : 'Codex model for image generation') : t('setAiModelId')
-    const unsupported = capability === 'image' && currentCodexCatalog?.imageGeneration === false ||
-      capability === 'search' && currentCodexCatalog?.webSearch === false
-    const description = unsupported
-      ? (zh ? '当前 Codex 供应商报告不支持此能力。' : 'The current Codex provider reports that this capability is unavailable.')
-      : capability === 'image'
-        ? (zh ? '选择调用内置生图工具的模型；底层图片模型由 Codex 管理。' : 'Select the model that invokes the built-in tool. Codex manages the underlying image model.')
-        : (zh ? '复用本机 Codex CLI 登录，无需 API Key。' : 'Uses the local Codex CLI sign-in; no API key is needed.')
-    const status = codexCatalog?.path !== cliPath || codexCatalog === null
-      ? (zh ? '正在加载 Codex 模型…' : 'Loading Codex models…')
+    const label = capability === 'search' ? t('setAiSearchModel') : t('setAiModelId')
+    const unsupported = (capability === 'image' && currentCodexCatalog?.imageGeneration === false) ||
+      (capability === 'search' && currentCodexCatalog?.webSearch === false)
+    const status = codexCatalog?.path !== cliPath
+      ? t('setAiCatalogLoading')
       : !currentCodexCatalog
-        ? (zh ? '无法加载模型。请确认 Codex CLI 已安装并运行 codex login，然后刷新。' : 'Could not load models. Install Codex CLI, run codex login, then refresh.')
-        : models.length === 0
-          ? (zh ? 'Codex 未返回适用于此能力的模型。' : 'Codex returned no model for this capability.')
-          : capability === 'analysis' && model && !models.includes(model)
-            ? (zh ? '当前模型未出现在图片输入模型列表中，请选择其他模型。' : 'The current model is not in the image-input catalog. Select another model.')
-            : ''
-    return <InsetRow className="set-field" label={label} description={status || description}
+        ? t('setAiCatalogFailed')
+        : unsupported || !models.length
+          ? t('setAiCatalogEmpty')
+          : model && !models.includes(model) ? t('setAiCatalogMissing') : undefined
+    return <InsetRow className="set-field" label={label} description={status}
       control={<div className="set-media-model-controls">
-        <Dropdown className="set-dd" ariaLabel={label} value={model} options={[
-          ...(!model ? [{ value: '', label: t('setAiModelSearch'), disabled: true }] :
-            models.includes(model) ? [] : [{ value: model, label: model, disabled: true }]),
+        <Dropdown className="set-dd" ariaLabel={label} value={value.trim()} options={[
+          {
+            value: '',
+            label: codex?.model ? t('setAiUseDefault') + ' · ' + codex.model : t('setAiModelSearch'),
+            disabled: !codex?.model || (!!currentCodexCatalog && !models.includes(codex.model)),
+          },
+          ...(value.trim() && !models.includes(model) ? [{ value: model, label: model, disabled: true }] : []),
           ...models.map((name) => ({ value: name, label: name })),
         ]} onPick={onPick} searchPlaceholder={t('setAiModelSearch')} />
         <button className="as-v2-btn as-v2-btn--sm set-btn" type="button" onClick={() => {
           setCodexCatalog(null)
           setCodexRefresh((current) => current + 1)
-        }}>{zh ? '刷新' : 'Refresh'}</button>
+        }}>{t('setAiCatalogRefresh')}</button>
       </div>} />
   }
 
@@ -1689,50 +1709,63 @@ function AiServicesPane({
     />
   )
 
-  const codexReuseLabel = zh ? '复用 Codex CLI 登录' : 'Reuse Codex CLI sign-in'
-  const codexReuseDescription = zh
-    ? '使用本机已有的 Codex 登录状态，不需要 API Key 或服务地址。'
-    : 'Use the existing local Codex sign-in without an API key or service address.'
+  const sourceName = reuseProvider === 'custom'
+    ? activeCustomEndpoint(settings)?.name || t('setAiMediaCustom')
+    : aiCatalog.find((entry) => entry.id === reuseProvider)?.label ??
+      mediaCatalog.find((entry) => entry.id === reuseProvider)?.label ?? reuseProvider
+  const following = t('setAiFollowing', { provider: sourceName })
+
   const mediaBlock = (cap: 'image' | 'analysis') => {
     const image = cap === 'image'
     const title = image ? t('setAiCapImage') : t('setAiCapAnalysis')
     const reused = image ? !!media.reuseAiModelForImage : !!media.reuseAiModelForAnalysis
-    const options = mediaCatalog.filter((m) => (image ? !!m.imageProtocol : !!m.analysisProtocol))
-    const native = reused ? reuseProvider === 'codex' : (image ? media.imageProvider : media.analysisProvider) === 'codex'
-    const current = native ? 'codex' : image ? media.imageProvider : media.analysisProvider
-    const meta = options.find((m) => m.id === current && (!reused || native || m.id !== 'codex'))
-      ?? options.find((m) => m.id !== 'codex')
-    const config = meta ? mediaConfigOf(meta.id) : undefined
+    const selected = image ? media.imageProvider : media.analysisProvider
+    const native = (reused ? reuseProvider : selected) === 'codex'
+    const options = mediaCatalog
+      .filter((m) => image ? m.imageProtocol : m.analysisProtocol)
+      .map((m) => m.id === 'custom' ? { ...m, label: t('setAiMediaCustom') } : m)
+    const formats = options.filter((m) => m.id !== 'codex')
+    const meta = native
+      ? options.find((m) => m.id === 'codex')
+      : formats.find((m) => m.id === selected)
+    const config = meta && mediaConfigOf(meta.id)
+    const select = (follow: boolean, id: AiMediaProviderId) =>
+      setMedia(image
+        ? { ...media, reuseAiModelForImage: follow, imageProvider: id }
+        : { ...media, reuseAiModelForAnalysis: follow, analysisProvider: id })
+    const sourceHint = reused
+      ? accountOnly ? t('setAiMediaUnavailable') : following
+      : native ? t('setAiLocalLogin') : undefined
     return (
       <section key={cap} className="as-v2-inset-section">
-        {subhead(cap, title)}
+        {subhead(cap, title, !meta || (reused && accountOnly))}
         <InsetGroup>
-          {reuseRow(
-            title,
-            reused,
-            (value) =>
-              setMedia(
-                image
-                  ? { ...media, reuseAiModelForImage: value }
-                  : { ...media, reuseAiModelForAnalysis: value },
-              ),
-            reuseProvider === 'codex' ? codexReuseDescription : t('setAiReuseMediaDesc'),
-            reuseProvider === 'codex' ? codexReuseLabel : undefined,
+          {providerRow(
+            t('setAiServiceSource'),
+            reused ? 'follow' : selected,
+            [{ id: 'follow', label: t('setAiFollow'), disabled: accountOnly }, ...options],
+            (id) => {
+              if (id === 'follow') {
+                select(true, selected)
+              } else {
+                const provider = options.find((m) => m.id === id)
+                if (provider) select(false, provider.id)
+              }
+            },
+            sourceHint,
           )}
-          {meta && config && (
+          {reused && !native && !accountOnly && providerRow(
+            t('setAiMediaProtocol'),
+            meta?.id ?? '',
+            meta ? formats : [{ id: '', label: t('setAiPickFormat'), disabled: true }, ...formats],
+            (id) => {
+              const format = formats.find((m) => m.id === id)
+              if (format) select(true, format.id)
+            },
+            t('setAiReuseMediaDesc'),
+          )}
+          {meta && config && !(reused && accountOnly) && (
             <>
-              {(!reused || !native) && providerRow(
-                t('setAiProvider'),
-                meta.id,
-                reused ? options.filter((option) => option.id !== 'codex') : options,
-                (next) =>
-                  setMedia(
-                    image
-                      ? { ...media, imageProvider: next as AiMediaProviderId }
-                      : { ...media, analysisProvider: next as AiMediaProviderId },
-                  ),
-                meta.description,
-              )}
               {native ? codexModelRow(cap, image ? config.imageModel : config.analysisModel, (value) =>
                 updateMediaConfig('codex', image ? { imageModel: value } : { analysisModel: value }),
               ) : modelRow(
@@ -1854,8 +1887,8 @@ function AiServicesPane({
                   reuseAiModel: value,
                   ...(value && search.reuseModel === undefined ? { reuseModel: '' } : {}),
                 }),
-              reuseProvider === 'codex' ? codexReuseDescription : t('setAiReuseSearchDesc'),
-              reuseProvider === 'codex' ? codexReuseLabel : undefined,
+              reuseProvider === 'codex' ? (search.reuseAiModel ? following : t('setAiLocalLogin')) : t('setAiReuseSearchDesc'),
+              reuseProvider === 'codex' ? t('setAiFollow') : undefined,
             )}
             {search.reuseAiModel && (reuseProvider === 'codex'
               ? codexModelRow('search', search.reuseModel ?? '', (value) => setSearch({ ...search, reuseModel: value }))
@@ -1883,9 +1916,7 @@ function AiServicesPane({
                   ...search,
                   providers: { ...search.providers, [search.provider]: { apiKey: value } },
                 }),
-              search.reuseAiModel && reuseProvider === 'codex'
-                ? (zh ? '图片搜索 API Key（不用于 Codex 联网搜索）' : 'Image search API key (not used by Codex web search)')
-                : search.reuseAiModel ? t('setAiImageSearchApiKey') : t('setAiApiKey'),
+              search.reuseAiModel ? t('setAiImageSearchApiKey') : t('setAiApiKey'),
               undefined,
               `${section}:search:${search.provider}`,
             )}
@@ -1920,6 +1951,30 @@ function AiStatusPill({ status }: { status: AiStatus | null }) {
       <span className="set-ai-status-text">{status.text}</span>
     </span>
   )
+}
+
+function revealActiveSection(button: HTMLButtonElement | null) {
+  button?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+}
+
+function navigateSettings(event: KeyboardEvent<HTMLElement>) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.set-nav-item'))
+  const index = buttons.findIndex(button => button === event.target)
+  if (index < 0) return
+  const last = buttons.length - 1
+  let next: number
+  switch (event.key) {
+    case 'Home': next = 0; break
+    case 'End': next = last; break
+    case 'ArrowUp':
+    case 'ArrowLeft': next = index === 0 ? last : index - 1; break
+    case 'ArrowDown':
+    case 'ArrowRight': next = index === last ? 0 : index + 1; break
+    default: return
+  }
+  event.preventDefault()
+  buttons[next]?.focus()
 }
 
 function SettingsScrollPane({ section, children }: { section: SectionId; children: ReactNode }) {
@@ -1960,7 +2015,7 @@ function SettingsScrollPane({ section, children }: { section: SectionId; childre
   }, [])
 
   return (
-    <div ref={frameRef} className="set-pane-frame">
+    <div ref={frameRef} className="set-pane-frame" data-menu-bounds="">
       <div
         ref={paneRef}
         className={'set-pane as-v2-scroll' + (section === 'aiModel' ? ' set-pane-ai-model' : '')}
@@ -2141,8 +2196,7 @@ export function SettingsModal({
   const applyTheme = (next: UiTheme) => {
     setTheme(next)
     void window.aiOffice.setTheme(next)
-    if (next === 'system') document.documentElement.removeAttribute('data-theme')
-    else document.documentElement.setAttribute('data-theme', next)
+    applyChromeTheme(next)
   }
 
   const applyDocumentTheme = (next: DocTheme) => {
@@ -2230,10 +2284,14 @@ export function SettingsModal({
         onClick={closeSettings}
         aria-label={t('setCloseSettings')}
       >
-        <V2Icon name="close" size={20} />
+        <V2Icon name="close" size={17} />
       </button>
       <div className="set-body">
-        <nav className="set-nav as-v2-scroll" aria-label={t('settings')}>
+        <nav
+          className="set-nav as-v2-scroll"
+          aria-label={t('settings')}
+          onKeyDown={navigateSettings}
+        >
           <div className="set-header">
             <h2 className="set-title">{t('settings')}</h2>
           </div>
@@ -2242,6 +2300,7 @@ export function SettingsModal({
               key={s.id}
               type="button"
               className={`as-v2-nav-item set-nav-item${section === s.id ? ' active' : ''}`}
+              ref={section === s.id ? revealActiveSection : undefined}
               aria-current={section === s.id ? 'page' : undefined}
               onClick={() => setSection(s.id)}
             >
@@ -2259,8 +2318,8 @@ export function SettingsModal({
           </button>
         </nav>
         <SettingsScrollPane key={section} section={section}>
-          <header className="set-pane-header">
-            <h3 className="set-pane-title">{sectionLabel(activeSectionMeta)}</h3>
+          <header className="set-pane-header" data-menu-header="">
+            <h2 className="set-pane-title">{sectionLabel(activeSectionMeta)}</h2>
           </header>
 
           {aiSaveError && (
@@ -2303,7 +2362,7 @@ export function SettingsModal({
 
           {section === 'general' && (
             <div className="set-pane-sections">
-              <InsetSection>
+              <InsetSection title={GROUP_TITLES.appearance[lang]}>
                 <InsetRow
                   className="set-field"
                   label={t('language')}
@@ -2321,7 +2380,7 @@ export function SettingsModal({
                   className="set-field set-theme-field"
                   label={t('theme')}
                   description={
-                    <div className="set-theme-preview-grid" role="group" aria-label={t('theme')}>
+                    <span className="set-theme-preview-grid" role="group" aria-label={t('theme')}>
                       {THEME_OPTIONS.map((opt) => (
                         <button
                           key={opt.value}
@@ -2341,7 +2400,7 @@ export function SettingsModal({
                           <span className="set-theme-card-label">{t(opt.labelKey)}</span>
                         </button>
                       ))}
-                    </div>
+                    </span>
                   }
                   control={
                     <Dropdown
@@ -2356,6 +2415,7 @@ export function SettingsModal({
                     />
                   }
                 />
+                <HomeBackgroundSetting />
                 <InsetRow
                   className="set-field"
                   label={t('documentTheme')}
@@ -2374,7 +2434,7 @@ export function SettingsModal({
                 />
               </InsetSection>
 
-              <InsetSection>
+              <InsetSection title={GROUP_TITLES.sidebar[lang]}>
                 <InsetRow
                   className="set-field"
                   label={t('setAiPanelSide')}
@@ -2462,6 +2522,9 @@ export function SettingsModal({
                     />
                   }
                 />
+              </InsetSection>
+
+              <InsetSection title={GROUP_TITLES.agent[lang]}>
                 <InsetRow
                   className="set-field"
                   label={t('setCommandMode')}
@@ -2507,7 +2570,7 @@ export function SettingsModal({
                 />
               </InsetSection>
 
-              <InsetSection>
+              <InsetSection title={GROUP_TITLES.documents[lang]}>
                 <InsetRow
                   className="set-field"
                   label={
@@ -2570,6 +2633,9 @@ export function SettingsModal({
                     />
                   }
                 />
+              </InsetSection>
+
+              <InsetSection title={GROUP_TITLES.opening[lang]}>
                 <InsetRow
                   className="set-field"
                   label={t('csvImportLimit')}
@@ -2628,6 +2694,9 @@ export function SettingsModal({
                     }
                   />
                 )}
+              </InsetSection>
+
+              <InsetSection title={GROUP_TITLES.session[lang]}>
                 <InsetRow
                   className="set-field"
                   label={t('setRestoreSession')}
@@ -2672,7 +2741,8 @@ export function SettingsModal({
                 <div className="as-v2-inset-row set-about-hero">
                   <img className="set-about-logo" src={appIcon} alt="" />
                   <div className="set-about-meta">
-                    <div className="set-about-name">Neuprose</div>
+                    <div className="set-about-name">NeuProse</div>
+                    <div>{tOnboarding(lang, 'welcomeSubtitle')}</div>
                     <div className="set-about-ver">
                       {t('versionLabel')}: {formatPublicProductVersion(appVersion) || '—'}
                     </div>

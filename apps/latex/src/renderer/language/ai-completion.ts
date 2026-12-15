@@ -26,7 +26,7 @@ export const requestLongLatexCompletion = StateEffect.define<void>()
 /** 设置、项目或暂停状态发生变化时，清除可见候选并中止旧请求。 */
 export const invalidateLatexCompletion = StateEffect.define<void>()
 
-const DELAY = 350
+const DELAY = 200
 let requestSequence = 0
 
 export function createLatexAiCompletion(adapter: LatexAiAdapter): Extension {
@@ -143,12 +143,15 @@ export function createLatexAiCompletion(adapter: LatexAiAdapter): Extension {
         if (snapshot) this.suppressed = this.contextKey(snapshot, adapter.status().configKey, adapter.dependencyKey(), false)
         this.cancel(); this.wanted = false
       }
-      if (manual) { this.cancel(); this.retry = 0; this.wanted = true; this.queue(true, 0); return }
+      if (manual) {
+        if (this.progress?.valid() && !update.docChanged && !update.selectionSet) return
+        this.cancel(); this.retry = 0; this.wanted = true; this.queue(true, 0); return
+      }
       if (update.focusChanged && !update.view.hasFocus) { this.cancel(); this.wanted = false; return }
       if (update.docChanged || update.selectionSet) {
         this.cancel()
         if (update.docChanged) {
-          const typed = update.transactions.some(tr => tr.isUserEvent('input') && !tr.isUserEvent('input.complete'))
+          const typed = update.transactions.some(tr => tr.isUserEvent('input.type'))
           this.wanted = typed && !getActiveGhost(update.state)
           this.retry = 0
         } else this.wanted = false
@@ -156,10 +159,20 @@ export function createLatexAiCompletion(adapter: LatexAiAdapter): Extension {
       if (this.lifecycle.pending && (completionStatus(update.state) || hasNextSnippetField(update.state) || isLatexComposing(update.view))) this.cancel()
       if (this.wanted && !this.lifecycle.pending && !this.timer && this.ready()) this.queue()
     }
+    interrupt() { this.cancel(); this.wanted = false; this.retry = 0 }
     compositionEnd() { if (this.wanted) this.queue(false, DELAY) }
     destroy() { this.destroyed = true; this.cancel(); this.unsubscribe?.() }
   }, {
-    eventObservers: { compositionend(_event, view) { view.plugin(plugin)?.compositionEnd() } },
+    eventObservers: {
+      compositionstart(_event, view) { view.plugin(plugin)?.interrupt() },
+      compositionend(_event, view) { view.plugin(plugin)?.compositionEnd() },
+      keydown(event, view) {
+        if ((event.key === 'Escape' || event.key === 'Tab') && !event.isComposing && event.keyCode !== 229 &&
+            !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+            !isLatexComposing(view) && !getActiveGhost(view.state) && !completionStatus(view.state))
+          view.plugin(plugin)?.interrupt()
+      },
+    },
   })
   return [plugin, Prec.high(keymap.of([{
     key: 'Alt-\\', run(view) {

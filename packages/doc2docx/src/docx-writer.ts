@@ -360,15 +360,20 @@ export function toParaFormat(formatting: ParagraphFormatting): ParaFormat | unde
   return Object.keys(out).length > 0 ? out : undefined
 }
 
-function paragraphBlock(entry: {
-  paragraph: FormattedParagraph
-  list?: ParagraphListInfo
-  styleId?: string
-}): GeneratedBlock {
+function paragraphBlock(
+  entry: { paragraph: FormattedParagraph; list?: ParagraphListInfo; styleId?: string },
+  preserveOutline: boolean,
+): GeneratedBlock {
   const paragraph = entry.paragraph
   const block: GeneratedBlock = {
     type: entry.list ? 'listItem' : 'paragraph',
     runs: paragraph.runs.map(toDocxRun),
+  }
+  const outlineLevel = paragraph.formatting.outlineLevel
+  if (preserveOutline && !entry.list && outlineLevel !== undefined && outlineLevel >= 0 && outlineLevel < 9) {
+    block.type = 'heading'
+    block.level = outlineLevel + 1
+    block.outlineOnly = true
   }
   if (entry.list) block.list = { ...entry.list }
   if (entry.styleId) block.styleId = entry.styleId
@@ -427,10 +432,10 @@ function withFramePr(xml: string, framePr: string): string {
 
 function paragraphXml(
   entry: { paragraph: FormattedParagraph; list?: ParagraphListInfo; styleId?: string },
-  context: GenerateContext,
+  context: GenerateContext & { preserveOutline?: boolean },
 ): string {
   let xml = expandCommentMarks(
-    expandNoteRuns(expandFieldRuns(generateParagraphXml(paragraphBlock(entry), context))),
+    expandNoteRuns(expandFieldRuns(generateParagraphXml(paragraphBlock(entry, context.preserveOutline === true), context))),
   )
   if (isPositionedFrame(entry.paragraph.formatting.frame))
     xml = withFramePr(xml, framePrXml(entry.paragraph.formatting.frame))
@@ -1458,13 +1463,14 @@ const DOCUMENT_PATH = 'word/document.xml'
 export function generateBodyParagraphsXml(
   paragraphs: FormattedParagraph[],
   sectionBreaks: SectionBreaks = new Map(),
+  context: GenerateContext & { preserveOutline?: boolean } = GENERATE_CONTEXT,
 ): string {
   const ends = new SectionEndWriter(sectionBreaks)
   let out = ''
   for (const paragraph of paragraphs) {
     if (isTrailingEmptyParagraph(paragraph, paragraphs)) continue
     out += ends.flush(paragraph.startCp - 1)
-    out += ends.paragraph(paragraphXml({ paragraph }, GENERATE_CONTEXT), paragraph.endCp)
+    out += ends.paragraph(paragraphXml({ paragraph }, context), paragraph.endCp)
   }
   return out + ends.flush(Infinity)
 }
@@ -1617,6 +1623,7 @@ export async function writeLegacyDocx(
   model: LegacyDocModel,
   layout?: LegacyDocLayout,
   body?: LegacyDocBody,
+  options: { preserveOutline?: boolean } = {},
 ): Promise<Uint8Array> {
   const zip = await JSZip.loadAsync(await buildBlankDocx())
   const documentFile = zip.file(DOCUMENT_PATH)
@@ -1719,8 +1726,9 @@ export async function writeLegacyDocx(
   }
 
   const hyperlinkRels: Array<{ rId: string; href: string }> = []
-  const generateContext: GenerateContext = {
+  const generateContext: GenerateContext & { preserveOutline?: boolean } = {
     headingStyleIds: new Map(),
+    preserveOutline: options.preserveOutline,
     allocateHyperlinkRel: (href: string) => {
       const rId = `rId${nextRelId++}`
       hyperlinkRels.push({ rId, href })
@@ -1749,7 +1757,7 @@ export async function writeLegacyDocx(
   const commentsRelId = comments.length > 0 ? `rId${nextRelId++}` : undefined
   const bodyXml = usesBodyBlocks
     ? generateBodyBlocksXml(body!.blocks, bodyPictures, generateContext, sectionBreaks)
-    : generateBodyParagraphsXml(model.paragraphs, sectionBreaks)
+    : generateBodyParagraphsXml(model.paragraphs, sectionBreaks, generateContext)
 
   const partRels = new Map<HeaderFooterPart, Map<MediaPart, string>>()
   const partXml = new Map<HeaderFooterPart, string>()
@@ -1979,6 +1987,7 @@ export function conversionWarnings(
 
 export async function convertLegacyDocToDocx(
   bytes: Uint8Array,
+  options?: { preserveOutline?: boolean },
 ): Promise<{ docx: Uint8Array; warnings: string[] }> {
   if (isZipArchive(bytes))
     return { docx: bytes, warnings: ['the file is already Office Open XML; it was kept as is'] }
@@ -1986,7 +1995,7 @@ export async function convertLegacyDocToDocx(
   const { readLegacyDoc } = await import('./index')
   const { model, layout, body, stylesResolved } = readLegacyDoc(bytes)
   const tablesHandled = body.blocks.some((block) => block.type === 'table')
-  const docx = await writeLegacyDocx(model, layout, body)
+  const docx = await writeLegacyDocx(model, layout, body, options)
   const warnings = conversionWarnings(model, { stylesResolved, layout, tablesHandled })
   for (const warning of body.warnings) if (!warnings.includes(warning)) warnings.push(warning)
   return { docx, warnings }

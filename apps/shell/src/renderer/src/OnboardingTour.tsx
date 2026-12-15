@@ -192,7 +192,11 @@ interface LeavingCard {
   placement: Placement
 }
 
-export function OnboardingTour({ onClose }: { onClose: (result: TourResult) => void }) {
+export function OnboardingTour({
+  onClose,
+}: {
+  onClose: (result: TourResult) => void
+}) {
   const { lang } = useI18n()
   const tr = (key: OnboardingKey, params?: Record<string, string | number>) => tOnboarding(lang, key, params)
   const [phase, setPhase] = useState<'welcome' | 'steps'>('welcome')

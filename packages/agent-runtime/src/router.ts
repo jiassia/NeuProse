@@ -57,7 +57,7 @@ export class RuntimeRouter {
   private emit(run: RuntimeRun, kind: RuntimeEvent['kind'], payload: unknown): void {
     const inMemoryTerminal = this.failedRunsInMemory.get(run.runId)
     if (inMemoryTerminal && kind === 'status' && payload && typeof payload === 'object' && 'status' in payload && (payload as { status: string }).status !== inMemoryTerminal) return
-    let currentStatus: RuntimeRun['status'] = inMemoryTerminal ?? run.status
+    let currentStatus: RuntimeRun['status']
     try {
       currentStatus = this.options.ledger.get(run.scope, run.runId).status
     } catch (error) {

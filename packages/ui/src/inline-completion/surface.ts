@@ -1,4 +1,12 @@
+import { createI18n, defineStrings, normalizeLang } from '@neuprose/i18n'
 import type { InlineCompletionController, InlineCompletionSnapshot } from './controller'
+import './ghost.css'
+
+const ghostLabel = createI18n(defineStrings({
+  zh: { accept: '接受建议', hint: '点击或按 {key} 接受建议' },
+  'zh-TW': { accept: '接受建議', hint: '點選或按 {key} 接受建議' },
+  en: { accept: 'Accept suggestion', hint: 'Click or press {key} to accept' },
+}))
 
 type Anchor = { left: number; top: number; bottom: number; fontElement: Element; clip?: DOMRect }
 
@@ -113,6 +121,7 @@ export function createGhostLayer(doc: Document, anchor: (snapshot: InlineComplet
     const left = side > 0 ? safe!.right - rightGap : side < 0 ? safe!.left
       : floating ? Math.max(clip.left, Math.min(rtl ? x - popupWidth : x, clip.right - popupWidth))
       : wraps ? clip.left : rtl ? Math.max(clip.left, x - textWidth) : x
+    // The caret bounds describe the font, not the full CSS line box.
     const inlineTop = point.top + (line - lineAdvance) / 2 + (nextLine ? lineAdvance : 0)
     const top = side ? Math.max(safe!.top, Math.min(point.top, safe!.bottom - (lineAdvance + 8)))
       : floating ? Math.max(clip.top, point.bottom + 3) : inlineTop
@@ -127,7 +136,7 @@ export function createGhostLayer(doc: Document, anchor: (snapshot: InlineComplet
     node.style.maxHeight = `${Math.min(10 * lineAdvance, room)}px`
     node.style.textIndent = !floating && wraps && !nextLine ? `${indent}px` : '0'
     node.style.color = floating ? 'var(--as-text-secondary)' : style.color
-    node.style.opacity = floating ? '1' : '0.42'
+    node.classList.toggle('is-floating', floating)
     node.style.background = floating ? 'var(--as-surface)' : 'transparent'
     node.style.padding = floating && room >= line + 8 && popupWidth >= 14 ? '4px 6px' : '0'
     node.style.borderRadius = floating ? '6px' : '0'
@@ -135,16 +144,15 @@ export function createGhostLayer(doc: Document, anchor: (snapshot: InlineComplet
   }
   const onPointerDown = (event: PointerEvent) => { event.preventDefault(); event.stopPropagation() }
   const onClick = (event: MouseEvent) => { event.preventDefault(); event.stopPropagation(); accept() }
-  const show = (text: string, snapshot: InlineCompletionSnapshot) => {
+  const show = (text: string, snapshot: InlineCompletionSnapshot, continuing: boolean) => {
     current = { text, snapshot }
     if (!node) {
       node = doc.createElement('span')
       node.className = 'neuprose-inline-completion-ghost'
       node.setAttribute('role', 'button')
-      node.setAttribute('aria-label', doc.documentElement.lang.startsWith('zh') ? '接受建议' : 'Accept suggestion')
       Object.assign(node.style, { position: 'fixed', zIndex: '2147483000', whiteSpace: 'pre-wrap',
         boxSizing: 'border-box', textAlign: 'start', overflowWrap: 'anywhere', overflowX: 'hidden', overflowY: 'auto',
-        opacity: '0.42', pointerEvents: 'none', cursor: 'pointer', userSelect: 'none' })
+        pointerEvents: 'none', cursor: 'pointer', userSelect: 'none' })
       const textNode = doc.createElement('span')
       textNode.style.pointerEvents = 'auto'
       node.append(textNode)
@@ -152,9 +160,17 @@ export function createGhostLayer(doc: Document, anchor: (snapshot: InlineComplet
       node.addEventListener('click', onClick)
       doc.body.appendChild(node)
     }
-    node.title = doc.documentElement.lang.startsWith('zh') ? `点击或按 ${shortcut()} 接受建议` : `Click or press ${shortcut()} to accept`
-    node.firstElementChild!.textContent = text
+    const lang = normalizeLang(doc.documentElement.lang), key = shortcut()
+    node.setAttribute('aria-label', ghostLabel(lang, 'accept'))
+    node.setAttribute('aria-keyshortcuts', key)
+    node.title = ghostLabel(lang, 'hint', { key })
+    const content = node.firstElementChild!
+    content.textContent = text
     position()
+    // Animate the preview once, never its anchor, scroll updates or a typed-through tail.
+    if (!continuing && node.style.display !== 'none' && win.matchMedia?.('(prefers-reduced-motion: no-preference)').matches) {
+      content.animate?.([{ opacity: 0.65 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' })
+    }
   }
   win.addEventListener('scroll', position, true)
   win.addEventListener('resize', position)
@@ -168,15 +184,21 @@ export function bindTypingSurface(element: HTMLElement, controller: InlineComple
   const doc = element.ownerDocument
   let composing = false
   let nativeCompositionInput = false
+  let continuing = false
   let pending: { candidate: ReturnType<InlineCompletionController['candidate']>; text: string | null } | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
   let destroyed = false
   const cancelTimer = () => { if (timer !== undefined) clearTimeout(timer); timer = undefined }
   const queue = (old: typeof pending, delay = 0) => {
     cancelTimer()
+    const scope = controller.scopeVersion
     timer = setTimeout(() => {
       timer = undefined
-      if (!destroyed && !composing && !isComposing() && !isApplying()) controller.typed(old?.candidate, old?.text)
+      if (destroyed || scope !== controller.scopeVersion || composing || isComposing() || isApplying()) return
+      // Only a matching remainder is shown synchronously by typed(). New requests are async.
+      continuing = !!old?.candidate
+      // The IME settling interval is part of the idle delay.
+      try { controller.typed(old?.candidate, old?.text, delay) } finally { continuing = false }
     }, delay)
   }
   const beforeInput = (event: Event) => {
@@ -218,7 +240,12 @@ export function bindTypingSurface(element: HTMLElement, controller: InlineComple
   const blur = () => { composing = false; nativeCompositionInput = false; pending = null; cancelTimer(); controller.interrupt() }
   const selection = () => controller.check()
   const keydown = (event: KeyboardEvent) => {
-    if (composing || isComposing() || event.isComposing || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (composing || isComposing() || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (!event.altKey && (event.key === 'Escape' || event.key === 'Tab')) {
+      cancelTimer()
+      pending = null
+      if (!controller.candidate()) { controller.interrupt(); return }
+    }
     const candidate = controller.candidate()
     const acceptKey = candidate?.acceptKey ?? 'Tab'
     const accept = (acceptKey === 'Tab' && event.key === 'Tab' && !event.altKey) ||
@@ -235,6 +262,7 @@ export function bindTypingSurface(element: HTMLElement, controller: InlineComple
   doc.addEventListener('selectionchange', selection)
   return {
     get composing() { return composing },
+    get continuing() { return continuing },
     destroy() {
       destroyed = true; cancelTimer()
       element.removeEventListener('beforeinput', beforeInput, true)

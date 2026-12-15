@@ -1,15 +1,20 @@
 import type { JSONContent } from '@tiptap/core'
+import { HTML_COMMENT_TYPE, htmlCommentSource, preserveWrappedHtmlComments } from './htmlComment'
 
 export interface InlineToken {
   type: string
   raw?: string
   text?: string
   tokens?: InlineToken[]
+  block?: boolean
 
   attrs?: { label?: unknown }
 }
 
-type InlineParser = { parseInlineTokens(tokens: InlineToken[]): JSONContent[] }
+type InlineParser = {
+  parseInlineTokens(tokens: InlineToken[]): JSONContent[]
+  parseHTMLToken(token: InlineToken): JSONContent | JSONContent[] | null
+}
 
 const REDACTION_OPEN_RE = /<span\b[^>]*\bdata-redaction\b[^>]*>/i
 const REDACTION_LABEL_RE = /\bdata-label\s*=\s*(?:"([^"]*)"|'([^']*)')/i
@@ -73,7 +78,7 @@ function redactSpans(tokens: InlineToken[]): InlineToken[] {
   let label: string | null = null
   for (const token of tokens) {
     const raw = token.type === 'html' ? (token.raw ?? token.text ?? '') : ''
-    const open = REDACTION_OPEN_RE.exec(raw)
+    const open = raw.startsWith('<!--') ? null : REDACTION_OPEN_RE.exec(raw)
     if (open) {
       const found = REDACTION_LABEL_RE.exec(open[0])
       label = (found?.[1] ?? found?.[2] ?? 'private').trim() || 'private'
@@ -93,7 +98,15 @@ function redactSpans(tokens: InlineToken[]): InlineToken[] {
 function prepareTokens(tokens: InlineToken[]): InlineToken[] {
   const out: InlineToken[] = []
   for (const token of tokens) {
-    if (token.type === 'html' && isInertTag(token.raw ?? token.text ?? '')) continue
+    if (token.type === 'html') {
+      const raw = token.raw ?? token.text ?? ''
+      const source = htmlCommentSource(raw)
+      if (source !== null) {
+        out.push({ type: HTML_COMMENT_TYPE, raw: source })
+        continue
+      }
+      if (isInertTag(raw)) continue
+    }
     if (token.type === 'text' && !token.tokens && token.text?.includes('&')) {
       const text = decodeEntities(token.text).replace(UPSTREAM_DECODED_RE, '&amp;')
       out.push({ ...token, text })
@@ -199,6 +212,17 @@ function highlightTokenStreams(input: InlineToken[]): InlineToken[] {
 export function patchInlineParsing(manager: unknown): void {
   const parser = manager as InlineParser
   const upstream = parser.parseInlineTokens.bind(parser)
+  const parseHtml = parser.parseHTMLToken.bind(parser)
+  parser.parseHTMLToken = (token) => {
+    const html = token.text || token.raw
+    if (!html || token.block) return parseHtml(token)
+    const preserved = preserveWrappedHtmlComments(html)
+    if (preserved === html) return parseHtml(token)
+    const parsed = parseHtml({ ...token, text: preserved })
+    if (!Array.isArray(parsed)) return parsed
+    // HTML applies formatting to all children, while Markdown marks only the visible text.
+    return parsed.map((node) => node.type === HTML_COMMENT_TYPE ? { type: node.type, attrs: node.attrs } : node)
+  }
 
   parser.parseInlineTokens = (tokens) => {
 

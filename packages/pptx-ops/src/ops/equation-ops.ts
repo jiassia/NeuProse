@@ -2,6 +2,7 @@ import { latexToOmml } from '@neuprose/docx-engine/math'
 import {
   addElement,
   equationSourceComment,
+  standaloneWordEquation,
   equationSourceFromRawXml,
   findGroupChild,
   patchGroupChildText,
@@ -67,11 +68,20 @@ export function equationRun(latex: string, style: EquationStyle = {}): TextRun {
     (_match, mathStyle: string | undefined) => `<m:r>${mathStyle ?? ''}${wordStyle}`,
   )
   const oMath = `<m:oMath xmlns:m="${M_NS}" xmlns:w="${W_NS}">${inner}</m:oMath>`
-  const text = ommlToText(oMath) || latex.trim()
+  return nativeMathRun(oMath, fontSize, color, latex)
+}
+
+export function originalWordEquationRun(omml: string, style: EquationStyle = {}): TextRun {
+  const valid = equationStyle({ op: 'insertEquation', ...style })
+  return nativeMathRun(standaloneWordEquation(omml), valid.fontSizePt ?? 24, valid.color ?? '#000000')
+}
+
+function nativeMathRun(oMath: string, fontSize: number, color: string, latex?: string): TextRun {
+  const text = ommlToText(oMath) || latex?.trim() || '∎'
   const rawXml =
     `<mc:AlternateContent xmlns:mc="${MC_NS}"><mc:Choice xmlns:a14="${A14_NS}" Requires="a14">` +
     `<a14:m><m:oMathPara xmlns:m="${M_NS}"><m:oMathParaPr><m:jc m:val="centerGroup"/></m:oMathParaPr>${oMath}</m:oMathPara></a14:m>` +
-    equationSourceComment(latex, oMath) +
+    (latex ? equationSourceComment(latex, oMath) : '') +
     `</mc:Choice><mc:Fallback><a:r><a:rPr lang="en-US" dirty="0" sz="${Math.round(fontSize * 100)}"><a:solidFill><a:srgbClr val="${color.slice(1)}"/></a:solidFill><a:latin typeface="Cambria Math"/></a:rPr><a:t>${escapeText(text)}</a:t></a:r></mc:Fallback></mc:AlternateContent>`
   return {
     text,
@@ -79,7 +89,7 @@ export function equationRun(latex: string, style: EquationStyle = {}): TextRun {
     fontSize,
     color,
     fontFamily: 'Cambria Math',
-    equation: { omml: oMath, latex, source: 'stored-latex' },
+    equation: latex ? { omml: oMath, latex, source: 'stored-latex' } : { omml: oMath, source: 'omml' },
   }
 }
 

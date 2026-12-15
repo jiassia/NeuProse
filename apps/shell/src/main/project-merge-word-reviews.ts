@@ -70,7 +70,7 @@ const labels = {
   zh: { title: '合并审阅意见', target: '稿件', located: '已定位', unplaced: '待定位', files: '核对版本', quote: '原文', pending: '待处理', done: '已处理', reply: '回复', image: '图片批注，见审阅副本', unknown: '未署名' },
   en: { title: 'Merged review comments', target: 'Manuscript', located: 'Located', unplaced: 'Needs a location', files: 'Source versions', quote: 'Original text', pending: 'Open', done: 'Resolved', reply: 'Reply', image: 'Image comment, see review copy', unknown: 'Unknown author' },
 }
-const escape = (s: string) => s.replace(/[&]/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/[\\`*_{}\[\]()#+.!|~$-]/g, '\\$&')
+const escape = (s: string) => s.replace(/[&]/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/[\\`*_{}[\]()#+.!|~$-]/g, '\\$&')
 
 export async function mergeWordReviews(input: Record<string, unknown>, load: (path: string) => Promise<{ path: string; bytes: Buffer }>, signal: AbortSignal) {
   if (input.language !== 'zh' && input.language !== 'en') invalid('Select zh or en for the review checklist.')

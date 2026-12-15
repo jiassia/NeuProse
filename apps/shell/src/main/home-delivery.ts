@@ -34,6 +34,7 @@ export async function homeDelivery(input: HomeDeliveryInput, isRoot: (root: stri
   const reply = { files: result.manifest.files, references: result.manifest.references, rootVersion, issues: result.issues }
   if (result.status !== 'prepared') return { ...reply, status: result.status }
   const name = input.output!
+  // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
   if (isAbsolute(name) || name.split(/[\\/]/).some(part => !part || part.startsWith('.') || /[<>:"|?*\x00-\x1f]/.test(part)))
     throw new Error('Choose a new ZIP filename within the workspace.')
   const target = resolve(root, name)

@@ -5,7 +5,7 @@ import { RendererSaveQueue } from '../../../../packages/electron-utils/src/rende
 import { grantInlineCompletion } from '../../../../packages/electron-utils/src/inline-completion-main'
 import { existsSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { registerAgentWorkspaceIpc, fenceAgentWorkspaceAuthority, requireAgentWorkspaceFence } from '../../../../packages/electron-utils/src/agent-workspace-main'
@@ -206,6 +206,10 @@ const allowedByWc = new Map<number, Set<string>>()
 const savePathByWc = new Map<number, string>()
 const diskWatcherByWc = new Map<number, DocumentDiskWatcher>()
 const diskHashByWc = new Map<number, { path: string; sha256: string }>()
+export function markdownOpenedSourceSha256(wcId: number, path: string): string | undefined {
+  const baseline = diskHashByWc.get(wcId)
+  return baseline?.path === path ? baseline.sha256 : undefined
+}
 
 const dirtyByWc = new Set<number>()
 const closeSaveWaiters = new RendererSaveQueue()

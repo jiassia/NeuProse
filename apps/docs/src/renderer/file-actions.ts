@@ -478,6 +478,8 @@ export async function loadFile(
       fileName: result.name,
       hash: result.hash,
       encrypted: result.encrypted,
+      sourcePreview: result.sourcePreview,
+      evidenceOpen: result.evidenceOpen,
     })
 
     discardStalePasswordIntents()
@@ -939,7 +941,7 @@ export function save(
   newDocName?: string,
   explicitTarget?: ExplicitSaveTarget,
 ): Promise<boolean> {
-
+  if (ctx.doc?.sourcePreview && !saveAs) return Promise.resolve(false)
   const generation = docGeneration
   return runSerializedSave(
     async () => {
@@ -1110,6 +1112,7 @@ export function acknowledgeDocSaveSnapshot(
       }
       if (tr.docChanged) {
         tr.setMeta('addToHistory', false).setMeta(TRACK_IGNORE, true).setMeta(DOCS_FORMAT_SAVE_REBASE, true)
+        tr.setMeta('aiReviewRebase', true)
         editor.view.dispatch(tr)
       }
     }
@@ -1130,6 +1133,7 @@ export function acknowledgeDocSaveSnapshot(
     editor
       .chain()
       .setMeta(TRACK_IGNORE, true)
+      .setMeta('aiReviewRebase', true)
       .setContent(rebasedPm as never)
       .run()
     resetEditorHistory(editor)

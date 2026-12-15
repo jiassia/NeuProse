@@ -1,0 +1,139 @@
+/* Only the home card owns the animated raster. Offscreen, swap in a still. */
+.app-frame-content[data-home-active='false'] .daylight { display: none; }
+.daylight {
+  --zenith: #64b9ff;
+  --noon: #fff3d6;
+  --midnight: #112454;
+  --midnight-glow: #ba98ee;
+  --blue-hour: #436ecb;
+  --aurora: #5dffdf;
+  --dawn-ink: #0e386b;
+  --night-ink: #101d46;
+  --sunset: #a08ace;
+  --sunset-glow: #ffaf75;
+  --grey: #8199b1;
+  --haze: #e5ecf5;
+  --sunlight: #fff4ce;
+  --moonlight: #f8ffff;
+  --flight: #396185;
+  --lantern: #ff6037;
+  --night-wash: #4b6dc2;
+  --evening-wash: #ffa782;
+  --clear-wash: #ffffff;
+  --grey-wash: #c9d4dc;
+  --sky: color-mix(in srgb, var(--midnight), var(--zenith) var(--day));
+  --glow: color-mix(in srgb, var(--midnight-glow), var(--noon) var(--day));
+  --wash: color-mix(in srgb, var(--night-wash), var(--clear-wash) var(--day));
+  --air: color-mix(in srgb, var(--sky), var(--sunset) var(--twilight));
+  --horizon: color-mix(in srgb, var(--glow), var(--sunset-glow) var(--twilight));
+  --reflection: color-mix(in srgb, var(--wash), var(--evening-wash) var(--twilight));
+  overflow: hidden;
+  isolation: isolate;
+}
+.daylight::after {
+  --shore: color-mix(in srgb, var(--night-ink), var(--dawn-ink) var(--day));
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(98deg, var(--shore), color-mix(in srgb, var(--shore) 80%, transparent) 31%, transparent 70%);
+}
+.daylight-date {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--as-text-control);
+  font-weight: 520;
+  letter-spacing: .025em;
+  margin-bottom: 12px;
+  opacity: .88;
+}
+.daylight[data-weather='storm'] {
+  --grey: #485c7e;
+  --haze: #b2c4d6;
+  --grey-wash: #94a9c1;
+}
+.daylight[data-festival='mid-autumn'] {
+  --lantern: #ffb344;
+}
+.daylight > :is(svg, img) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: right center;
+}
+.daylight-zenith { stop-color: color-mix(in srgb, var(--air), var(--grey) var(--overcast)); }
+.daylight-midair {
+  --clear-middle: color-mix(in srgb, var(--blue-hour), var(--zenith) var(--day));
+  --middle: color-mix(in srgb, var(--clear-middle), var(--sunset) var(--twilight));
+  stop-color: color-mix(in srgb, var(--middle), var(--grey) var(--overcast));
+}
+.daylight-horizon { stop-color: color-mix(in srgb, var(--horizon), var(--haze) var(--overcast)); }
+.daylight-tint {
+  position: absolute;
+  inset: 0;
+  mask: right center / cover no-repeat;
+  background-color: color-mix(in srgb, var(--reflection), var(--grey-wash) var(--overcast));
+  mix-blend-mode: multiply;
+}
+.daylight-rain, .daylight-snow { opacity: .64; }
+.daylight [data-show='false'] { display: none; opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .daylight-zenith, .daylight-midair, .daylight-horizon { transition: stop-color 12s steps(60); }
+  .daylight-tint { transition: background-color 12s steps(60); }
+  .daylight-orb, .daylight-glint { transition: transform 32s steps(64), opacity 9s steps(45); }
+  .daylight-extra, .daylight-stars, .daylight-birds, .daylight-clouds { transition: opacity 9s steps(45); }
+  .daylight-aurora { animation: sky-veil 20s ease-in-out infinite alternate; }
+  .daylight-clouds { animation: sky-drift 38s ease-in-out infinite alternate; }
+  .daylight-birds { animation: sky-flight 20s ease-in-out infinite alternate; }
+  .daylight-lanterns { animation: sky-lift 12s ease-in-out infinite alternate; }
+  .daylight-sparks { animation: sky-glimmer 5s ease-in-out infinite alternate; }
+  .daylight-rain { animation: sky-fall 1.8s linear infinite; }
+  .daylight-snow { animation: sky-snow 14s linear infinite; }
+  @starting-style {
+    .daylight [data-show='true'] { opacity: 0; }
+  }
+  .daylight [data-show] { transition: opacity 6s ease, display 6s allow-discrete; }
+  .daylight[data-paused] * { animation: none; transition: none; }
+}
+@keyframes sky-veil { to { transform: translate(60px, -12px); opacity: .55; } }
+@keyframes sky-drift { from { transform: translateX(-38px); } to { transform: translateX(38px); } }
+@keyframes sky-flight { to { transform: translate(43px, -9px); } }
+@keyframes sky-lift { to { transform: translate(9px, -12px); } }
+@keyframes sky-glimmer { from { opacity: .4; } to { opacity: 1; } }
+@keyframes sky-snow { 50% { transform: translate(5px, 52px); } to { transform: translateY(104px); } }
+@keyframes sky-fall { to { transform: translateY(52px); } }
+
+.sky-caption {
+  color: var(--as-text);
+  position: absolute;
+  inset: 16px 20px auto auto;
+  padding: 4px 10px;
+  border-radius: var(--as-radius-capsule);
+  background: color-mix(in srgb, var(--as-surface) 86%, transparent);
+  color: var(--as-text);
+  font-size: var(--as-text-compact);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+@media (max-height: 740px) {
+  .daylight-date { display: none; }
+}
+@container studio-stage (max-width: 680px) {
+  .daylight::after { background: linear-gradient(96deg, var(--shore), color-mix(in srgb, var(--shore) 80%, transparent) 54%, transparent 92%); }
+  .daylight-date { margin-bottom: 8px; font-size: var(--as-text-caption); }
+  .daylight > :is(svg, img, .daylight-tint) { width: calc(100% + 55px); }
+}
+@container studio-stage (max-width: 460px) {
+  .daylight { --orbit-inset: 140px; }
+  .daylight-lanterns > g:not(:last-child), .daylight-birds { display: none; }
+  .daylight[data-festival='new-year'] .daylight-sparks { translate: 150px; }
+  .daylight > :is(svg, img, .daylight-tint) { width: calc(100% + 100px); }
+}
+@container studio-stage (max-width: 630px) {
+  .sky-caption { display: none; }
+}
+@media (forced-colors: active) {
+  .daylight, .sky-caption { display: none; }
+}

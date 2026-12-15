@@ -14,7 +14,8 @@ if (args.length > 0) {
   process.exit(2)
 }
 
-const SKILL_FILE = /^skills\/.+\/SKILL\.md$/
+const SKILL_ROOTS = ['skills', 'packages/cli/skills']
+const SKILL_FILE = /^(?:packages\/cli\/)?skills\/.+\/SKILL\.md$/
 
 function git(commandArgs, { allowFailure = false } = {}) {
   const result = spawnSync('git', commandArgs, {
@@ -45,12 +46,12 @@ const changed = inGitRepo
   ? [
       ...git(['diff', '--name-only', '--diff-filter=AMR', baseRef]).stdout.split('\n'),
 
-      ...git(['ls-files', '--others', '--exclude-standard', 'skills']).stdout.split('\n'),
+      ...git(['ls-files', '--others', '--exclude-standard', ...SKILL_ROOTS]).stdout.split('\n'),
     ].filter((f) => SKILL_FILE.test(f))
   : (() => {
 
       const out = []
-      collectSkillFiles(join(repoRoot, 'skills'), 'skills', out)
+      for (const root of SKILL_ROOTS) collectSkillFiles(join(repoRoot, root), root, out)
       return out.sort()
     })()
 

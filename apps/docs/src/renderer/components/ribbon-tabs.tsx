@@ -2,6 +2,8 @@ import { V2Icon } from '@neuprose/ui'
 import { useRef, useState } from 'react'
 import type { Editor, JSONContent } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
+import { closeHistory, redoDepth, undo, undoDepth } from '@tiptap/pm/history'
+import { getActiveSubEditor } from '../editor/active-editor'
 import { TextSelection, type Transaction } from '@tiptap/pm/state'
 import {
   SHAPE_GALLERY_GROUPS,
@@ -434,7 +436,11 @@ export function insertTextboxAt(
 
   const { $from } = editor.state.selection
   const position = opts?.atPos ?? ($from.depth > 0 ? $from.after(1) : editor.state.selection.to)
-  return editor.chain().focus().insertContentAt(position, content).run() ? position : null
+  const inserted = editor.chain().focus().command(({ tr }) => {
+    closeHistory(tr)
+    return true
+  }).insertContentAt(position, content).run()
+  return inserted ? position : null
 }
 
 export function focusTextboxEditorAt(editor: Editor, pos: number): void {
@@ -445,6 +451,36 @@ export function focusTextboxEditorAt(editor: Editor, pos: number): void {
 
   box.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
   sub.focus()
+
+  // The new box owns focus before it has a local history. Only the original
+  // focus session may undo its insertion. Never forward edits to the parent.
+  const inner = getActiveSubEditor()
+  const original = editor.state.doc
+  const node = original.nodeAt(pos)
+  if (!inner || inner.view.dom !== sub || !inner.isEmpty || !node?.attrs.textboxes) return
+  const disarm = () => {
+    sub.removeEventListener('keydown', onUndo, true)
+    sub.removeEventListener('blur', disarm)
+    inner.off('update', disarm)
+  }
+  const onUndo = (event: KeyboardEvent) => {
+    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z' ||
+        event.shiftKey || event.altKey || event.isComposing || event.defaultPrevented) return
+    disarm()
+    if (editor.isDestroyed || !editor.isEditable || editor.state.doc !== original ||
+        inner.isDestroyed || !inner.isEmpty || undoDepth(inner.state) || redoDepth(inner.state)) return
+    const expected = editor.state.tr.delete(pos, pos + node.nodeSize).doc
+    undo(editor.state, (tr) => {
+      if (!tr.doc.eq(expected)) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      editor.view.dispatch(tr)
+      editor.view.focus()
+    })
+  }
+  inner.on('update', disarm)
+  sub.addEventListener('blur', disarm)
+  sub.addEventListener('keydown', onUndo, true)
 }
 
 export const DOC_SHAPE_GROUPS = SHAPE_GALLERY_GROUPS

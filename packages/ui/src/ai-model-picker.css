@@ -6,9 +6,10 @@
 }
 
 .ai-model-chip {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   height: 24px;
   max-width: min(200px, 100%);
   min-width: 0;
@@ -43,6 +44,10 @@
 
 .ai-model-chip-text {
   min-width: 0;
+  /* Center the lowercase model name on the icons. Leave room for ascenders
+     and descenders inside the clipping box used for ellipsis. */
+  text-box: trim-both ex alphabetic;
+  padding-block: 0.35em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -76,6 +81,7 @@
   z-index: 1200;
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
   width: 276px;
   max-height: min(420px, 70vh);
   padding: 6px;
@@ -110,6 +116,12 @@
   color: var(--text-dim);
   font-size: var(--as-text-caption);
   font-weight: 600;
+}
+
+.ai-model-group-head > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ai-model-item {
@@ -147,6 +159,7 @@
 }
 
 .ai-model-manage {
+  gap: 6px;
   flex-shrink: 0;
   margin-top: 4px;
   padding-left: 8px;

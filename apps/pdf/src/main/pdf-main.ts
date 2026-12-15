@@ -328,6 +328,10 @@ export function pdfFilePath(webContentsId: number): string | undefined { return 
 
 const allowedByWc = new Map<number, Set<string>>()
 const nativeSourcesByWc = new Map<number, PdfNativeSourceVersions>()
+export function pdfOpenedSourceSha256(wcId: number, path: string): string | undefined {
+  const baseline = nativeSourcesByWc.get(wcId)?.baseline()
+  return baseline?.path === path ? baseline.sha256 : undefined
+}
 const nativeGuiSavesByWc = new Map<number, Map<string, () => void>>()
 function nativeSources(wcId: number): PdfNativeSourceVersions {
   let sources = nativeSourcesByWc.get(wcId)

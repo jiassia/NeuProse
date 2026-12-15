@@ -129,6 +129,8 @@ export const zhTW = {
   appCommentReplied: '已回覆註解,儲存後寫入文件',
   appCommentResolvedMsg: '註解已解決',
   appCommentReopenedMsg: '註解已重新開啟',
+  appCommentDeletedMsg: '已刪除註解',
+  appReplyDeletedMsg: '已刪除回覆',
   appCommentsTitle: '註解 ({n})',
   appCommentPlaceholder: '輸入註解內容…',
   appCommentBtn: '註解',

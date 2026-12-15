@@ -45,6 +45,11 @@ interface SheetCellMatchLike {
 const asCellMatch = (match: IFindMatch): SheetCellMatchLike =>
   match as unknown as SheetCellMatchLike
 
+export function currentMatchAddress(match: Nullable<IFindMatch>): string {
+  const range = match && asCellMatch(match).range?.range
+  return range ? formatAddress(range.startRow, range.startColumn) : ''
+}
+
 function cellContent(workbook: Workbook, sheetId: string, row: number, column: number): string {
   const worksheet = workbook.getSheetBySheetId(sheetId)
   const cell = worksheet?.getCellRaw(row, column)

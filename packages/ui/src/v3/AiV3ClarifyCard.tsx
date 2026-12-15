@@ -318,6 +318,7 @@ export function AiV3ClarifyCard({
             }
           }}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return
             if (event.key === 'Enter' && customValue.trim()) {
               event.preventDefault()
               if (isLast) submitAll()

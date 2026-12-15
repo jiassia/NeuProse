@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
-import { History } from 'lucide-react'
-import { AiV3Panel } from './AiV3Panel'
+import type { AiV3PanelProps } from './types'
+import { AiV3Panel, resolvePanelLang } from './AiV3Panel'
 import { useAgentRuntime, type BackgroundDocumentWorkflow, type UseAgentRuntimeOptions } from './useAgentRuntime'
 import type { AgentInteractionProjection, AgentTaskProjection } from '../../../../packages/agent-runtime/src/ui-contracts'
 import { AiV3LegacyHistory } from './AiV3LegacyHistory'
@@ -24,6 +24,7 @@ export interface AiV3RuntimePanelProps extends UseAgentRuntimeOptions {
   readonly onBackgroundWorkflow?: (controls: BackgroundWorkflowControls) => void
   readonly backgroundWorkflowActive?: boolean
   readonly conversationExtra?: React.ReactNode | undefined
+  readonly composerStart?: AiV3PanelProps['composerStart']
   readonly headerExtra?: React.ReactNode | undefined
   readonly topBanner?: React.ReactNode | undefined
   readonly renderDocumentWorkflow?: (controls: {
@@ -63,27 +64,6 @@ export function AiV3RuntimePanel(props: AiV3RuntimePanelProps): React.JSX.Elemen
     runtime.nextSkillOffset !== undefined ||
     snapshot?.legacyHistories?.length,
   )
-
-  const checkpointBtn =
-    props.open !== false && currentScope ? (
-      <button
-        type="button"
-        className="ai-v3-icon-btn ai-v3-header-icon-only asp-bar-btn"
-        onClick={() => setCheckpointScope(currentScope)}
-        title="文档检查点"
-        aria-label="文档检查点"
-      >
-        <History size={16} strokeWidth={1.75} aria-hidden />
-      </button>
-    ) : null
-
-  const headerExtra =
-    checkpointBtn || props.headerExtra ? (
-      <>
-        {props.headerExtra}
-        {checkpointBtn}
-      </>
-    ) : undefined
 
   const utilityStrip =
     props.open !== false && hasUtilityStrip ? (
@@ -168,7 +148,9 @@ export function AiV3RuntimePanel(props: AiV3RuntimePanelProps): React.JSX.Elemen
         <AiV3Panel
           {...panelProps}
           canSend={panelProps.canSend && !props.backgroundWorkflowActive}
-          headerExtra={headerExtra}
+          composerStart={props.composerStart}
+          headerExtra={props.headerExtra}
+          onCheckpoints={props.open !== false && currentScope ? () => setCheckpointScope(currentScope) : undefined}
           utilityStrip={utilityStrip}
           topBanner={props.renderDocumentWorkflow ? <>
             {props.topBanner ?? panelProps.topBanner}
@@ -214,13 +196,14 @@ export function AiV3RuntimePanel(props: AiV3RuntimePanelProps): React.JSX.Elemen
       )}
       {runtime.resourcePreview && (
         <AiV3ResourcePreview
-          title={runtime.resourcePreview.title}
-          dataUrl={runtime.resourcePreview.dataUrl}
+          preview={runtime.resourcePreview}
+          lang={resolvePanelLang(props.lang)}
           onClose={runtime.closeResourcePreview}
         />
       )}
       {checkpointScope && checkpointScope === currentScope && snapshot?.selectedConversationId && (
         <AiV3Checkpoints
+          lang={resolvePanelLang(panelProps.lang)}
           key={checkpointScope}
           conversationId={snapshot.selectedConversationId}
           revision={snapshot.document.revision}

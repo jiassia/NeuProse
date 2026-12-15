@@ -111,20 +111,23 @@ function asBounds(obj: Record<string, unknown>): {
   return null
 }
 
-export function extractSheetsStreamOps(
-  streams: readonly AgentToolArgumentProjection[],
-): SheetsStreamOpsState | null {
-  let activeStream: AgentToolArgumentProjection | undefined
+function latestSheetsStream(streams: readonly AgentToolArgumentProjection[]) {
   for (let i = streams.length - 1; i >= 0; i -= 1) {
     const candidate = streams[i]!
     if (candidate.status !== 'streaming') continue
-    if (SHEETS_STREAM_TOOLS.has(normalizeToolName(candidate.toolName))) {
-      activeStream = candidate
-      break
-    }
+    if (SHEETS_STREAM_TOOLS.has(normalizeToolName(candidate.toolName))) return candidate
   }
-  if (!activeStream) return null
+  return null
+}
 
+export function extractSheetsStreamOps(
+  streams: readonly AgentToolArgumentProjection[],
+): SheetsStreamOpsState | null {
+  const activeStream = latestSheetsStream(streams)
+  return activeStream ? parseSheetsStream(activeStream) : null
+}
+
+function parseSheetsStream(activeStream: AgentToolArgumentProjection): SheetsStreamOpsState {
   const toolName = normalizeToolName(activeStream.toolName)
   const raw = activeStream.argumentsText
   const summary = extractStreamingJsonString(raw, ['summary'])?.value
@@ -212,10 +215,26 @@ export function extractSheetsStreamOps(
   }
 }
 
+let lastArguments = ''
+
 export function publishSheetsStreams(streams: readonly AgentToolArgumentProjection[]): void {
-  const next = extractSheetsStreamOps(streams)
+  const active = latestSheetsStream(streams)
+  const raw = active?.argumentsText ?? ''
+  // Only closed objects contribute to the pending count. A partial value cannot add one.
+  if (
+    active && currentStreamOps &&
+    active.toolCallId === currentStreamOps.callId &&
+    normalizeToolName(active.toolName) === currentStreamOps.toolName &&
+    raw.startsWith(lastArguments) && !raw.includes('}', lastArguments.length)
+  ) {
+    lastArguments = raw
+    return
+  }
+  lastArguments = raw
+  const next = active ? parseSheetsStream(active) : null
   if (
     next?.callId === currentStreamOps?.callId &&
+    next?.toolName === currentStreamOps?.toolName &&
     next?.ops.length === currentStreamOps?.ops.length
   ) {
     return
@@ -232,6 +251,11 @@ export function subscribeSheetsStreamOps(
   return () => {
     streamListeners.delete(listener)
   }
+}
+
+// Tool arguments are provisional. Preview progress without mutating the workbook.
+export function pendingSheetsChangeCount() {
+  return currentStreamOps?.ops.length ?? 0
 }
 
 export function SheetsStreamOverlay(): null {

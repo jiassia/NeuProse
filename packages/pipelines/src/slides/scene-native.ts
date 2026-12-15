@@ -1,4 +1,5 @@
-import { publishedSourceReference, readSlideSourceExcerpts, setSlideSourceExcerpts, slideSourceExcerpts } from './slide-evidence'
+import { type ResearchLocation, type SlideSourceExcerpt, readResearchLocation, publishedSourceReference, readSlideSourceExcerpts, setSlideSourceExcerpts, slideSourceExcerpts } from './slide-evidence'
+import { buildAcademicSlideNotes, type AcademicAssetEvidence } from './academic-notes'
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
 import {
@@ -10,6 +11,10 @@ import {
   openPptx,
   savePptx,
   insertBlankSlide,
+  readTemplateGeometry,
+  reserveTemplateSlides,
+  templateElementBounds,
+  templateSlideElementXml,
   setSlideSize,
   setSlideBackground,
   setSlideNotes,
@@ -31,8 +36,9 @@ import {
   type SlideElement,
   type TextElement,
   type EmuRect,
+  type TemplateBox,
 } from '@neuprose/pptx-engine'
-import { runTxn } from '@neuprose/pptx-ops'
+import { originalWordEquationRun, runTxn } from '@neuprose/pptx-ops'
 import {
   buildRenderSlide,
   type FontMetricsProvider,
@@ -48,6 +54,10 @@ import {
 } from './source-assets'
 
 export const SCENE_COMPILER_VERSION = 'neuprose-native/2.0.0'
+const CHART_SERIES_COLORS = [
+  '#D55E00', '#0072B2', '#009E73', '#CC79A7', '#E69F00', '#56B4E9',
+  '#6D6D6D', '#7A4E00', '#8C4799', '#B64956', '#4F5745', '#2D4644',
+]
 export const SCENE_COMPILER_CAPABILITIES = Object.freeze({
   elements: ['text', 'shape', 'image', 'chart', 'table', 'connector', 'equation'],
   charts: ['column', 'bar', 'line', 'pie', 'area'],
@@ -92,12 +102,25 @@ export class SceneCompileError extends Error {
   }
 }
 export interface ResolvedSceneAsset {
+  research?: ResearchLocation
   bytes: Uint8Array
   mime: SourceImageMime | 'image/tiff'
 
   cropSource?: SourceAssetCrop
 }
 export interface SceneNativeDeps {
+  /** Verified, user-selected school/lab package for a new deck and its staging revisions. */
+  templateBytes?: Uint8Array
+  resolveWordEquation?: (slideId: string, elementId: string) => { omml: string; research: ResearchLocation } | undefined
+  resolveDatasetSource?: (id: string) => ResearchLocation | undefined
+  /** Resolve an already verified source grid behind a table on this page. */
+  resolveTableSource?: (slideId: string, elementId: string) => ResearchLocation | undefined
+  /** Resolve an admitted claim source to its verified revision and locator. */
+  resolveClaimSource?: (sourceId: string) => ResearchLocation | undefined
+  /** Host-verified, per-page source bindings for tables, text, and equations. */
+  pageSources?: Readonly<Record<string, readonly SlideSourceExcerpt[]>>
+  /** Write timed speaker notes and source-backed defense rehearsal for each selected slide. */
+  academicNotes?: boolean
 
   resolveAsset?: (resourceId: string) => Promise<ResolvedSceneAsset>
   metrics?: FontMetricsProvider
@@ -467,7 +490,7 @@ function assertRelationships(opened: OpenedPptx) {
       path === '_rels/.rels'
         ? ''
         : path
-            .replace(/(?:^|\/)\_rels\//, '/')
+            .replace(/(?:^|\/)_rels\//, '/')
             .replace(/^\//, '')
             .replace(/\.rels$/, '')
     for (const rel of opened.archive.readRels(source).values()) {
@@ -523,6 +546,36 @@ function retainedParts(
     }
   }
   return parts
+}
+
+function assertTemplateBounds(
+  pageId: string,
+  elementId: string,
+  box: TemplateBox,
+  area: TemplateBox,
+): void {
+  const tolerancePt = 0.01
+  if (
+    box.x < area.x - tolerancePt || box.y < area.y - tolerancePt ||
+    box.x + box.width > area.x + area.width + tolerancePt ||
+    box.y + box.height > area.y + area.height + tolerancePt
+  )
+    throw new SceneCompileError(
+      'TEMPLATE_CONTENT_OUT_OF_BOUNDS',
+      `Page ${pageId}, element ${elementId}: keep the entire object inside the template's safe area in pt ${JSON.stringify(area)}.`,
+      elementId,
+    )
+}
+
+function assertTemplateFrame(slide: Slide, original: Slide, retainedElements: ReadonlySet<string>) {
+  const slideElements = new Set(slide.elements.map((element) => element.anchor.originalXml))
+  if (
+    slide.layoutPath !== original.layoutPath || slide.masterPath !== original.masterPath ||
+    slide.masterSpHidden !== original.masterSpHidden || slide.bgOwn !== original.bgOwn ||
+    JSON.stringify(slide.background) !== JSON.stringify(original.background) ||
+    [...retainedElements].some((xml) => !slideElements.has(xml))
+  )
+    throw new SceneCompileError('PRESERVATION_FAILED', `Template appearance changed on ${slide.path}.`)
 }
 
 export async function compileSceneNative(
@@ -586,6 +639,35 @@ export async function compileSceneNative(
       'Only explicitly authorized generated pages may be replaced.',
     )
   const selected = new Set(targets)
+  const template = deps.templateBytes ? await openPptx(deps.templateBytes) : undefined
+  if (template && !template.deck.slides.length)
+    throw new SceneCompileError('INVALID_CANVAS', 'Template requires at least one example slide.')
+  const geometry = template ? readTemplateGeometry(template, scene.slides.length) : undefined
+  if (geometry && (
+    emu(geometry.canvas.width) !== emu(scene.canvas.width) ||
+    emu(geometry.canvas.height) !== emu(scene.canvas.height)
+  ))
+    throw new SceneCompileError('INVALID_CANVAS', 'Scene canvas must match the template dimensions.')
+  for (const [index, page] of scene.slides.entries()) {
+    const templatePage = geometry?.pages[index]
+    if (!templatePage || !selected.has(page.id)) continue
+    for (const element of page.elements)
+      assertTemplateBounds(page.id, element.id, element.box, templatePage.safeArea)
+  }
+  const templatePages = template
+    ? scene.slides.map((_, index) => {
+        const original = template.deck.slides[Math.min(index, template.deck.slides.length - 1)]!
+        return {
+          original,
+          retainedElements: new Set(templateSlideElementXml(original, template.deck.size, index + 1)),
+        }
+      })
+    : undefined
+  const templateParts = template
+    ? retainedParts(template, [...template.archive.entries.keys()].filter(
+        (path) => /^ppt\/(?:slideMasters|slideLayouts|theme)\/(?!_rels\/).+\.xml$/.test(path),
+      ))
+    : new Map<string, string>()
   const images = new Map<string, ResolvedSceneAsset & { width: number; height: number }>()
   for (const asset of scene.assets) {
     if (
@@ -618,8 +700,10 @@ export async function compileSceneNative(
       )
     images.set(asset.id, { ...resolved, width: metadata.width, height: metadata.height })
   }
-  const opened = await openPptx(base ? base.bytes : await createBlankPptx())
-  if (!base) setSlideSize(opened, emu(scene.canvas.width), emu(scene.canvas.height))
+  const opened = base ? await openPptx(base.bytes) : (template ?? await openPptx(await createBlankPptx()))
+  if (!base && template)
+    need(reserveTemplateSlides(opened, scene.slides.length), 'Cannot reserve template pages.')
+  if (!base && !template) setSlideSize(opened, emu(scene.canvas.width), emu(scene.canvas.height))
   if (
     opened.deck.size.cx !== emu(scene.canvas.width) ||
     opened.deck.size.cy !== emu(scene.canvas.height)
@@ -655,20 +739,33 @@ export async function compileSceneNative(
           .map((slide) => slide.path),
       )
     : new Map<string, string>()
+  const expectedPageSources = new Map<string, SlideSourceExcerpt[]>()
+  const expectedPageNotes = new Map<string, string>()
   const objectMap: NativeObjectMapping[] = []
   const diagnostics: SceneNativeResult['diagnostics'] = []
   for (const [index, page] of scene.slides.entries()) {
     if (!selected.has(page.id)) continue
     abort(deps.signal)
+    const frame = templatePages?.[index]
+    const templatePage = geometry?.pages[index]
+    const existingSlide = opened.deck.slides[index]!
+    if (frame) assertTemplateFrame(existingSlide, frame.original, frame.retainedElements)
+    if (templatePage?.geometryStatus === 'partial')
+      diagnostics.push({
+        code: 'TEMPLATE_GEOMETRY_PARTIAL',
+        slideId: page.id,
+        message: 'The safe area accounts for measured template shapes. Some inherited content requires visual verification.',
+      })
     if (base) {
-      const slide = opened.deck.slides[index]!
-      for (const element of [...slide.elements])
+      for (const element of [...existingSlide.elements]) {
+        if (frame?.retainedElements.has(element.anchor.originalXml)) continue
         need(
-          deleteElement(opened, slide, element.id),
+          deleteElement(opened, existingSlide, element.id),
           `Cannot clear generated object ${element.id}`,
         )
+      }
     }
-    setSlideBackground(opened, opened.deck.slides[index]!, scene.tokens.background)
+    if (!template) setSlideBackground(opened, existingSlide, scene.tokens.background)
     const created = new Map<string, string>()
     const ordered = [...page.elements].sort((a, b) => a.z - b.z)
 
@@ -847,7 +944,7 @@ export async function compileSceneNative(
             textColor: scene.tokens.foreground,
             fontSizePt: element.fontSizePt ?? scene.tokens.bodyPt,
             fontFamily: element.fontFamily ?? scene.tokens.fontFamily,
-            colorScheme: [scene.tokens.accent],
+            colorScheme: [...new Set([scene.tokens.accent.toUpperCase(), ...CHART_SERIES_COLORS])],
           }),
           `Cannot create chart ${element.id}`,
         )
@@ -934,19 +1031,38 @@ export async function compileSceneNative(
           )
         }
       } else if (element.type === 'equation') {
-        const result = runTxn(opened, {
-          ops: [{ op: 'insertEquation', target: { slide: index }, latex: element.latex, box }],
-        })
-        if (!result.applied)
-          throw new SceneCompileError(
-            'EQUATION_UNSUPPORTED',
-            result.failures?.map((f) => f.error).join('; ') ?? 'Equation conversion failed.',
-            element.id,
+        const original = deps.resolveWordEquation?.(page.id, element.id)
+        if (original) {
+          try {
+            const run = originalWordEquationRun(original.omml, { fontSizePt: element.fontSizePt, color: element.color })
+            id = addElement(slide, {
+              kind: 'textbox',
+              offset: box,
+              paragraphs: [{
+                align: 'center',
+                // PowerPoint sizes editable OMML from the paragraph default, not the fallback run.
+                defRPr: { fontSize: element.fontSizePt, latinFont: 'Cambria Math' },
+                runs: [run],
+              }],
+            }).id
+          } catch (err) {
+            throw new SceneCompileError('EQUATION_UNSUPPORTED', err instanceof Error ? err.message : 'Unsupported Word OMML', element.id)
+          }
+        } else {
+          const result = runTxn(opened, {
+            ops: [{ op: 'insertEquation', target: { slide: index }, latex: element.latex, box }],
+          })
+          if (!result.applied)
+            throw new SceneCompileError(
+              'EQUATION_UNSUPPORTED',
+              result.failures?.map((f) => f.error).join('; ') ?? 'Equation conversion failed.',
+              element.id,
+            )
+          id = need(
+            result.records?.[0]?.created?.[0],
+            `Equation has no native identity: ${element.id}`,
           )
-        id = need(
-          result.records?.[0]?.created?.[0],
-          `Equation has no native identity: ${element.id}`,
-        )
+        }
         const equation = opened.deck.slides[index]!.elements.find((e) => e.id === id) as TextElement
         for (const p of equation.text?.paragraphs ?? [])
           for (const run of p.runs) {
@@ -1036,19 +1152,64 @@ export async function compileSceneNative(
     const zOrder = new Map(ordered.map((e, z) => [created.get(e.id), z]))
     pageNative.elements.sort(
       (a, b) =>
-        (zOrder.get(elementDurableId(a) ?? a.id) ?? 0) -
-        (zOrder.get(elementDurableId(b) ?? b.id) ?? 0),
+        (zOrder.get(elementDurableId(a) ?? a.id) ?? -1) -
+        (zOrder.get(elementDurableId(b) ?? b.id) ?? -1),
     )
-    pageNative.bodySuffix = setSlideSourceExcerpts(pageNative.bodySuffix, slideSourceExcerpts(trustedLedger, page))
+    const citations = slideSourceExcerpts(trustedLedger, page, deps.resolveClaimSource)
+    const boundExcerpts = deps.pageSources && Object.hasOwn(deps.pageSources, page.id)
+      ? deps.pageSources[page.id]!
+      : []
+    for (const item of boundExcerpts) {
+      const research = readResearchLocation(item.research)
+      const excerpt = item.excerpt.slice(0, 1200)
+      if (research && !citations.some(entry =>
+        entry.excerpt === excerpt && entry.research?.sourcePath === research.sourcePath &&
+        entry.research.sha256 === research.sha256 && entry.research.anchor === research.anchor,
+      )) {
+        citations.push({ document: research.sourcePath.split('/').at(-1)!, excerpt, research })
+      }
+    }
+    const verifiedPassages = citations.filter(citation => citation.research)
+    const verifiedAssets: AcademicAssetEvidence[] = []
+    for (const element of page.elements) {
+      let location: ResearchLocation | undefined
+      switch (element.type) {
+        case 'image': location = images.get(element.assetRef)?.research; break
+        case 'chart': location = deps.resolveDatasetSource?.(element.dataRef); break
+        case 'equation': location = deps.resolveWordEquation?.(page.id, element.id)?.research; break
+        case 'table': {
+          location = deps.resolveTableSource?.(page.id, element.id)
+          if (location) break
+          const row = trustedLedger.requirements.find(requirement => requirement.kind === 'table-row' &&
+            requirement.slideId === page.id && requirement.elementId === element.id)
+          if (row?.kind === 'table-row') location = deps.resolveClaimSource?.(row.sourceId)
+          break
+        }
+      }
+      const research = readResearchLocation(location)
+      if (research && !citations.some(item => item.research?.sourcePath === research.sourcePath && item.research.anchor === research.anchor && item.research.label === research.label))
+        citations.push({ document: research.sourcePath.split('/').at(-1)!, excerpt: research.label ?? '', research })
+      if (!research || trustedLedger.sourceStatus !== 'source-grounded') continue
+      if (element.type === 'chart') {
+        const data = trustedLedger.datasets.find(dataset => dataset.id === element.dataRef)
+        if (data) verifiedAssets.push({ kind: 'chart', data, source: research })
+      } else if (element.type === 'image' || element.type === 'equation' || element.type === 'table') {
+        verifiedAssets.push({ kind: element.type, source: research })
+      }
+    }
+    if (citations.length > 48) throw new SceneCompileError('INVALID_SCENE', 'A slide exceeds its source citation budget')
+    expectedPageSources.set(page.id, citations)
+    pageNative.bodySuffix = setSlideSourceExcerpts(pageNative.bodySuffix, citations)
     pageNative.structureDirty = true
     const sources = page.notes.sourceIds
       .map((id) => scene.sources.find((s) => s.id === id)!)
       .map(publishedSourceReference)
       .join('\n')
-    need(
-      setSlideNotes(opened, index, page.notes.text + (sources ? '\n\n' + sources : '')),
-      `Cannot write notes: ${page.id}`,
-    )
+    const notes = deps.academicNotes || page.notes.academic
+      ? buildAcademicSlideNotes(page, verifiedPassages, sources, verifiedAssets).text
+      : page.notes.text + (sources ? '\n\n' + sources : '')
+    expectedPageNotes.set(page.id, notes.replace(/\n+$/, ''))
+    need(setSlideNotes(opened, index, notes), `Cannot write notes: ${page.id}`)
 
     const animItems = (page.animations ?? []).map((anim) => ({
       sourceId: need(created.get(anim.elementId), `Animation target missing: ${anim.elementId}`),
@@ -1075,6 +1236,11 @@ export async function compileSceneNative(
   const bytes = await savePptx(opened)
   const reopened = await openPptx(bytes)
   assertRelationships(reopened)
+  for (const [path, fingerprint] of templateParts) {
+    const data = reopened.archive.readBytes(path)
+    if (!data || sha(data) !== fingerprint)
+      throw new SceneCompileError('PRESERVATION_FAILED', `A template dependency changed: ${path}`)
+  }
   for (const [path, fingerprint] of preserved) {
     const bytes = reopened.archive.readBytes(path)
     if (!bytes || sha(bytes) !== fingerprint)
@@ -1086,15 +1252,12 @@ export async function compileSceneNative(
   for (const [index, page] of scene.slides.entries()) {
     if (!selected.has(page.id)) continue
     const slide = reopened.deck.slides[index]!
-    const sources = page.notes.sourceIds
-      .map((id) => scene.sources.find((s) => s.id === id)!)
-      .map(publishedSourceReference)
-      .join('\n')
+    const frame = templatePages?.[index]
+    if (frame) assertTemplateFrame(slide, frame.original, frame.retainedElements)
     const excerpts = readSlideSourceExcerpts(slide.originalXml)
-    if (JSON.stringify(excerpts) !== JSON.stringify(slideSourceExcerpts(trustedLedger, page)))
+    if (JSON.stringify(excerpts) !== JSON.stringify(expectedPageSources.get(page.id)))
       throw new SceneCompileError('SOURCE_READBACK_FAILED', page.id)
-    const expectedNotes = (page.notes.text + (sources ? '\n\n' + sources : '')).replace(/\n+$/, '')
-    if (getSlideNotes(reopened.archive, slide.path) !== expectedNotes)
+    if (getSlideNotes(reopened.archive, slide.path) !== expectedPageNotes.get(page.id))
       throw new SceneCompileError('NOTES_READBACK_FAILED', page.id)
     for (const element of page.elements) {
       const mapping = objectMap.find((m) => m.slideId === page.id && m.semanticId === element.id)!
@@ -1102,6 +1265,10 @@ export async function compileSceneNative(
         slide.elements.find((e) => matchesElementRef(e, mapping.nativeId)),
         `Object lost after serialization: ${element.id}`,
       )
+      const templatePage = geometry?.pages[index]
+      const paintedBounds = templatePage ? templateElementBounds(native) : undefined
+      if (templatePage && paintedBounds)
+        assertTemplateBounds(page.id, element.id, paintedBounds, templatePage.safeArea)
       if (
         element.type === 'text' &&
         nativeText(native) !== element.runs.map((r) => r.text).join('')
@@ -1217,7 +1384,7 @@ export async function compileSceneNative(
         'NATIVE_READBACK_FAILED',
         `Animation count mismatch on ${page.id}: expected ${expectedAnims.length}, got ${actualAnims.length}`,
       )
-    const directionalEffects = new Set(['flyIn', 'flyOut', 'wipe', 'wipeOut'])
+
     for (const [animIdx, expected] of expectedAnims.entries()) {
       const actual = actualAnims[animIdx]!
       const mapping = objectMap.find((m) => m.slideId === page.id && m.semanticId === expected.elementId)
@@ -1316,7 +1483,7 @@ export async function compileSceneNative(
       pixelRender: 'not-run',
       visualReview: 'not-run',
       fontMeasurement: deps.metrics ? 'host-provided' : 'heuristic',
-      preservedParts: base ? 'passed' : 'not-applicable',
+      preservedParts: base || template ? 'passed' : 'not-applicable',
     },
   }
 }

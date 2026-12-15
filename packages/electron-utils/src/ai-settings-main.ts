@@ -48,7 +48,7 @@ function readSettingsBytes(path: string): Buffer | null {
   try { descriptor = openSync(path, 'r') }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-    throw new Error('Unable to open AI settings')
+    throw new Error('Unable to open AI settings', { cause: error })
   }
   try {
     const info = fstatSync(descriptor)

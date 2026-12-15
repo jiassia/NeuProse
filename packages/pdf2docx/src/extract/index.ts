@@ -1637,6 +1637,7 @@ export function renderPageRegionPng(
   page: number,
   region: Rect,
   scale: number,
+  dpi?: number,
 ): PageRender | null {
   const pageWidthPt = m._FPDF_GetPageWidthF(page)
   const pageHeightPt = m._FPDF_GetPageHeightF(page)
@@ -1660,7 +1661,7 @@ export function renderPageRegionPng(
     const px = bitmapToRgba(m, bitmap)
     if (!px) return null
     return {
-      data: encodeRgbaPng(px.rgba, px.width, px.height),
+      data: encodeRgbaPng(px.rgba, px.width, px.height, dpi),
       mime: 'image/png',
       pixelWidth: px.width,
       pixelHeight: px.height,

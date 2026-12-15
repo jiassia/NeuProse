@@ -1,3 +1,4 @@
+import type { AgentToolArgumentProjection } from '@neuprose/ui'
 import type { DeckProgressEvent, PageProgressItem, PageProgressStatus } from './slides-skill'
 import type { StringKey, TFunc } from '../i18n/locale'
 
@@ -67,31 +68,6 @@ export interface SubagentProgressSummary {
   pageIndex?: number
 }
 
-export const ROUTE_A_STAGES = [
-  'intake',
-  'outline',
-  'slide-plan',
-  'style-directions',
-  'native-specimen',
-  'compile',
-  'qa-repair',
-  'notes',
-  'publish-save',
-] as const
-
-export const ROUTE_B_STAGES = [
-  'intake',
-  'outline',
-  'style-directions',
-  'style-sample',
-  'full-deck-images',
-  'refine',
-  'confirm',
-  'convert',
-  'qa',
-  'publish-save',
-] as const
-
 const STAGE_LABEL_KEYS: Record<string, StringKey> = {
   intake: 'aiPipelineStageIntake',
   outline: 'aiPipelineStageOutline',
@@ -111,6 +87,7 @@ const STAGE_LABEL_KEYS: Record<string, StringKey> = {
 }
 
 export interface DeckProgressSnapshot {
+  streamLabelKey?: StringKey
   style?: { label: string; status: StageStatus; summary: string }
   plan?: { label: string; done: number; total: number; status: StageStatus; summary: string }
   images?: { label: string; done: number; total: number; status: StageStatus; summary: string }
@@ -308,25 +285,10 @@ function deriveDualRouteProgressView(
 
   const failed = doneOutcome === 'failed'
   const cancelled = doneOutcome === 'cancelled'
-  const canonicalKeys =
-    route === 'image-guided'
-      ? ROUTE_B_STAGES
-      : route === 'native'
-        ? ROUTE_A_STAGES
-        : stages.map((s) => s.key)
-
-  const byKey = new Map(stages.map((s) => [s.key, s]))
-  const orderedKeys: string[] = [...canonicalKeys]
-  for (const s of stages) {
-    if (!orderedKeys.includes(s.key)) orderedKeys.push(s.key)
-  }
-
-  const steps: DeckProgressStepView[] = orderedKeys.map((key) => {
-    const raw = byKey.get(key)
-    const label = getStageDisplayLabel(key, t, raw?.label)
-    if (!raw) {
-      return { key, label, stepStatus: 'pending' }
-    }
+  // Only the producer knows which stages exist and in what order.
+  const steps: DeckProgressStepView[] = stages.map((raw) => {
+    const { key } = raw
+    const label = getStageDisplayLabel(key, t, raw.label)
     let stepStatus = mapPipelineStatus(raw.status)
     if (cancelled && (stepStatus === 'running' || stepStatus === 'waiting-user')) {
       stepStatus = 'stopped'
@@ -340,10 +302,7 @@ function deriveDualRouteProgressView(
           : undefined)
     return {
       key,
-      label:
-        stepStatus === 'done'
-          ? label
-          : summaryText || label,
+      label,
       stepStatus,
       ...(summaryText ? { summary: summaryText } : {}),
       ...(raw.detail ? { detail: raw.detail } : {}),
@@ -374,7 +333,6 @@ function deriveDualRouteProgressView(
   }
 
   const doneCount = steps.filter((s) => s.stepStatus === 'done').length
-  const completionRatio = steps.length > 0 ? doneCount / steps.length : 0
   const pageChips = buildPageChips(progress)
 
   return {
@@ -390,11 +348,15 @@ function deriveDualRouteProgressView(
     ...(styleDirections ? { styleDirections } : {}),
     ...(pageChips ? { pageChips } : {}),
     ...(subagents ? { subagents } : {}),
-    completionRatio,
+    ...(steps.length ? { completionRatio: doneCount / steps.length } : {}),
   }
 }
 
 export function deriveDeckProgressView(progress: DeckProgressSnapshot, t: TFunc): DeckProgressView {
+  if (progress.streamLabelKey && !progress.isDone && !progress.route && !progress.stages?.length &&
+      !progress.style && !progress.plan && !progress.images && !progress.pages) {
+    return { head: { text: t(progress.streamLabelKey), tone: 'running' }, steps: [] }
+  }
   if ((progress.stages && progress.stages.length > 0) || progress.route) {
     return deriveDualRouteProgressView(progress, t)
   }
@@ -464,4 +426,66 @@ export function deriveDeckProgressView(progress: DeckProgressSnapshot, t: TFunc)
     ...(progress.subagents ? { subagents: progress.subagents } : {}),
     ...(completionRatio !== undefined ? { completionRatio } : {}),
   }
+}
+
+type ToolPresentation = {
+  labelKey: StringKey
+  pendingPage?: boolean
+}
+
+export const TOOL_PRESENTATION: Readonly<Record<string, ToolPresentation>> = {
+  slides_apply_txn: { labelKey: 'appStreamEdit', pendingPage: true },
+  ppt_apply_ops: { labelKey: 'appStreamEdit', pendingPage: true },
+  ppt_patch_scene: { labelKey: 'appStreamEdit', pendingPage: true },
+  ppt_stage_scene_page: { labelKey: 'appStreamCompile', pendingPage: true },
+  ppt_assemble_scene_pages: { labelKey: 'appStreamCompile', pendingPage: true },
+  ppt_compile_scene: { labelKey: 'appStreamCompile', pendingPage: true },
+  draft_put_json: { labelKey: 'appStreamContent', pendingPage: true },
+  ppt_plan_design: { labelKey: 'appStreamDesign' },
+  ppt_propose_plan: { labelKey: 'appStreamOutline' },
+  ppt_register_plan: { labelKey: 'appStreamOutline' },
+  ppt_prepare_native_sample: { labelKey: 'appStreamSample' },
+  ppt_review_native_sample: { labelKey: 'appStreamSampleReview' },
+  ppt_measure_layout: { labelKey: 'appStreamMeasure' },
+  ppt_render: { labelKey: 'appStreamRender' },
+  ppt_show_image_preview: { labelKey: 'appStreamImagePreview' },
+  ppt_review_image_preview: { labelKey: 'appStreamImageReview' },
+  image_generate: { labelKey: 'appStreamImage' },
+  image2ppt: { labelKey: 'appStreamConvert' },
+  image2ppt_control: { labelKey: 'appStreamConvert' },
+  image2ppt_stage_page_proposal: { labelKey: 'appStreamConvert' },
+  ppt_publish_draft: { labelKey: 'appStreamPublish' },
+  ppt_finalize: { labelKey: 'appStreamFinalize' },
+}
+
+export function normalizeToolName(raw: string | undefined): string {
+  const lower = (raw ?? '').toLowerCase()
+  const idx = lower.lastIndexOf(':')
+  return idx >= 0 ? lower.slice(idx + 1) : lower
+}
+
+export function activeSlidesStream(streams: readonly AgentToolArgumentProjection[]) {
+  for (let i = streams.length - 1; i >= 0; i -= 1) {
+    const candidate = streams[i]!
+    if (candidate.status !== 'streaming') continue
+    if (Object.hasOwn(TOOL_PRESENTATION, normalizeToolName(candidate.toolName))) {
+      return candidate
+    }
+  }
+  return undefined
+}
+
+// Tool arguments describe current activity, not workflow stages or completion.
+export function mergeStreamsIntoProgressSnapshot(
+  prev: DeckProgressSnapshot | null,
+  streams: readonly AgentToolArgumentProjection[],
+): DeckProgressSnapshot | null {
+  const active = activeSlidesStream(streams)
+  if (!active) {
+    if (!prev?.streamLabelKey) return prev
+    const { streamLabelKey: _label, ...snapshot } = prev
+    return Object.keys(snapshot).length ? snapshot : null
+  }
+  const streamLabelKey = TOOL_PRESENTATION[normalizeToolName(active.toolName)]!.labelKey
+  return prev?.streamLabelKey === streamLabelKey ? prev : { ...prev, streamLabelKey }
 }

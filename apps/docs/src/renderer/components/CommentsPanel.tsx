@@ -1,6 +1,7 @@
 import {
   memo,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -56,11 +57,11 @@ function CommentHead({
   const name = c.author || unknownAuthor
   return (
     <div className="comment-card-head">
-      <span className="comment-avatar" style={{ background: authorInk(name) }}>
+      <span className="comment-avatar" aria-hidden="true" style={{ '--comment-ink': authorInk(name) } as React.CSSProperties}>
         {authorInitials(c)}
       </span>
       <span className="comment-meta">
-        <span className="comment-author">{name}</span>
+        <span className="comment-author" title={name}>{name}</span>
         {c.date && (
           <span className="comment-when" title={absoluteDate(c.date)}>
             {revWhen(c.date)}
@@ -163,14 +164,21 @@ export const CommentsPanel = memo(function CommentsPanel({
     if (composing) draftRef.current?.focus()
   }, [composing])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!menuId) return
+    const menu = paneRef.current?.querySelector<HTMLElement>('.comment-menu')
+    menu?.showPopover?.()
+    menu?.querySelector('button')?.focus({ preventScroll: true })
     const close = (e: Event) => {
       if (!(e.target instanceof Node) || !paneRef.current?.contains(e.target)) setMenuId(null)
       else if (!(e.target as Element).closest('.comment-menu, .comment-more')) setMenuId(null)
     }
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuId(null)
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        paneRef.current?.querySelector<HTMLButtonElement>('.comment-more[aria-expanded="true"]')?.focus({ preventScroll: true })
+        setMenuId(null)
+      }
     }
     document.addEventListener('pointerdown', close, true)
     document.addEventListener('keydown', onKey, true)
@@ -217,6 +225,7 @@ export const CommentsPanel = memo(function CommentsPanel({
         value={editDraft}
         onChange={(e) => setEditDraft(e.target.value)}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submitEdit()
           if (e.key === 'Escape') setEditingId(null)
         }}
@@ -262,13 +271,14 @@ export const CommentsPanel = memo(function CommentsPanel({
           aria-expanded={menuId === c.id}
           onClick={() => setMenuId((v) => (v === c.id ? null : c.id))}
         >
-          ⋯
+          <V2Icon name="more" size={16} />
         </button>
         {menuId === c.id && (
           <div
             className="comment-menu as-v2-menu"
             role="menu"
-            ref={(el) => el?.scrollIntoView?.({ block: 'nearest' })}
+            aria-label={t('appMoreActions')}
+            popover="manual"
           >
             <button
               type="button"
@@ -279,18 +289,20 @@ export const CommentsPanel = memo(function CommentsPanel({
                 startEdit(c)
               }}
             >
+              <V2Icon name="pencil" size={16} />
               {t(root ? 'appEditComment' : 'appEditReply')}
             </button>
             <button
               type="button"
               role="menuitem"
-              className="comment-card-del as-v2-menu-item"
+              className="comment-card-del as-v2-menu-item is-danger"
               onClick={() => {
                 setMenuId(null)
                 cancelEditIn(deleteIds)
                 onDelete(c.id)
               }}
             >
+              <V2Icon name="trash" size={16} />
               {deleteLabel}
             </button>
           </div>
@@ -365,7 +377,8 @@ export const CommentsPanel = memo(function CommentsPanel({
             value={replyDrafts[c.id] ?? ''}
             onChange={(e) => setReplyDrafts((d) => ({ ...d, [c.id]: e.target.value }))}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return
+              if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault()
                 submitReply(c.id)
               }
@@ -400,6 +413,7 @@ export const CommentsPanel = memo(function CommentsPanel({
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit()
               if (e.key === 'Escape') onCancelNew()
             }}

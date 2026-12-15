@@ -1,0 +1,10 @@
+tools/runtime/host.mjs text eol=lf
+tools/runtime/carrier.mjs text eol=lf
+tools/runtime/provider-compat.mjs text eol=lf
+tools/runtime/product-profile.json text eol=lf
+tools/runtime/owned-process-driver.ps1 text eol=lf
+tools/runtime/package-lock.json text eol=lf
+tools/runtime/node.exe -text
+apps/shell/resources/demo-research-workspace/LICENSE-DEMO.txt text eol=lf
+apps/shell/resources/demo-research-workspace/paper.pdf binary
+tools/ooxml-validate/validate-pptx.mjs text eol=lf

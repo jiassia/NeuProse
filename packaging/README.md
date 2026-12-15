@@ -9,6 +9,15 @@ binaries bit for bit.
 These files are provided as-is and are not exercised by CI; verify them on a
 real system before relying on them.
 
+## Product version and release labels
+
+Read the desktop product version from [`apps/shell/package.json`](../apps/shell/package.json).
+Use the full version for machine-facing package metadata, update feeds, artifact names
+and release tags. For example, format `1.2.0` as release tag `v1.2.0`; use **1.2** as
+the public title. Do not substitute a display label in artifact URLs or package
+manifests. A nonzero patch (such as `1.2.1`) and prerelease identifiers are not hidden
+in display labels. Historical files keep their original pins and checksums.
+
 ## Flatpak
 
 `flatpak/com.neuprose.app.json` installs the deb via the Flatpak `extra-data`

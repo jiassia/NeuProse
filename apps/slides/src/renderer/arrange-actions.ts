@@ -249,19 +249,12 @@ export async function rotateSelected(ctx: ActionCtx, deltaDeg: number): Promise<
     const b = node.box
     const deg = b.rotationDeg ?? 0
 
-    const vx = (b.flipH ? -1 : 1) * (b.w / 2)
-    const vy = (b.flipV ? -1 : 1) * (b.h / 2)
-    const orbit = (angleDeg: number) => {
-      const t = (angleDeg * Math.PI) / 180
-      return { x: vx * Math.cos(t) - vy * Math.sin(t), y: vx * Math.sin(t) + vy * Math.cos(t) }
-    }
-    const p0 = orbit(deg)
-    const p1 = orbit(deg + deltaDeg)
+    // DrawingML stores the unrotated box. The renderer already rotates about its center.
     items.push({
       sourceId: id,
       box: {
-        x: b.x + p0.x - p1.x,
-        y: b.y + p0.y - p1.y,
+        x: b.x,
+        y: b.y,
         w: b.w,
         h: b.h,
         rotationDeg: (((deg + deltaDeg) % 360) + 360) % 360,

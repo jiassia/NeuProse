@@ -30,6 +30,8 @@ function replaceLedgerFile(temporary: string, destination: string): void {
 }
 
 export class ControlLedger {
+  // Committed branches are immutable. Copy only the path being changed and
+  // clone caller-owned data at the boundary so a failed write needs no undo.
   private state: LedgerState
   private lockFd: number
   private closed=false
@@ -82,7 +84,7 @@ export class ControlLedger {
       this.flushFailed = false
     } catch (error) {
       try { unlinkSync(temporary) } catch (cleanupError) {
-        if ((cleanupError as NodeJS.ErrnoException).code !== 'ENOENT') throw new AggregateError([error, cleanupError], 'Control ledger commit failed and its temporary file could not be removed', { cause: error })
+        if ((cleanupError as NodeJS.ErrnoException).code !== 'ENOENT') throw new AggregateError([error, cleanupError], 'Control ledger commit failed and its temporary file could not be removed', { cause: cleanupError })
       }
       throw error
     }
@@ -115,29 +117,39 @@ export class ControlLedger {
     const active = Object.values(this.state.runs).find(run => sameConversationScope(run.scope, input.scope) && (run.dispatch==='unknown'||!['completed','partial','cancelled','interrupted','failed'].includes(run.status)))
     if (active) throw new RuntimeError('CONVERSATION_BUSY', 'Conversation already has an active or unresolved run')
     const run: RuntimeRun = { runId: randomUUID(), scope: structuredClone(input.scope), requestId: input.requestId, requestDigest: digest, engine: 'dsh', generation, entryChannel: input.entryChannel, admittedAt: new Date().toISOString(), outboxId: randomUUID(), dispatch: 'pending', status: 'queued',...(input.options?{options:structuredClone(input.options)}:{}) }
-    const next = structuredClone(this.state)
-    next.runs[run.runId] = run; next.keys[key] = run.runId
-
-    next.inputs??={};next.inputs[run.runId]={prompt:input.prompt,...(input.userPrompt !== undefined ? {userPrompt:input.userPrompt} : {}),...(input.options?{options:structuredClone(input.options)}:{}),...(input.scopeQuote?{scopeQuote:structuredClone(input.scopeQuote)}:{}),source:'host-request-outbox',capturedAt:run.admittedAt}
-    this.commit(next)
+    const admitted: RuntimeInput = {
+      prompt: input.prompt,
+      ...(input.userPrompt !== undefined ? { userPrompt: input.userPrompt } : {}),
+      ...(run.options ? { options: run.options } : {}),
+      ...(input.scopeQuote ? { scopeQuote: structuredClone(input.scopeQuote) } : {}),
+      source: 'host-request-outbox',
+      capturedAt: run.admittedAt,
+    }
+    this.commit({
+      ...this.state,
+      runs: { ...this.state.runs, [run.runId]: run },
+      keys: { ...this.state.keys, [key]: run.runId },
+      inputs: { ...this.state.inputs, [run.runId]: admitted },
+    })
     return { run: structuredClone(run), duplicate: false }
   }
-  get(scope: ConversationScope, runId: string): RuntimeRun {
+  private requireRun(scope: ConversationScope, runId: string): Readonly<RuntimeRun> {
     const run = this.state.runs[runId]
     if (!run || !sameConversationScope(run.scope, scope)) throw new RuntimeError('RUN_NOT_FOUND', 'Run does not belong to this conversation')
-    return structuredClone(run)
+    return run
+  }
+  get(scope: ConversationScope, runId: string): RuntimeRun {
+    return structuredClone(this.requireRun(scope, runId))
   }
   update(scope: ConversationScope, runId: string, patch: Partial<Pick<RuntimeRun, 'dispatch' | 'status' | 'sessionId' | 'upstreamMessageId' | 'error'>>): RuntimeRun {
-    this.get(scope, runId)
-    const next = structuredClone(this.state)
-    Object.assign(next.runs[runId]!, patch)
-    this.commit(next)
-    return structuredClone(next.runs[runId]!)
+    const run = { ...this.requireRun(scope, runId), ...structuredClone(patch) }
+    this.commit({ ...this.state, runs: { ...this.state.runs, [runId]: run } })
+    return structuredClone(run)
   }
   append(scope: ConversationScope, runId: string, kind: RuntimeEvent['kind'], payload: unknown): RuntimeEvent {
-    const run = this.get(scope, runId)
+    const run = this.requireRun(scope, runId)
     const sequence = this.state.sequence + 1
-    const event: RuntimeEvent = { eventId: randomUUID(), cursor: `${this.cursorPrefix(scope)}:${sequence}`, scope: run.scope, runId, kind, payload: structuredClone(payload), createdAt: new Date().toISOString() }
+    const event: RuntimeEvent = { eventId: randomUUID(), cursor: `${this.cursorPrefix(scope)}:${sequence}`, scope: structuredClone(run.scope), runId, kind, payload: structuredClone(payload), createdAt: new Date().toISOString() }
 
     const events = [...this.state.events, event]
     if (events.length > this.retainedEvents) events.splice(0, events.length - this.retainedEvents)
@@ -164,13 +176,22 @@ export class ControlLedger {
     return { events: structuredClone(events), highWater: this.watermark(scope), reset, runs: structuredClone(Object.values(this.state.runs).filter(run => sameConversationScope(run.scope, scope))) }
   }
   markInterrupted(): void {
-    const next = structuredClone(this.state)
-    for (const run of Object.values(next.runs)) if (!['completed','partial','cancelled','interrupted','failed'].includes(run.status)) { run.status = 'interrupted'; if (run.dispatch !== 'terminal') run.dispatch = 'unknown'; run.error = 'Host restarted; reconcile runtime acceptance and document receipts before continuing' }
-    this.commit(next)
+    let runs = this.state.runs
+    for (const [id, run] of Object.entries(this.state.runs)) {
+      if (['completed','partial','cancelled','interrupted','failed'].includes(run.status)) continue
+      if (runs === this.state.runs) runs = { ...runs }
+      runs[id] = {
+        ...run,
+        status: 'interrupted',
+        dispatch: run.dispatch === 'terminal' ? 'terminal' : 'unknown',
+        error: 'Host restarted; reconcile runtime acceptance and document receipts before continuing',
+      }
+    }
+    this.commit({ ...this.state, runs })
   }
   getControl<T>(collection:string,key:string):T|undefined{return structuredClone(this.state.control?.[collection]?.[key]) as T|undefined}
   getInput(scope:ConversationScope,runId:string):RuntimeInput{
-    this.get(scope,runId)
+    this.requireRun(scope,runId)
     const input=this.state.inputs?.[runId]
     if(!input)throw new RuntimeError('UNKNOWN_RESOURCE','Original task input is unavailable')
     return structuredClone(input)
@@ -183,10 +204,9 @@ export class ControlLedger {
     return this.getInput(scope,run.runId)
   }
   recordSteering(scope:ConversationScope,runId:string,messageId:string,text:string,scopeQuote?:RuntimeStartInput['scopeQuote']):void{
-    this.get(scope,runId)
-    const next=structuredClone(this.state);next.steeringInputs??=[]
-    next.steeringInputs.push({runId,messageId,text,...(scopeQuote?{scopeQuote:structuredClone(scopeQuote)}:{})})
-    this.commit(next)
+    this.requireRun(scope, runId)
+    const input = { runId, messageId, text, ...(scopeQuote ? { scopeQuote: structuredClone(scopeQuote) } : {}) }
+    this.commit({ ...this.state, steeringInputs: [...(this.state.steeringInputs ?? []), input] })
   }
   messageInputs(scope:ConversationScope):SteeringInput[]{
     assertScope(scope)
@@ -210,7 +230,8 @@ export class ControlLedger {
   putControl<T>(collection:string,key:string,value:T):void{
     if(!collection||!key||['__proto__','constructor','prototype'].includes(collection)||['__proto__','constructor','prototype'].includes(key))throw new RuntimeError('INVALID_ARGUMENT','Invalid control bucket key')
     requestHash(value)
-    const next=structuredClone(this.state);next.control??={};next.control[collection]??={};next.control[collection]![key]=structuredClone(value);this.commit(next)
+    const bucket = { ...this.state.control?.[collection], [key]: structuredClone(value) }
+    this.commit({ ...this.state, control: { ...this.state.control, [collection]: bucket } })
   }
   close(): void {
     if(this.closed)return

@@ -127,3 +127,46 @@ export function createAccessPolicy(sources: AccessPolicySources) {
 }
 
 export type AccessPolicy = ReturnType<typeof createAccessPolicy>
+
+export const hiddenSourceEntry = (name: string) =>
+  name.startsWith('.') || name.toLowerCase() === 'node_modules' || name.startsWith('~$')
+
+/** Bind only the saved document's parent, with a separate user-added folder grant.
+ * A document grant, task workspace or implicit save destination cannot authorize siblings. */
+export function bindDocumentFolder(
+  file: string,
+  sources: Required<Pick<AccessPolicySources, 'authorizedRoots' | 'documentPath'>>,
+  defaultSaveDirectory?: () => string,
+): (() => string) | undefined {
+  const directory = dirname(file)
+  const policy = createAccessPolicy({
+    authorizedRoots() {
+      const implicit = defaultSaveDirectory?.()
+      return sources.authorizedRoots().filter(root =>
+        (!implicit || key(resolve(root)) !== key(resolve(implicit))) && inside(root, directory))
+    },
+  })
+  function current() {
+    const live = sources.documentPath()
+    if (!live || key(resolve(live)) !== key(resolve(file)) || key(canonicalPath(file)) !== key(resolve(file)))
+      return undefined
+    const checked = policy.check(directory, 'read')
+    if (checked.grant.kind !== 'authorized-folder' || key(checked.path) !== key(resolve(directory))) return undefined
+    if (relative(checked.grant.root, directory).split(sep).some(hiddenSourceEntry)) return undefined
+    const stat = lstatSync(directory, { bigint: true })
+    return stat.isDirectory() && lstatSync(file).isFile() ? stat : undefined
+  }
+  try {
+    const initial = current()
+    if (!initial) return undefined
+    return () => {
+      const now = current()
+      if (!now || initial.dev !== now.dev || initial.ino !== now.ino)
+        throw new RuntimeError('CAPABILITY_DENIED', 'The document folder is no longer authorized.')
+      return directory
+    }
+  } catch {
+    // Missing or ungranted folders must not prevent ordinary editor tools from loading.
+    return undefined
+  }
+}

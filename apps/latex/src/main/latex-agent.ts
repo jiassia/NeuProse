@@ -145,6 +145,7 @@ function validPosition(value: unknown): value is number {
 }
 
 function validContextText(value: unknown): value is string {
+  // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
   return typeof value === 'string' && value.length > 0 && !/[\x00-\x1f\x7f]/.test(value)
 }
 

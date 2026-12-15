@@ -306,7 +306,7 @@ export async function captureAnnotatedSlidePng(
     const textW = ctx.measureText(labelText).width
     const badgeW = Math.max(26, Math.ceil(textW + 12))
     const badgeH = 20
-    let badgeX = Math.max(2, Math.min(widthPx - badgeW - 2, Math.round(bx)))
+    const badgeX = Math.max(2, Math.min(widthPx - badgeW - 2, Math.round(bx)))
     let badgeY = Math.max(2, Math.min(heightPx - badgeH - 2, Math.round(by)))
 
     for (let step = 0; step < 8; step++) {

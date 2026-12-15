@@ -20,6 +20,7 @@ export const galleryTw = {
   format: '排版',
   official: '公文排版',
   research: '通用期刊排版',
+  researchLimits: '內文使用 1.5 倍行距。此範本不對應特定期刊。',
   searchJournals: '搜尋期刊或範本',
   word: 'Word 規則可執行',
   coveragePartial: 'Word 部分覆蓋',

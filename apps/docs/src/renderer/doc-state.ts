@@ -21,6 +21,8 @@ export interface DocState {
   isBlank?: boolean
 
   encrypted?: boolean
+  sourcePreview?: true
+  evidenceOpen?: true
 }
 
 export function openedFileStartsDirty(result: { recovered?: boolean }): boolean {

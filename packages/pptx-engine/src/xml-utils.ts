@@ -25,7 +25,7 @@ export function decodeNumericCharRefs(text: string): string {
 // eslint-disable-next-line no-control-regex -- the forbidden chars are the subject
 const XML_INVALID_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|\p{Cs}/gu
 
-function sanitizeXmlChars(text: string): string {
+export function sanitizeXmlChars(text: string): string {
   XML_INVALID_CHARS.lastIndex = 0
   if (!XML_INVALID_CHARS.test(text)) return text
   XML_INVALID_CHARS.lastIndex = 0

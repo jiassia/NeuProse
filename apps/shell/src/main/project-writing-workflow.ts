@@ -12,6 +12,7 @@ const hash = (data: Buffer | string) => createHash('sha256').update(data).digest
 const marker = /\n\n<!-- neuprose-workflow-v1 ([a-f0-9]{64}) ([a-f0-9]{64}) -->\n$/
 const invalid = (message: string): never => { throw new RuntimeError('INVALID_ARGUMENT', message) }
 const visibleRelative = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 240 &&
+  // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
   value.split('/').every(part => part && !part.startsWith('.') && !part.startsWith('~$') && !/[<>:"|?*\\\x00-\x1f]/.test(part) && !/[. ]$/.test(part))
 const key = (path: string) => path.normalize('NFC').toLowerCase()
 

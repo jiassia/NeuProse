@@ -11,10 +11,12 @@ import {
   type Stats,
 } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import JSZip from 'jszip'
 
 export const SKILL_NAME = 'neuprose'
+export const ACADEMIC_SKILL_NAME = 'neuprose-ppt'
+export type BundledSkillName = typeof SKILL_NAME | typeof ACADEMIC_SKILL_NAME
 
 export const LEDGER_KEY = 'agentSkillInstalls'
 
@@ -268,6 +270,7 @@ export function ledgerFromSettings(settings: Record<string, unknown>): SkillLedg
 }
 
 export interface BundledSkill {
+  name?: BundledSkillName
   bytes: Uint8Array
   text: string
   version: string
@@ -277,11 +280,14 @@ export interface BundledSkill {
 export function bundledSkillFrom(bytes: Uint8Array): BundledSkill {
   const text = Buffer.from(bytes).toString('utf-8')
   const fm = parseSkillFrontmatter(text)
-  return { bytes, text, version: fm?.version ?? '0.0.0', sha256: sha256(bytes) }
+  return {
+    bytes, text, version: fm?.version ?? '0.0.0', sha256: sha256(bytes),
+    ...(fm?.name === ACADEMIC_SKILL_NAME ? { name: ACADEMIC_SKILL_NAME } : {}),
+  }
 }
 
-export function skillFilePath(skillsDir: string): string {
-  return join(skillsDir, SKILL_NAME, 'SKILL.md')
+export function skillFilePath(skillsDir: string, name: BundledSkillName = SKILL_NAME): string {
+  return join(skillsDir, name, 'SKILL.md')
 }
 
 export function readInstallState(
@@ -289,8 +295,9 @@ export function readInstallState(
   bundled: BundledSkill,
   ledger: SkillLedger,
 ): SkillInstallState {
-  const path = skillFilePath(skillsDir)
-  const dir = join(skillsDir, SKILL_NAME)
+  const name = bundled.name ?? SKILL_NAME
+  const path = skillFilePath(skillsDir, name)
+  const dir = dirname(path)
   if (!existsSync(dir)) return { status: 'missing', path }
   let text: string
   try {
@@ -299,7 +306,7 @@ export function readInstallState(
     return { status: 'occupied', path }
   }
   const fm = parseSkillFrontmatter(text)
-  if (!fm || fm.name !== SKILL_NAME) return { status: 'occupied', path }
+  if (!fm || fm.name !== name) return { status: 'occupied', path }
   const installedVersion = fm.version
   const cmp = compareVersions(installedVersion, bundled.version)
   if (cmp > 0) return { status: 'newer', path, installedVersion }
@@ -317,7 +324,11 @@ export function installSkill(
   ledger: SkillLedger,
   channel: LedgerEntry['channel'] = 'app',
 ): string {
-  const path = skillFilePath(skillsDir)
+  const path = skillFilePath(skillsDir, bundled.name)
+  const dir = dirname(path)
+  if (bundled.name === ACADEMIC_SKILL_NAME && lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error(dir + ' is a symlink. Choose another skills directory.')
+  }
   let existing: Stats | undefined
   try {
     existing = lstatSync(path)
@@ -325,7 +336,7 @@ export function installSkill(
   if (existing?.isSymbolicLink()) {
     throw new Error(`${path} is a symlink; refusing to overwrite whatever it points at`)
   }
-  mkdirSync(join(skillsDir, SKILL_NAME), { recursive: true })
+  mkdirSync(dir, { recursive: true })
   writeFileSync(path, bundled.bytes)
   ledger[path] = {
     version: bundled.version,

@@ -20,7 +20,7 @@ interface Part {
 }
 
 const notePattern = /^ {0,3}\[\^([^\]\s]+)\]:/
-const linkPattern = /(?<!\\)(!?\[[^\[\]\n]*(?:\\\][^\[\]\n]*)*\]\()(<[^<>\n]+>|[^()\s<>]*)(?=\s+(?:["']|\))|\))/g
+const linkPattern = /(?<!\\)(!?\[[^[\]\n]*(?:\\\][^[\]\n]*)*\]\()(<[^<>\n]+>|[^()\s<>]*)(?=\s+(?:["']|\))|\))/g
 const wikiPattern = /(?<!\\)(!?\[\[)([^|\]\n]+)(\|[^\]\n]+)?(\]\])/g
 const slug = (title: string) => title.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s_-]/gu, '').replace(/\s+/g, '-')
 const normalizeLabel = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase()
@@ -244,7 +244,7 @@ export function organizeMarkdown(
           if (!/^(?:[a-z][a-z\d+.+-]*:|\/\/)/i.test(item[1]!))
             issues.push({ path: source.path, kind: 'link', detail: item[1]! })
         }
-        const refs = mode === 'merge' ? value.replace(/(?<![\\[\]])(!?\[([^\[\]\n]+)\])(?:\[([^\]\n]*)\])?(?![\[(\]])/g,
+        const refs = mode === 'merge' ? value.replace(/(?<![\\[\]])(!?\[([^[\]\n]+)\])(?:\[([^\]\n]*)\])?(?![[(\]])/g,
           (matched, label: string, plain: string, ref?: string) => {
             const key = normalizeLabel(ref || plain)
             return source.references.has(key) ? label + '[' + number + '-' + key + ']' : matched

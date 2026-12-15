@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Dropdown, ModalDialog } from '@neuprose/ui'
+import { Dropdown, ModalDialog, tV3Panel } from '@neuprose/ui'
+import { ProjectPackageResult } from './ProjectPackageResult'
 import type { ContinuityCatalog, ContinuityImportResult } from '../../shared/project-continuity'
 import { useI18n } from './locale'
 import './project-dialog-fields.css'
@@ -53,14 +54,14 @@ export function ProjectContinuityDialog({ request, onClose, onOpen }: {
   const [savedPath, setSavedPath] = useState<string>()
   const [result, setResult] = useState<ContinuityImportResult>()
   const [busy, setBusy] = useState(true)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<'handoffReadFailed' | 'handoffLoadFailed' | 'packageWriteFailed' | 'conflict' | ''>('')
   const exporting = request.mode === 'export'
 
   useEffect(() => {
     let active = true
     void window.aiOffice.continuityCatalog(request.mode === 'export' ? request.root : undefined)
       .then(next => { if (active) setCatalog(next) })
-      .catch(reason => { if (active) setError(String(reason)) })
+      .catch(() => { if (active) setError('handoffLoadFailed') })
       .finally(() => { if (active) setBusy(false) })
     return () => { active = false }
   }, [request])
@@ -85,7 +86,8 @@ export function ProjectContinuityDialog({ request, onClose, onOpen }: {
         if (imported) setResult(imported)
       }
     } catch (reason) {
-      setError(String(reason))
+      setError(/EEXIST|already exists/i.test(String(reason)) ? 'conflict'
+        : result ? 'handoffLoadFailed' : exporting ? 'packageWriteFailed' : 'handoffReadFailed')
     } finally {
       setBusy(false)
     }
@@ -93,7 +95,7 @@ export function ProjectContinuityDialog({ request, onClose, onOpen }: {
 
   return <ModalDialog title={exporting ? labels.export : labels.import} size="sm" onClose={() => { if (!busy) onClose() }}
     footer={<>
-      <button type="button" className="as-v2-btn" disabled={busy} onClick={onClose}>{t('cancel')}</button>
+      <button type="button" className="as-v2-btn" disabled={busy} onClick={onClose}>{savedPath || result ? tV3Panel(lang, 'packageDone') : t('cancel')}</button>
       {savedPath
         ? <button type="button" className="as-v2-btn is-primary" onClick={() => void window.aiOffice.revealPath(savedPath)}>{t('revealInFolder')}</button>
         : <button type="button" className="as-v2-btn is-primary" disabled={busy || !selected} onClick={() => void submit()}>
@@ -101,7 +103,7 @@ export function ProjectContinuityDialog({ request, onClose, onOpen }: {
           </button>}
     </>}>
     <div className="continuity-fields">
-      {savedPath ? <p role="status">{savedPath}</p> : result ? <>
+      {savedPath ? <ProjectPackageResult path={savedPath} kind="handoffSaved" /> : result ? <>
         <p role="status">{result.workspace.directory}</p>
         {result.files.length > 0 && <ul className="modal-file-list">
           {result.files.map(file => <li key={file.originalPath} title={file.version}>
@@ -136,7 +138,7 @@ export function ProjectContinuityDialog({ request, onClose, onOpen }: {
           ]} />
       </div>}
       <p>{labels.local}</p>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{error === 'conflict' ? t('conflictTitle') : tV3Panel(lang, error)}</p>}
     </div>
   </ModalDialog>
 }

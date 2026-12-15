@@ -45,6 +45,7 @@ function selectedFiles(value: unknown, reference: boolean, requireVersion: boole
     if (!item || typeof item.path !== 'string' || !item.path.trim() || item.path.length > 4096) invalid('Select a workspace-relative file path.')
     const path = item.path.replaceAll('\\', '/')
     // The archive must extract to the same tree on every supported platform.
+    // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
     if (path.split('/').some((part: string) => !part || part.startsWith('.') || /[<>:"|?*\x00-\x1f]/.test(part) || /[. ]$/.test(part) || /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(part)))
       invalid('Unsupported delivery path: ' + path)
     if (requireVersion || item.version !== undefined) {
@@ -152,6 +153,10 @@ export async function prepareProjectDelivery(
       try { inspection = await inspect(path, loaded.bytes) }
       catch (error) {
         issues.push({ path, check: 'cannot-reopen', message: error instanceof Error ? error.message : String(error) })
+        continue
+      }
+      if (item.page !== undefined && inspection.format !== 'pdf') {
+        issues.push({ path, check: 'page-requires-pdf', message: 'Remove the page number from this non-PDF reference.' })
         continue
       }
       if (item.page !== undefined && (inspection.pages === undefined || item.page > inspection.pages)) {

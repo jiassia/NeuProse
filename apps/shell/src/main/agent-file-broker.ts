@@ -10,7 +10,6 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
-  readdirSync,
   readFileSync,
   renameSync,
   rmdirSync,
@@ -413,7 +412,7 @@ export function createFileBroker(options: FileBrokerOptions) {
         name: 'files_import',
         effect: 'write',
         description:
-          'Copy a file or folder from an authorized location (home-screen folders, the open document or its folder) into the task workspace so scripts can process it. Creates a new independent workspace copy; rejects existing destinations. Records the file version so files_commit can detect later external changes.',
+          'Copy a granted file or folder into the task workspace for script processing. Opening a document alone does not grant its folder. For source text prefer folder_read when available. Creates a new independent workspace copy; rejects existing destinations. Records the file version so files_commit can detect later external changes.',
         inputSchema: {
           type: 'object',
           additionalProperties: false,

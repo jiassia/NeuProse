@@ -46,6 +46,7 @@ import {
 import type { LazyWorkbookState, UniverRuntime } from './univer-state'
 import {
   clearVisualSelection,
+  queueChartReveal,
   type ChartEditData,
   type ChartVectorRead,
   type ShapeEditChanges,
@@ -148,6 +149,11 @@ function insertDemoChartFromSelection(
       ],
     })
     const receipt = ctx.adapterRef.current.apply(plan)
+    const chart = ctx.adapterRef.current
+      .getSnapshot()
+      .sheets.find((sheet) => sheet.id === worksheet.getSheetId())
+      ?.visuals?.at(-1)
+    if (chart?.kind === 'chart') queueChartReveal(runtime, workbook.getId(), chart.id)
     ctx.setRevision(receipt.revision)
     ctx.setPreview(null)
     ctx.queueDemoVisualInstall(runtime)
@@ -274,6 +280,7 @@ export async function handleInsertChart(
     },
   }
   pushVisualAddUndo(ctx, runtime, state, visual)
+  queueChartReveal(runtime, workbook.getId(), visual.id)
   ctx.setPendingEdits(journalSize(state.editJournal))
   queueCtxVisualInstall(ctx, runtime)
   ctx.setMessage(t('appChartInserted'))
@@ -356,6 +363,7 @@ export async function handleInsertPivotChart(
     },
   }
   pushVisualAddUndo(ctx, runtime, state, visual)
+  queueChartReveal(runtime, workbook.getId(), visual.id)
   ctx.setPendingEdits(journalSize(state.editJournal))
   queueCtxVisualInstall(ctx, runtime)
   ctx.setMessage(

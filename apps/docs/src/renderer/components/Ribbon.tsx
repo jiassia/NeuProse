@@ -793,7 +793,7 @@ function findNumIdOfKind(blocks: Block[], kind: 'bullet' | 'ordered'): string | 
 
 function keepDocumentFocus(e: ReactMouseEvent<HTMLDivElement>) {
   const target = e.target as HTMLElement
-  if (target.closest('input, select, textarea, [contenteditable="true"], .gs-dd')) return
+  if (target.closest('input, select, textarea, [contenteditable="true"], .gs-dd, .np-rg-trigger')) return
   if (target.closest('button')) e.preventDefault()
 }
 
@@ -2475,6 +2475,8 @@ function RibbonInner({
           <div className="file-tab-wrap">
             <button
               ref={fileButtonRef}
+              aria-expanded={dropdown === 'file'}
+              onMouseDown={e => e.stopPropagation()}
               className={`ribbon-tab ribbon-tab-file ${dropdown === 'file' ? 'open' : ''}`}
               onClick={() => setDropdown((v) => (v === 'file' ? null : 'file'))}
             >

@@ -20,10 +20,10 @@ export function htmlLang(lang: Lang): string {
   return HTML_LANGS[lang]
 }
 
-const RTL_LANGS: readonly string[] = ['ar', 'he']
+const UI_DIRECTION: Record<Lang, 'ltr' | 'rtl'> = { zh: 'ltr', 'zh-TW': 'ltr', en: 'ltr' }
 
 export function isRtlLang(lang: string | undefined | null): boolean {
-  return (RTL_LANGS as readonly string[]).includes(lang ?? '')
+  return UI_DIRECTION[normalizeLang(lang)] === 'rtl'
 }
 
 export function htmlDir(lang: string | undefined | null): 'rtl' | 'ltr' {

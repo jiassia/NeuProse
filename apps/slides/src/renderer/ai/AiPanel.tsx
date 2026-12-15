@@ -5,14 +5,11 @@ import {
   type AiScopeQuoteData,
   type UseAgentRuntimeOptions,
 } from '@neuprose/ui'
-import React, { useCallback } from 'react'
+import React, { useCallback, useEffect } from 'react'
 import type { RenderSlide } from '@neuprose/pptx-render'
 import type { AiSettings, AttachmentMeta } from '../../shared/ipc'
-import { type DeckProgressEvent } from './slides-skill'
-import type { DeckProgressSnapshot } from './deck-progress-view'
 import { type EditQueueItem } from './edit-queue'
 import { useI18n } from '../i18n/locale'
-import { DeckProgressCard } from './DeckProgressCard'
 import { publishSlidesStreams } from './SlidesStreamOverlay'
 
 interface AiPanelProps {
@@ -60,12 +57,6 @@ interface AiPanelProps {
   onPathChange?: (path: string) => void
 
   onBeforeRun?: () => Promise<void> | void
-
-  onDeckProgress?: (event: DeckProgressEvent | null) => void
-
-  deckProgressSnapshot?: DeckProgressSnapshot | null
-
-  onJumpToSlide?: (slideIndex: number) => void
 
   currentFilePath?: string | null
 
@@ -120,20 +111,17 @@ export function AiPanel(props: AiPanelProps): React.JSX.Element {
     [],
   )
 
-  const topBanner = props.deckProgressSnapshot ? (
-    <DeckProgressCard
-      snapshot={props.deckProgressSnapshot}
-      currentSlideIndex={props.current}
-      onJumpToSlide={props.onJumpToSlide}
-      t={t}
-    />
-  ) : undefined
+  useEffect(() => () => publishSlidesStreams([]), [])
 
   return (
     <div className="slides-ai-panel-shell">
       <AiV3RuntimePanel
         {...props}
-        topBanner={topBanner}
+        composerStart={props.deckEmpty ? {
+          heading: t('appDeckCreate'),
+          placeholder: t('appDeckGoal'),
+          starterScope: 'blankSlides',
+        } : undefined}
         presetPrompt={props.preset?.text}
         presetKey={props.preset?.nonce}
         autoRun={props.preset?.autoRun ?? false}

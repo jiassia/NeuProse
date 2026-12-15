@@ -88,7 +88,7 @@ const ghostField = StateField.define<GhostState>({
       if (effect.is(visibility)) {
         composing = effect.value.composing ?? composing
         blurred = effect.value.blurred ?? blurred
-        if (blurred) external = null
+        if (blurred || composing) external = null
       }
     }
     if (tr.annotation(pickedCompletion)) { external = null; dismissed = false }

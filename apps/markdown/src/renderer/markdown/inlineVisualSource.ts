@@ -2,6 +2,7 @@ import type { Editor } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { EditorState, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { ReplaceStep } from '@tiptap/pm/transform'
+import { HTML_COMMENT_TYPE } from '../editor/htmlComment'
 import { parseDocText, stripLegacyFencedDivs } from './docText'
 
 import { mapViewSelection } from './view-selection'
@@ -48,7 +49,8 @@ export function mapVisualSourcePosition(editor: Editor, source: string, state = 
   if (!editor.markdown || !state.selection.empty) return null
   const { $from } = state.selection
   const parent = $from.parent
-  if (!parent.isTextblock || !parent.textContent || parent.content.content.some(node => !node.isText)) return null
+  if (!parent.isTextblock || !parent.textContent ||
+      parent.content.content.some(node => !node.isText && node.type.name !== HTML_COMMENT_TYPE)) return null
   const envelope = parseDocText(source)
   if (stripLegacyFencedDivs(envelope.body) !== envelope.body) return null
   if (!matchesSource(editor, envelope.body, state.doc)) return null
@@ -92,19 +94,36 @@ export function preserveVisualTypingSource(editor: Editor, source: string, trans
       step.slice.content.childCount > 1 || (step.slice.content.childCount && !step.slice.content.firstChild?.isText)) return null
   const caret = transaction.before.resolve(step.from)
   if (!caret.parent.isTextblock || !caret.sameParent(transaction.before.resolve(step.to))) return null
-  const state = EditorState.create({ doc: transaction.before, selection: TextSelection.create(transaction.before, step.from) })
-  const mapping = mapVisualSourcePosition(editor, source, state, map)
-  if (!mapping) return null
   const inserted = step.slice.content.firstChild?.text ?? ''
   const removed = step.to - step.from
-  const next = insertSourceText(editor, mapping, inserted, transaction.doc, removed)
-  if (next === null) return null
-  return {
-    source: next,
-    map: map ? rebaseVerifiedSourceMapEdit(
-      map, mapping.body, transaction.before, transaction.doc, caret.index(0), mapping.bodyOffset, removed, inserted,
-    ) : null,
+  const apply = (mapping: VisualSourcePosition) => {
+    const next = insertSourceText(editor, mapping, inserted, transaction.doc, removed)
+    if (next === null) return null
+    return {
+      source: next,
+      map: map ? rebaseVerifiedSourceMapEdit(
+        map, mapping.body, transaction.before, transaction.doc, caret.index(0), mapping.bodyOffset, removed, inserted,
+      ) : null,
+    }
   }
+  if (map && removed > 0) {
+    const range = mapViewSelection(transaction.before, map, source, step, 'visual')
+    if (range) {
+      const { body, bom, frontmatter } = parseDocText(source)
+      const bodyStart = Number(bom) + frontmatter.length
+      // A selected mark may start after markup at the same visual position as unmarked text.
+      // Use both endpoints and accept only a replacement that reparses to the actual transaction.
+      const offsets = new Set([range.from - bodyStart, range.to - bodyStart - removed])
+      for (const bodyOffset of offsets) {
+        if (bodyOffset < 0 || bodyOffset + removed > body.length) continue
+        const verified = apply({ source, body, bodyOffset, rawOffset: rawOffsetForBody(source, bodyOffset), position: step.from })
+        if (verified) return verified
+      }
+    }
+  }
+  const state = EditorState.create({ doc: transaction.before, selection: TextSelection.create(transaction.before, step.from) })
+  const mapping = mapVisualSourcePosition(editor, source, state, map)
+  return mapping ? apply(mapping) : null
 }
 
 function insertSourceText(editor: Editor, mapping: VisualSourcePosition, text: string, expected: PmNode, removed = 0): string | null {

@@ -118,6 +118,7 @@ export interface HfDialogState {
 }
 
 export interface ChartDataDialogInit {
+  target: { slideIndex: number; sourceId: string }
   kind: string
   title: string
   categories: string[]

@@ -157,44 +157,10 @@ button {
   margin: 0;
   padding: var(--np-ribbon-bar-padding);
   gap: 6px;
-  border-radius: var(--as-radius-capsule);
 }
 
 .ribbon-tabs-spacer {
   flex: 1;
-}
-
-.app .ribbon .ribbon-tab {
-  height: 28px;
-  padding: 0 12px;
-  border-radius: var(--as-radius-capsule);
-  border-bottom: none;
-  font-size: var(--as-text-tab);
-  font-weight: 500;
-  color: var(--as-secondary);
-  transition:
-    background-color var(--as-motion-fast) var(--as-spring-ease),
-    color var(--as-motion-fast) var(--as-spring-ease),
-    box-shadow var(--as-motion-medium) var(--as-spring-ease),
-    transform var(--as-motion-fast) var(--as-spring-press);
-}
-
-.app .ribbon .ribbon-tab:hover:not(.active):not(:disabled) {
-  background: var(--as-ribbon-btn-hover);
-  color: var(--as-text);
-}
-
-.app .ribbon .ribbon-tab.active {
-  background: var(--as-ribbon-tab-active);
-  color: var(--as-text);
-  font-weight: 600;
-  border-color: var(--as-chrome-stroke);
-  box-shadow: var(--as-ribbon-tab-shadow);
-}
-
-.app .ribbon .ribbon-tab.active::after {
-  display: none;
-  content: none;
 }
 
 .app .ribbon .qa-btn {
@@ -202,23 +168,19 @@ button {
   height: 30px;
   border: none;
   background: transparent;
-  border-radius: var(--as-radius-capsule);
   color: var(--as-text);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition:
-    background-color var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
 }
 
 .app .ribbon .qa-btn:hover:not(:disabled) {
-  background: var(--as-ribbon-btn-hover);
+  background: var(--as-ribbon-tab-active);
 }
 
 .app .ribbon .qa-btn:active:not(:disabled) {
-  transform: scale(0.95);
+  background-color: var(--pressed);
 }
 
 .app .ribbon .qa-btn:disabled {
@@ -287,7 +249,6 @@ button {
   width: 30px;
   height: 30px;
   padding: 0;
-  border-radius: var(--as-radius-capsule);
   color: var(--as-text);
 }
 
@@ -304,36 +265,14 @@ button {
   margin: 0;
   padding: var(--np-ribbon-deck-padding);
   gap: 6px;
-  border-radius: var(--as-radius-card);
 }
 
 .app .ribbon .ribbon-group {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  background: var(--as-ribbon-island);
-  border: none;
-  border-radius: var(--as-radius-smallCard);
   padding: 4px 7px;
-  box-shadow: none;
-  flex-shrink: 0;
-  transition: background-color var(--as-motion-fast) var(--as-ease-exit);
 }
 
 .app .ribbon .ribbon-group + .ribbon-group::before {
-  content: '';
-  position: absolute;
   left: -3px;
-  top: 14%;
-  bottom: 16%;
-  width: 1px;
-  background: var(--as-ribbon-divider);
-  pointer-events: none;
-}
-
-.app .ribbon .ribbon-group:hover {
-  background: var(--as-ribbon-island-hover);
 }
 
 .app .ribbon .ribbon-group-items {
@@ -375,10 +314,6 @@ button {
   cursor: pointer;
   flex-shrink: 0;
   white-space: nowrap;
-  transition:
-    background-color var(--as-motion-fast) var(--as-ease-exit),
-    color var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
 }
 
 .app .ribbon .rb-big > span:last-child {
@@ -410,7 +345,7 @@ button {
 }
 
 .app .ribbon .rb-big:active:not(:disabled) {
-  transform: scale(0.96);
+  background-color: var(--pressed);
 }
 
 .app .ribbon .rb-big:disabled {
@@ -461,9 +396,7 @@ button {
   cursor: pointer;
   color: var(--as-text);
   white-space: nowrap;
-  transition:
-    background-color var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+  transition: background-color var(--as-motion-fast) var(--as-ease-exit);
 }
 
 .app .ribbon .rb-small > span {
@@ -495,9 +428,7 @@ button {
   cursor: pointer;
   color: var(--as-text);
   padding: 0 5px;
-  transition:
-    background-color var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+  transition: background-color var(--as-motion-fast) var(--as-ease-exit);
 }
 
 .rb-icon:hover:not(:disabled),
@@ -507,7 +438,7 @@ button {
 
 .rb-icon:active:not(:disabled),
 .app .ribbon .rb-icon:active:not(:disabled) {
-  transform: scale(0.95);
+  background-color: var(--pressed);
 }
 
 .rb-icon:disabled,
@@ -753,13 +684,11 @@ button {
   align-items: center;
   gap: var(--as-space-micro);
   padding: var(--as-menu-padding);
-  background: var(--as-glass-card);
-  backdrop-filter: var(--as-glass-blur-popover);
-  -webkit-backdrop-filter: var(--as-glass-blur-popover);
+  background: var(--as-surface);
   border: 1px solid var(--as-glass-border);
   border-radius: var(--as-radius-smallCard);
-  box-shadow: var(--as-shadow-popover);
-  transform: translateX(-50%);
+  box-shadow: var(--as-shadow-card);
+  translate: -50% 0;
   user-select: none;
   animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
 }
@@ -776,9 +705,7 @@ button {
   border-radius: var(--as-radius-field);
   color: var(--as-text);
   cursor: pointer;
-  transition:
-    background-color var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+  transition: background-color var(--as-motion-fast) var(--as-ease-exit);
 }
 
 .pdf-sel-popup button:hover:not(:disabled) {
@@ -786,7 +713,7 @@ button {
 }
 
 .pdf-sel-popup button:active:not(:disabled) {
-  transform: scale(0.96);
+  background-color: var(--pressed);
 }
 
 .pdf-sel-popup button.is-active {
@@ -856,8 +783,7 @@ button {
   white-space: nowrap;
   transition:
     background-color var(--as-motion-fast) var(--as-ease-exit),
-    color var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+    color var(--as-motion-fast) var(--as-ease-exit);
 }
 
 .pdf-del-popup button:has(> svg:only-child) {
@@ -875,7 +801,7 @@ button {
 }
 
 .pdf-del-popup button:active:not(:disabled) {
-  transform: scale(0.96);
+  background-color: var(--pressed);
 }
 
 .pdf-del-popup .pdf-del-popup-danger {
@@ -900,10 +826,8 @@ button {
   padding: 14px;
   border: 1px solid var(--as-glass-border);
   border-radius: var(--as-radius-smallCard);
-  background: var(--as-glass-card);
-  backdrop-filter: var(--as-glass-blur-popover);
-  -webkit-backdrop-filter: var(--as-glass-blur-popover);
-  box-shadow: var(--as-shadow-popover);
+  background: var(--as-surface);
+  box-shadow: var(--as-shadow-card);
   animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
 }
 
@@ -1038,12 +962,10 @@ button {
   align-items: center;
   gap: 4px;
   padding: var(--as-menu-padding);
-  background: var(--as-glass-card);
-  backdrop-filter: var(--as-glass-blur-popover);
-  -webkit-backdrop-filter: var(--as-glass-blur-popover);
+  background: var(--as-surface);
   border: 1px solid var(--as-glass-border);
   border-radius: var(--as-radius-smallCard);
-  box-shadow: var(--as-shadow-popover);
+  box-shadow: var(--as-shadow-card);
   animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
 }
 
@@ -1245,8 +1167,7 @@ button {
   line-height: 0;
   transition:
     border-color var(--as-motion-exit) var(--as-ease-exit),
-    box-shadow var(--as-motion-exit) var(--as-ease-exit),
-    transform var(--as-motion-exit) var(--as-spring-ease);
+    box-shadow var(--as-motion-fast) var(--as-spring-ease);
 }
 
 .pdf-thumb-box canvas {
@@ -1255,7 +1176,6 @@ button {
 
 .pdf-thumb:hover .pdf-thumb-box {
   border-color: var(--as-border);
-  transform: translateY(-1px);
 }
 
 .pdf-thumb-active .pdf-thumb-box {
@@ -1816,6 +1736,12 @@ button {
   background: var(--pdf-paper);
 }
 
+@media screen {
+  .pdf-form-input:focus {
+    box-shadow: inset 0 0 0 1px var(--as-focus-ring-strong);
+  }
+}
+
 .pdf-form-checkbox {
   position: absolute;
   box-sizing: border-box;
@@ -2114,7 +2040,7 @@ button {
   border: 1px solid var(--as-separator);
   border-top-width: 3px;
   border-radius: var(--as-radius-smallCard);
-  box-shadow: var(--as-shadow-card);
+  box-shadow: var(--as-shadow-island);
   font-size: var(--as-text-control);
   pointer-events: auto;
   cursor: pointer;
@@ -2126,13 +2052,27 @@ button {
 }
 
 .pdf-note-card:hover {
-  box-shadow: var(--as-shadow-popover);
+  box-shadow: var(--as-shadow-card);
 }
 
 .pdf-note-card-active {
   cursor: default;
   border-color: var(--as-action);
-  box-shadow: var(--as-shadow-popover);
+  box-shadow: var(--as-shadow-card);
+}
+
+.pdf-note-card-draft,
+.pdf-note-card-active .pdf-note-reply-box {
+  animation: pdf-note-enter var(--as-motion-medium) var(--as-ease-out);
+}
+
+@keyframes pdf-note-enter {
+  from {
+    opacity: 0.58;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .pdf-note-card-head {
@@ -2388,6 +2328,19 @@ button {
   min-width: 60px;
 }
 
+@media screen {
+  .pdf-textedit-editor .pdf-textedit-input:focus {
+    outline: 2px solid var(--as-focus-ring-strong);
+    outline-offset: 1px;
+  }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  .pdf-textedit-editor .pdf-textedit-input {
+    transition: outline-color var(--as-motion-fast) ease-out;
+  }
+}
+
 .pdf-editing-text .textLayer span:hover {
   cursor: text;
 }
@@ -2532,10 +2485,8 @@ button {
   padding: var(--as-menu-padding);
   border: 1px solid var(--as-glass-border);
   border-radius: var(--as-radius-smallCard);
-  background: var(--as-glass-card);
-  backdrop-filter: var(--as-glass-blur-popover);
-  -webkit-backdrop-filter: var(--as-glass-blur-popover);
-  box-shadow: var(--as-shadow-popover);
+  background: var(--as-surface);
+  box-shadow: var(--as-shadow-card);
   white-space: nowrap;
   animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
 }
@@ -2588,8 +2539,7 @@ button {
   cursor: pointer;
   transition:
     background-color var(--as-motion-fast) var(--as-ease-exit),
-    color var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+    color var(--as-motion-fast) var(--as-ease-exit);
 }
 
 .pdf-textedit-toggle-i {
@@ -2603,7 +2553,7 @@ button {
 }
 
 .pdf-textedit-toggle:active {
-  transform: scale(0.95);
+  background-color: var(--pressed);
 }
 
 .pdf-textedit-toggle.active {
@@ -2641,11 +2591,11 @@ button {
   border-radius: 50%;
   padding: 0;
   cursor: pointer;
-  transition: transform var(--as-motion-fast) var(--as-spring-press);
+  transition: border-color var(--as-motion-fast) var(--as-spring-ease);
 }
 
 .pdf-textedit-swatch:hover {
-  transform: scale(1.08);
+  border-color: var(--as-text);
 }
 
 .pdf-imgedit-layer {
@@ -3148,29 +3098,6 @@ button {
 
 .pdf-pwd-wrap input.invalid {
   border-color: var(--as-error);
-}
-
-.pdf-pwd-fld.has-error .pdf-pwd-wrap {
-  animation: pdf-pwd-shake var(--as-motion-sheet) var(--as-ease-exit);
-}
-
-@keyframes pdf-pwd-shake {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  20% {
-    transform: translateX(-6px);
-  }
-  40% {
-    transform: translateX(6px);
-  }
-  60% {
-    transform: translateX(-4px);
-  }
-  80% {
-    transform: translateX(4px);
-  }
 }
 
 .pdf-pwd-eye {
@@ -3701,7 +3628,7 @@ button {
 @keyframes as-pdf-hud-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.96);
+    transform: translateY(3px);
   }
   to {
     opacity: 1;
@@ -3721,13 +3648,11 @@ button {
   padding: 12px 14px;
   border-radius: var(--as-radius-card);
   border: 1px solid var(--as-chrome-rim);
-  background: var(--as-chrome-tint);
-  backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
-  -webkit-backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
-  box-shadow: var(--as-shadow-chrome);
+  background: var(--as-surface);
+  box-shadow: var(--as-shadow-card);
   pointer-events: none;
   font-size: var(--as-text-control);
-  animation: as-pdf-hud-in var(--as-motion-medium) var(--as-spring-snappy);
+  animation: as-pdf-hud-in var(--as-motion-medium) var(--as-spring-ease);
 }
 
 .pdf-stream-hud-header {
@@ -3744,7 +3669,6 @@ button {
   height: 7px;
   border-radius: 50%;
   background: var(--accent);
-  animation: pdfStreamPulse var(--as-motion-shimmer) ease-in-out infinite;
 }
 
 .pdf-stream-title {
@@ -3777,31 +3701,6 @@ button {
   vertical-align: -0.14em;
   background: var(--accent);
   box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 36%, transparent);
-  animation: pdfStreamBlink var(--as-motion-shimmer) ease-in-out infinite;
-}
-
-@keyframes pdfStreamPulse {
-  0%,
-  100% {
-    opacity: 0.45;
-    transform: scale(0.86);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes pdfStreamBlink {
-  0%,
-  100% {
-    opacity: 0.96;
-    transform: scaleY(1);
-  }
-  50% {
-    opacity: 0.28;
-    transform: scaleY(0.86);
-  }
 }
 
 .app .status-bar {
@@ -3925,8 +3824,19 @@ button {
   .pdf-stream-hud,
   .pdf-stream-dot,
   .pdf-stream-caret,
-  .pdf-pwd-fld.has-error .pdf-pwd-wrap {
+  .pdf-sel-popup,
+  .pdf-del-popup,
+  .pdf-textedit-bar,
+  .pdf-note-card-draft,
+  .pdf-note-card-active .pdf-note-reply-box {
     animation: none;
+  }
+  .pdf-thumb-box,
+  .pdf-textedit-swatch,
+  .pdf-note-card,
+  .pdf-note-card-close,
+  :is(.pdf-note-draft-box, .pdf-note-edit-box, .pdf-note-reply-box) textarea {
+    transition: none;
   }
 }
 

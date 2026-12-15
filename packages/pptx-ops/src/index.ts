@@ -1,3 +1,4 @@
+export { originalWordEquationRun } from './ops/equation-ops'
 export * from './ops'
 export { mapScriptOps } from './ops/script-map'
 export * from './edit-text'

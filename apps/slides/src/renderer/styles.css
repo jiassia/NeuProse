@@ -528,52 +528,11 @@ button {
   position-visibility: anchors-visible;
   z-index: 60;
   min-width: 210px;
-  background: var(--as-surface);
-  border: 1px solid var(--as-glass-border);
-  border-radius: var(--as-radius-smallCard);
-  box-shadow: var(--as-shadow-popover);
-  padding: var(--as-menu-padding);
 }
 
 .file-menu button {
-  display: flex;
   justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  width: 100%;
-  min-height: 28px;
-  border: none;
-  background: none;
-  padding: 4px 10px;
-  font-size: var(--as-text-control);
-  border-radius: var(--as-radius-field);
-  cursor: pointer;
-  color: var(--as-text);
-  transition:
-    background var(--as-motion-fast) ease,
-    color var(--as-motion-fast) ease;
-}
-
-.file-menu button:hover:not(:disabled) {
-  background: var(--as-action);
-  color: var(--as-on-action);
-}
-
-.file-menu button:hover:not(:disabled) .file-menu-key,
-.file-menu button:hover:not(:disabled) .as-v2-menu-shortcut {
-  color: inherit;
-  opacity: 0.85;
-}
-
-.file-menu button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.file-menu-key {
-  color: var(--as-secondary);
-  font-size: var(--as-text-caption);
-  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .ribbon-tabs-spacer {
@@ -737,10 +696,6 @@ button {
   color: var(--as-secondary);
 }
 
-.rb-big:hover:not(:disabled) .rb-big-icon {
-  background: var(--as-ribbon-btn-hover);
-}
-
 .rb-big:disabled {
   opacity: 0.4;
   cursor: default;
@@ -751,7 +706,7 @@ button {
 }
 
 .rb-big.active .rb-big-icon {
-  background: var(--as-selection);
+  color: var(--as-selection-text);
 }
 
 .rb-big .rb-big-icon {
@@ -1121,10 +1076,7 @@ body.vib .slide-list {
   position: relative;
   display: block;
   line-height: 0;
-  transition:
-    border-color var(--as-motion-fast) ease,
-    box-shadow var(--as-motion-fast) ease,
-    transform var(--as-motion-fast) var(--as-spring-ease);
+  transition: border-color var(--as-motion-fast) ease;
 }
 
 .thumb:hover {
@@ -1150,7 +1102,6 @@ body.vib .slide-list {
 
 .thumb.active {
   border-color: var(--as-action);
-  box-shadow: var(--as-shadow-focus-thumb);
 }
 
 .thumb-num {
@@ -1278,20 +1229,6 @@ body.vib .slide-list {
 
   justify-content: flex-start;
   align-items: flex-start;
-}
-
-.stage-wrap > .as-paper-merge {
-  position: absolute;
-  inset: 14px 20px;
-  border-radius: var(--as-radius-smallCard);
-  z-index: 4;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--as-motion-medium) ease;
-}
-
-.app-main:has(.ai-v3-stop-btn) .stage-wrap > .as-paper-merge {
-  opacity: 1;
 }
 
 .stage-wrap.stage-fits-viewport {
@@ -1491,7 +1428,8 @@ body.vib .slide-list {
   text-align: right;
 }
 
-.status-notes-btn {
+.status-notes-btn,
+.deck-layer-toggle {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1509,7 +1447,8 @@ body.vib .slide-list {
     color var(--as-motion-fast);
 }
 
-.status-notes-btn:hover {
+.status-notes-btn:hover,
+.deck-layer-toggle:enabled:hover {
   background: var(--slides-statusbar-hover);
 }
 
@@ -1774,8 +1713,6 @@ body.vib .slide-list {
   position: fixed;
   inset: 0;
   background: var(--as-scrim);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1828,6 +1765,17 @@ body.vib .slide-list {
   font-size: var(--as-text-caption);
   word-break: break-all;
   user-select: all;
+}
+
+/* Keep the glyphs, selection and insertion point fixed as the frame settles. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .slide-edit-frame {
+    animation: slide-edit-focus var(--as-motion-fast) var(--as-spring-ease);
+  }
+
+  @keyframes slide-edit-focus {
+    from { outline-color: transparent; }
+  }
 }
 
 .slide-text-editor [data-redact] {
@@ -1884,8 +1832,7 @@ body.vib .slide-list {
   cursor: pointer;
   transition:
     background var(--as-motion-fast) ease,
-    border-color var(--as-motion-fast) ease,
-    transform var(--as-motion-fast) var(--as-spring-press);
+    border-color var(--as-motion-fast) ease;
 }
 
 .modal-actions button:hover:not(:disabled) {
@@ -1894,7 +1841,7 @@ body.vib .slide-list {
 }
 
 .modal-actions button:active:not(:disabled) {
-  transform: scale(0.98);
+  opacity: 0.85;
 }
 
 .modal-actions button:focus-visible {
@@ -2365,10 +2312,6 @@ body.vib .slide-list {
   display: flex;
   gap: 6px;
   padding: 8px;
-  border: 1px solid var(--as-glass-border);
-  border-radius: var(--as-radius-smallCard);
-  background: var(--as-surface);
-  box-shadow: var(--as-shadow-popover);
 }
 
 .fp-gstops {
@@ -2490,10 +2433,6 @@ body.vib .slide-list {
   box-sizing: border-box;
   width: 184px;
   padding: 6px;
-  background: var(--as-surface);
-  border: 1px solid var(--as-glass-border);
-  border-radius: var(--as-radius-smallCard);
-  box-shadow: var(--as-shadow-popover);
 }
 
 .fp-shadowgal-group {
@@ -2841,35 +2780,39 @@ body.vib .slide-list {
 }
 
 .rb-menu {
-  display: flex;
-  flex-direction: column;
   min-width: 148px;
-  padding: var(--as-menu-padding);
 }
 
-.rb-menu button {
+/* A few size and format commands still render a plain button. */
+.rb-menu > button:where(:not(.as-v2-menu-item, .ctx-style-cell)),
+.rb-fill-menu .rbf-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 28px;
+  gap: var(--as-space-sm);
+  min-height: var(--as-menu-item-height);
+  width: 100%;
   border: none;
-  background: none;
-  text-align: left;
+  background: transparent;
+  text-align: start;
+  font-family: var(--as-font-ui);
   font-size: var(--as-text-control);
-  padding: 4px 10px;
+  line-height: 1.35;
+  padding: var(--as-space-xs) calc(var(--as-space-sm) + var(--as-space-micro));
   border-radius: var(--as-radius-field);
   cursor: pointer;
   color: var(--as-text);
+  transition: background-color var(--as-motion-fast) var(--as-ease-exit);
+}
+
+.rb-menu > button {
   white-space: nowrap;
-  transition:
-    background var(--as-motion-fast) ease,
-    color var(--as-motion-fast) ease;
 }
 
 .rb-menu-sep,
 .rb-menu-div {
   height: 1px;
-  margin: 4px 6px;
+  flex-shrink: 0;
+  margin: var(--as-space-xs) 0;
   background: var(--as-separator);
 }
 
@@ -2913,17 +2856,17 @@ body.vib .slide-list {
   border-radius: var(--as-radius-compact);
 }
 
-.rb-menu button:hover:not(:disabled) {
-  background: var(--as-action);
-  color: var(--as-on-action);
+.rb-menu > button:where(:not(.as-v2-menu-item, .ctx-style-cell)):hover:not(:disabled),
+.rb-fill-menu .rbf-row:is(:hover, :focus-visible):not(:disabled) {
+  background-color: var(--hover);
 }
 
-.rb-menu button:hover:not(:disabled) .rb-menu-glyph:not([class*='rb-anim-']),
-.rb-menu button:hover:not(:disabled) .rb-font-download-tag {
-  color: inherit;
+.rb-menu > button:where(:not(.as-v2-menu-item, .ctx-style-cell)):active:not(:disabled),
+.rb-fill-menu .rbf-row:active:not(:disabled) {
+  background-color: var(--pressed);
 }
 
-.rb-menu button:disabled {
+.rb-menu > button:where(:not(.as-v2-menu-item)):disabled {
   opacity: 0.4;
   cursor: default;
 }
@@ -2945,11 +2888,6 @@ body.vib .slide-list {
     --slides-popover-right;
   position-visibility: anchors-visible;
   z-index: 60;
-  background: var(--as-surface);
-  border: 1px solid var(--as-glass-border);
-  border-radius: var(--as-radius-smallCard);
-  box-shadow: var(--as-shadow-popover);
-  padding: 10px;
   box-sizing: border-box;
   max-width: calc(100vw - 16px);
   max-height: calc(100vh - 16px);
@@ -2965,8 +2903,40 @@ body.vib .slide-list {
   }
 }
 
-.rb-drop.rb-menu {
-  padding: var(--as-menu-padding);
+.fp-dir-pop,
+.fp-shadowgal-pop,
+.rb-drop.gcp-palette.rb-fill-menu,
+.rb-fill-menu .gcp-palette.rbf-flyout,
+.rb-drop:where(:not(.as-v2-menu, .gcp-palette, .rb-menu)) {
+  border: 1px solid var(--as-glass-edge);
+  border-radius: var(--as-radius-inspector);
+  background: var(--as-glass-fill);
+  backdrop-filter: var(--as-glass-filter);
+  box-shadow: var(--as-glass-shadow);
+}
+
+.rb-drop:where(:not(.as-v2-menu, .gcp-palette, .rb-menu)) {
+  padding: 10px;
+}
+
+/* SmartArt, chart and animation menus sit inside a positioned drop.
+   Paint a single surface and let the inner list keep its scroll limit. */
+.rb-drop:has(> .rb-menu.as-v2-menu) {
+  padding: 0;
+}
+
+.rb-drop > .rb-menu.as-v2-menu {
+  border: 0;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+/* Nested fixed pickers must stay anchored to the viewport. */
+.rb-drop:is(.rb-collapse-panel, .rb-para-drop) {
+  background-color: var(--as-surface);
+  backdrop-filter: none;
 }
 
 .rb-font-color {
@@ -3805,20 +3775,7 @@ body.vib .slide-list {
 }
 
 .ctx-menu {
-  position: fixed;
-  z-index: 1200;
   min-width: 192px;
-  background: var(--as-glass-card);
-  backdrop-filter: var(--as-glass-blur-popover);
-  -webkit-backdrop-filter: var(--as-glass-blur-popover);
-  border: 1px solid var(--as-glass-border);
-  border-radius: var(--as-radius-smallCard);
-  box-shadow: var(--as-shadow-popover);
-  padding: var(--as-menu-padding);
-  max-height: calc(100vh - 16px);
-  overflow-x: hidden;
-  overflow-y: auto;
-  animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
 }
 
 .shape-gallery-pop {
@@ -3826,85 +3783,18 @@ body.vib .slide-list {
 }
 
 .ctx-item {
-  display: flex;
-  justify-content: flex-start;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 28px;
-  border: none;
-  background: none;
-  padding: 4px 10px;
-  font-size: var(--as-text-control);
-  border-radius: var(--as-radius-field);
-  cursor: pointer;
-  color: var(--as-text);
   white-space: nowrap;
-  transition:
-    background var(--as-motion-fast) ease,
-    color var(--as-motion-fast) ease,
-    transform var(--as-motion-fast) var(--as-spring-press);
-}
-
-.ctx-item > .as-v2-menu-label {
-  flex: 1;
-  text-align: left;
-}
-
-.ctx-item:hover:not(:disabled),
-.ctx-item.ctx-sub-open:not(:disabled) {
-  background: var(--hover);
-  color: var(--as-text);
-}
-
-.ctx-item:active:not(:disabled) {
-  background: var(--pressed);
-  transform: scale(0.985);
-}
-
-.ctx-item:hover:not(:disabled) .ctx-hint,
-.ctx-item:hover:not(:disabled) .as-v2-menu-shortcut,
-.ctx-item:hover:not(:disabled) .as-v2-menu-sub-arrow {
-  color: var(--as-secondary);
-  opacity: 0.9;
-}
-
-.ctx-item:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.ctx-item.danger {
-  color: var(--color-error);
-}
-
-.ctx-item.danger:hover:not(:disabled) {
-  background: var(--slides-danger-bg);
-  color: var(--slides-ai-error);
-}
-
-.ctx-hint {
-  margin-left: auto;
-  color: var(--as-secondary);
-  font-size: var(--as-text-caption);
-  font-variant-numeric: tabular-nums;
-}
-
-.ctx-sep {
-  height: 1px;
-  background: var(--as-separator);
-  margin: 4px 6px;
 }
 
 .ctx-sub-host {
   position: relative;
 }
 
-.ctx-menu.ctx-submenu {
-  position: fixed;
-  z-index: 1210;
-  margin-left: 0;
-  overscroll-behavior: contain;
+.ctx-item > .as-v2-menu-sub-arrow {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: var(--as-secondary);
 }
 
 .ctx-swatches {
@@ -3990,33 +3880,10 @@ body.vib .slide-list {
   margin-top: 8px;
 }
 
-.rb-fill-menu.rb-fill-menu .rbf-row {
+.rb-fill-menu .rbf-row {
   position: relative;
-  display: flex;
-  align-items: center;
   box-sizing: border-box;
   min-width: 0;
-  width: 100%;
-  min-height: 28px;
-  padding: 4px 10px;
-  border: none;
-  border-radius: var(--as-radius-field);
-  background: none;
-  color: var(--as-text);
-  font-size: var(--as-text-control);
-  font-weight: 400;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.rb-fill-menu.rb-fill-menu .rbf-row:hover {
-  background: var(--as-action);
-  color: var(--as-on-action);
-}
-
-.rb-fill-menu.rb-fill-menu .rbf-row:hover .rbf-sub-caret {
-  color: inherit;
 }
 
 .rb-fill-menu .rbf-row input[type='color'] {
@@ -4079,7 +3946,7 @@ body.vib .slide-list {
   padding-bottom: 4px;
 }
 
-.rb-fill-menu.rb-fill-menu .rbf-row-sub {
+.rb-fill-menu .rbf-row-sub {
   justify-content: space-between;
 }
 
@@ -4089,16 +3956,13 @@ body.vib .slide-list {
   color: var(--as-secondary);
 }
 
-.rb-fill-menu .rbf-flyout {
+.rb-fill-menu .gcp-palette.rbf-flyout {
   position: fixed;
-  z-index: 1201;
+  z-index: 1210;
   max-height: calc(100vh - 16px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 10px;
-  background: var(--as-surface);
-  border: 1px solid var(--as-glass-border);
-  border-radius: var(--as-radius-smallCard);
-  box-shadow: var(--as-shadow-popover);
 }
 
 .rb-fill-menu .rbf-flyout .rbf-textures {
@@ -4129,10 +3993,6 @@ body.vib .slide-list {
 
 .rb-fill-menu .rbf-flyout .rbf-actions-top::before {
   display: none;
-}
-
-.rb-fill-menu.rb-fill-menu .rbf-flyout .rbf-row {
-  padding: 4px 10px;
 }
 
 .ink-overlay {
@@ -4259,31 +4119,7 @@ body.vib .slide-list {
 }
 
 .ink-pen-item {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 28px;
-  border: none;
-  background: none;
-  padding: 4px 10px;
-  border-radius: var(--as-radius-field);
-  cursor: pointer;
-  font-size: var(--as-text-control);
-  color: var(--as-text);
-  text-align: left;
   position: relative;
-}
-
-.ink-pen-item:not(:disabled):hover {
-  background: var(--as-action);
-  color: var(--as-on-action);
-}
-
-.ink-pen-item:disabled {
-  opacity: 0.4;
-  cursor: default;
 }
 
 .ink-pen-more {
@@ -4820,10 +4656,7 @@ body.vib .slide-list {
   cursor: pointer;
   line-height: 0;
   height: fit-content;
-  transition:
-    border-color var(--as-motion-fast) ease,
-    box-shadow var(--as-motion-fast) ease,
-    transform var(--as-motion-fast) var(--as-spring-ease);
+  transition: border-color var(--as-motion-fast) ease;
 }
 
 .sorter-item.dragging {
@@ -4849,7 +4682,6 @@ body.vib .slide-list {
 
 .sorter-item.active {
   border-color: var(--as-action);
-  box-shadow: var(--as-shadow-focus-thumb);
 }
 
 .sorter-num {
@@ -6078,12 +5910,6 @@ body.show-curtain::after {
   min-width: 188px;
 }
 
-.rb-menu-wide button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .rb-menu-glyph {
   display: inline-flex;
   width: 22px;
@@ -6146,7 +5972,6 @@ body.show-curtain::after {
 
 .zoom-dlg-item.selected {
   border-color: var(--as-action);
-  box-shadow: var(--as-shadow-focus-thumb);
 }
 
 .zoom-dlg-item:disabled {
@@ -7005,12 +6830,9 @@ body.show-curtain::after {
   min-height: 44px;
   margin: 8px 12px 6px;
   padding: 5px 14px;
-  background: var(--as-chrome-tint);
-  border: 1px solid var(--as-chrome-rim);
+  background: var(--as-surface);
+  border: 1px solid var(--as-separator);
   border-radius: var(--as-radius-capsule);
-  box-shadow: var(--as-shadow-chrome);
-  backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
-  -webkit-backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
   color: var(--as-text);
   flex-shrink: 0;
   -webkit-app-region: drag;
@@ -7090,11 +6912,6 @@ body.show-curtain::after {
   left: 0;
   z-index: 60;
   padding: 8px;
-  border: 1px solid var(--as-glass-border);
-  border-radius: var(--as-radius-smallCard);
-  background: var(--as-surface);
-  box-shadow: var(--as-shadow-popover);
-  color: var(--as-text);
 }
 
 .master-body {
@@ -7368,7 +7185,7 @@ body.show-curtain::after {
   position: fixed;
   top: 64px;
   left: 50%;
-  transform: translate(-50%, -8px);
+  transform: translate(-50%, -3px);
   z-index: 2000;
   display: flex;
   align-items: center;
@@ -7393,6 +7210,14 @@ body.show-curtain::after {
 .app-toast.show {
   opacity: 1;
   transform: translate(-50%, 0);
+  transition-duration: var(--as-motion-medium);
+}
+
+@starting-style {
+  .app-toast.show {
+    opacity: 0;
+    transform: translate(-50%, -3px);
+  }
 }
 
 .app-toast.error {
@@ -7561,59 +7386,44 @@ body.show-curtain::after {
   cursor: grabbing;
 }
 
-@keyframes as-slides-hud-in {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 10px) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0) scale(1);
-  }
-}
-
 @keyframes slidesSpinnerRotate {
   to {
     transform: rotate(360deg);
   }
 }
 
-@keyframes slidesHudBarSweep {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(260%);
-  }
-}
-
 .slides-stream-hud {
-  position: fixed;
+  position: absolute;
   left: 50%;
-  bottom: 42px;
+  bottom: 10px;
   transform: translateX(-50%);
-  z-index: 45;
-  width: min(400px, calc(100vw - 48px));
-  max-width: min(400px, calc(100vw - 48px));
-  padding: 12px 15px 14px;
+  z-index: 15;
+  width: min(400px, calc(100% - 28px));
+  box-sizing: border-box;
+  padding: 8px 12px;
   border-radius: var(--as-radius-card);
-  border: 1px solid var(--as-chrome-rim);
-  background: var(--as-chrome-tint);
-  backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
-  -webkit-backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
-  box-shadow: var(--as-shadow-popover);
+  border: 1px solid var(--as-separator);
+  background: var(--as-surface);
+  box-shadow: var(--as-shadow-card);
   pointer-events: none;
   overflow: hidden;
   font-size: var(--as-text-control);
-  animation: as-slides-hud-in var(--as-motion-medium) var(--as-spring-ease) both;
   transition:
-    opacity var(--as-motion-exit) var(--as-ease-exit),
-    transform var(--as-motion-exit) var(--as-ease-exit);
+    opacity var(--as-motion-medium) var(--as-spring-ease),
+    transform var(--as-motion-medium) var(--as-spring-ease);
+}
+
+@starting-style {
+  .slides-stream-hud {
+    opacity: 0;
+    transform: translate(-50%, 3px);
+  }
 }
 
 .slides-stream-hud.is-exiting {
   opacity: 0;
-  transform: translate(-50%, 6px);
+  transform: translate(-50%, 3px);
+  transition-duration: var(--as-motion-exit);
 }
 
 .slides-stream-hud-header {
@@ -7684,215 +7494,31 @@ body.show-curtain::after {
   border-radius: var(--as-radius-capsule);
   vertical-align: -0.14em;
   background: var(--as-action);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--as-action) 38%, transparent);
-  animation: slidesStreamGlow var(--as-motion-shimmer) ease-in-out infinite;
 }
 
-.slides-stream-bar {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 3px;
-  background: color-mix(in srgb, var(--as-action) 12%, transparent);
-  overflow: hidden;
+.app-main[data-preview] .ruler-track > .stage-wrap {
+  visibility: hidden;
 }
 
-.slides-stream-bar-glint {
-  display: block;
-  width: 38%;
-  height: 100%;
-  border-radius: var(--as-radius-capsule);
-  background: linear-gradient(
-    90deg,
-    transparent,
-    var(--as-action) 55%,
-    transparent
-  );
-  animation: slidesHudBarSweep var(--as-motion-shimmer) ease-in-out infinite;
+.app-main[data-preview] :is(.slide-list, .thumb-resizer, .outline-pane),
+.app-main[data-preview] .stage-col > :not(.ruler-track) {
+  display: none;
 }
 
-@keyframes slidesStreamPulse {
-  0%, 100% {
-    opacity: 0.45;
-  }
-  50% {
-    opacity: 1;
-  }
+.deck-layer-toggle[aria-pressed='true'] {
+  color: var(--as-action-text);
+  background: var(--as-selection);
 }
 
-@keyframes slidesStreamGlow {
-  0%, 100% {
-    opacity: 0.96;
-    transform: scaleY(1);
-  }
-  50% {
-    opacity: 0.28;
-    transform: scaleY(0.86);
-  }
+.deck-layer-toggle:disabled {
+  cursor: default;
+  background: transparent;
+  opacity: .55;
 }
 
-@keyframes slidesThumbInsert {
-  from {
-    opacity: 0;
-    transform: translateY(-6px) scaleY(0.82);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes slidesShimmerSweep {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(100%);
-  }
-}
-
-@keyframes slidesCanvasSheenSweep {
-  0% {
-    transform: translateX(-60%) skewX(-16deg);
-    opacity: 0;
-  }
-  25% {
-    opacity: 0.75;
-  }
-  75% {
-    opacity: 0.75;
-  }
-  100% {
-    transform: translateX(160%) skewX(-16deg);
-    opacity: 0;
-  }
-}
-
-@keyframes slidesRouteBVerticalReveal {
-  0% {
-    transform: translateY(-100%);
-    opacity: 0.85;
-  }
-  85% {
-    opacity: 0.55;
-  }
-  100% {
-    transform: translateY(100%);
-    opacity: 0;
-  }
-}
-
-@keyframes slidesStepperPulseRing {
-  0%, 100% {
-    transform: scale(0.85);
-    opacity: 0.55;
-  }
-  50% {
-    transform: scale(1.18);
-    opacity: 1;
-  }
-}
-
-.thumb.thumb-entering {
-  transform-origin: top center;
-  animation: slidesThumbInsert var(--as-motion-medium) var(--as-spring-ease) both;
-}
-
-.thumb-shimmer-skeleton {
-  position: relative;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: var(--as-space-sm);
-  padding: var(--as-space-md);
-  background: var(--as-surface-subtle);
-  border-radius: var(--as-radius-row);
-}
-
-.thumb-shimmer-skeleton::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--as-surface) 72%, transparent) 50%,
-    transparent 100%
-  );
-  animation: slidesShimmerSweep var(--as-motion-shimmer) ease-in-out infinite;
-}
-
-.thumb-shimmer-line {
-  display: block;
-  height: 8px;
-  border-radius: var(--as-radius-capsule);
-  background: var(--as-surface-inset);
-}
-
-.thumb-shimmer-line.is-title {
-  width: 68%;
-  height: 11px;
-}
-
-.thumb-shimmer-line.is-body {
-  width: 88%;
-}
-
-.thumb-shimmer-line.is-short {
-  width: 54%;
-}
-
-.slides-canvas-sheen {
-  position: absolute;
-  inset: 0;
-  z-index: 12;
-  pointer-events: none;
-  overflow: hidden;
-  border-radius: var(--as-radius-compact);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--as-action) 16%, transparent);
-}
-
-.slides-canvas-sheen::after {
-  content: '';
-  position: absolute;
-  top: -15%;
-  bottom: -15%;
-  left: 0;
-  width: 34%;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--as-action) 8%, var(--as-glass-specular)) 50%,
-    transparent 100%
-  );
-  animation: slidesCanvasSheenSweep var(--as-motion-shimmer) var(--as-spring-ease) infinite;
-}
-
-.slides-route-b-reveal {
-  position: absolute;
-  inset: 0;
-  z-index: 13;
-  pointer-events: none;
-  overflow: hidden;
-  border-radius: var(--as-radius-compact);
-}
-
-.slides-route-b-reveal::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--as-surface) 22%, transparent) 0%,
-    color-mix(in srgb, var(--as-action) 12%, transparent) 49%,
-    color-mix(in srgb, var(--as-surface) 44%, transparent) 50%,
-    color-mix(in srgb, var(--as-action) 26%, transparent) calc(50% + 3px),
-    transparent calc(52% + 3px),
-    transparent 100%
-  );
-  animation: slidesRouteBVerticalReveal var(--as-motion-shimmer) var(--as-spring-ease) infinite;
+@media (max-width: 900px) {
+  .status-right .deck-layer-toggle span { display: none; }
+  .status-right .deck-layer-toggle { margin: 0; }
 }
 
 .slides-ai-panel-shell {
@@ -7955,24 +7581,13 @@ body.show-curtain::after {
   outline: none;
 }
 
-@keyframes slidesProgressGlint {
-  0% {
-    transform: translateX(-120%);
-  }
-  100% {
-    transform: translateX(320%);
-  }
-}
-
 .slides-deck-progress-card {
   margin: var(--as-space-sm) var(--as-space-md) 0;
   border-radius: var(--as-radius-card);
   border: 1px solid var(--as-separator);
   background: var(--as-surface);
-  box-shadow: var(--as-shadow-card);
   overflow: hidden;
   flex-shrink: 0;
-  animation: nativeDraftSlideIn var(--as-motion-medium) var(--as-spring-ease) both;
 }
 
 .slides-progress-header {
@@ -8075,26 +7690,10 @@ body.show-curtain::after {
 }
 
 .slides-progress-fill {
-  position: relative;
   height: 100%;
   background: var(--as-action);
-  border-radius: 0 var(--as-radius-capsule) var(--as-radius-capsule) 0;
-  transition: width var(--as-motion-medium) var(--as-spring-ease);
-  overflow: hidden;
-}
-
-.slides-progress-fill.is-running::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  width: 35%;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    var(--as-glass-specular) 50%,
-    transparent
-  );
-  animation: slidesProgressGlint var(--as-motion-shimmer) ease-in-out infinite;
+  transform-origin: left;
+  transition: transform var(--as-motion-medium) var(--as-spring-ease);
 }
 
 .slides-progress-body {
@@ -8145,24 +7744,17 @@ body.show-curtain::after {
   transition:
     background var(--as-motion-fast) ease,
     border-color var(--as-motion-fast) ease,
-    color var(--as-motion-fast) ease,
-    transform var(--as-motion-fast) var(--as-spring-ease);
+    color var(--as-motion-fast) ease;
 }
 
 .slides-stepper-node:hover {
   border-color: var(--as-border);
   color: var(--as-text);
-  transform: translateY(-0.5px);
 }
 
 .slides-stepper-node:focus-visible {
   outline: 2px solid var(--as-focus);
   outline-offset: 1px;
-}
-
-.slides-stepper-node.is-selected {
-  border-color: var(--as-action);
-  box-shadow: 0 0 0 2px var(--as-focus-ring);
 }
 
 .slides-stepper-node.status-done {
@@ -8191,6 +7783,10 @@ body.show-curtain::after {
   border-color: color-mix(in srgb, var(--as-error) 36%, transparent);
 }
 
+.slides-stepper-node.is-selected {
+  border-color: var(--as-action);
+}
+
 .slides-stepper-icon {
   display: inline-flex;
   align-items: center;
@@ -8203,7 +7799,6 @@ body.show-curtain::after {
   border-radius: 50%;
   background: var(--as-action);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-action) 20%, transparent);
-  animation: slidesStepperPulseRing var(--as-motion-shimmer) ease-in-out infinite;
 }
 
 .slides-stepper-dot-pending {
@@ -8248,20 +7843,16 @@ body.show-curtain::after {
   cursor: pointer;
   transition:
     border-color var(--as-motion-fast) ease,
-    background var(--as-motion-fast) ease,
-    box-shadow var(--as-motion-fast) ease,
-    transform var(--as-motion-fast) var(--as-spring-ease);
+    background var(--as-motion-fast) ease;
 }
 
 .slides-style-card:hover {
   border-color: var(--as-action);
-  box-shadow: var(--as-shadow-island);
-  transform: translateY(-1px);
+  background: var(--as-hover);
 }
 
 .slides-style-card:active {
-  transform: scale(0.97);
-  transition: transform var(--as-motion-fast) var(--as-spring-press);
+  background: var(--pressed);
 }
 
 .slides-style-card:focus-visible {
@@ -8272,7 +7863,6 @@ body.show-curtain::after {
 .slides-style-card.is-selected {
   border-color: var(--as-action);
   background: var(--as-surface);
-  box-shadow: 0 0 0 2px var(--as-focus-ring);
 }
 
 .slides-style-mini-slide {
@@ -8470,14 +8060,12 @@ body.show-curtain::after {
   cursor: pointer;
   transition:
     border-color var(--as-motion-fast) ease,
-    background var(--as-motion-fast) ease,
-    transform var(--as-motion-fast) var(--as-spring-ease);
+    background var(--as-motion-fast) ease;
 }
 
 .slides-page-chip:hover {
   border-color: var(--as-border);
   background: var(--as-surface-subtle);
-  transform: translateY(-0.5px);
 }
 
 .slides-page-chip:focus-visible {
@@ -8489,7 +8077,6 @@ body.show-curtain::after {
   border-color: var(--as-action);
   background: var(--as-selection);
   color: var(--as-selection-text);
-  box-shadow: 0 0 0 2px var(--as-focus-ring);
 }
 
 .slides-page-chip.status-done {
@@ -8555,7 +8142,6 @@ body.show-curtain::after {
   height: 6px;
   border-radius: 50%;
   background: var(--as-action);
-  animation: slidesStepperPulseRing var(--as-motion-shimmer) ease-in-out infinite;
 }
 
 .slides-chip-dot-pending {
@@ -8596,40 +8182,16 @@ body.show-curtain::after {
 }
 
 .slides-subagent-dot.is-running {
-  animation: slidesStepperPulseRing var(--as-motion-shimmer) ease-in-out infinite;
+  outline: 2px solid var(--as-focus-ring);
 }
 
 .slides-subagent-meta {
   color: var(--as-secondary);
 }
 
-.slides-stream-stage-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--as-space-micro);
-  padding: 2px 8px;
-  border-radius: var(--as-radius-capsule);
-  background: var(--as-selection);
-  color: var(--as-selection-text);
-  font-size: var(--as-text-caption);
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .thumb.thumb-entering,
-  .thumb-shimmer-skeleton::after,
-  .slides-canvas-sheen::after,
-  .slides-route-b-reveal::after,
-  .slides-stepper-pulse,
   .slides-progress-spinner,
-  .slides-progress-fill.is-running::after,
-  .slides-stream-hud,
   .slides-stream-spinner,
-  .slides-stream-bar-glint,
-  .slides-stream-caret,
-  .slides-chip-dot-running,
-  .slides-subagent-dot.is-running,
   .tp-morph,
   .tp-fade,
   .tp-push,
@@ -8645,7 +8207,18 @@ body.show-curtain::after {
 
   .slides-stream-hud,
   .slides-stream-hud.is-exiting,
-  .slides-deck-progress-card,
+  .app-toast,
+  .app-toast.show,
+  .ctx-menu,
+  .ctx-item,
+  .modal-actions button,
+  .thumb,
+  .sorter-item,
+  .ai-dock .ai-panel-resizer::after,
+  .slides-stepper-node,
+  .slides-progress-toggle,
+  .slides-progress-fill,
+  .slides-outline-row,
   .slides-style-card,
   .slides-page-chip,
   .slides-subagent-pill {
@@ -8656,4 +8229,16 @@ body.show-curtain::after {
 @media (prefers-reduced-motion: reduce) {
   .autosave-knob,
   .autosave-knob::after { transition: none; }
+}
+
+.slide-evidence-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  color: var(--text);
+  background: var(--surface);
+  max-height: 5rem;
+  overflow: auto;
 }

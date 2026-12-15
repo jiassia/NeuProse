@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useDismissablePopover } from './popover-dismiss'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Search } from 'lucide-react'
 import { V2Icon, hasV2Icon, type V2IconName } from './v2-sprite'
 
 const VIEWPORT_MARGIN = 8
@@ -12,28 +12,43 @@ const MENU_MAX_WIDTH = 480
 const EXIT_FALLBACK_MS = 160
 const TYPEAHEAD_RESET_MS = 500
 
-function positionTopLayerMenu(pop: HTMLDivElement, anchor: HTMLButtonElement): void {
+function positionTopLayerMenu(pop: HTMLDivElement, anchor: HTMLElement): void {
   const rect = anchor.getBoundingClientRect()
   const zoom = pop.currentCSSZoom || 1
   const vh = window.innerHeight
   const vw = window.innerWidth
-  const above = Math.max(0, rect.top - VIEWPORT_MARGIN - MENU_GAP)
-  const below = Math.max(0, vh - rect.bottom - VIEWPORT_MARGIN - MENU_GAP)
+  // Prefer the dialog's own space. A small dialog can still use the
+  // viewport, so the trigger never squeezes the list down to a single row.
+  const container = anchor.closest('[data-menu-bounds], dialog, [role="dialog"], .as-v2-modal')
+  const dialog = container?.getBoundingClientRect()
+  const header = container?.querySelector('[data-menu-header]')?.getBoundingClientRect()
+  const inset = Math.max(dialog?.top ?? 0, header?.bottom ?? 0)
+  const fit = dialog && Math.max(rect.top - inset, dialog.bottom - rect.bottom) >= 160
+  const topEdge = Math.max(0, fit ? inset : 0) + VIEWPORT_MARGIN
+  const bottomEdge = Math.min(vh, fit ? dialog.bottom : vh) - VIEWPORT_MARGIN
+  const above = Math.max(0, rect.top - topEdge - MENU_GAP)
+  const below = Math.max(0, bottomEdge - rect.bottom - MENU_GAP)
   const safeWidth = Math.max(0, vw - VIEWPORT_MARGIN * 2)
   pop.style.maxWidth = `${Math.min(safeWidth, Math.max(rect.width, MENU_MAX_WIDTH)) / zoom}px`
   pop.style.minWidth = `${Math.min(rect.width, safeWidth) / zoom}px`
 
-  const list = pop.classList.contains('has-search')
-    ? pop.querySelector<HTMLElement>('.gs-dd-list')
-    : pop
-  const desiredHeight =
-    Math.min(
-      MENU_MAX_HEIGHT,
-      pop.offsetHeight + (list ? Math.max(0, list.scrollHeight - list.clientHeight) : 0),
-    ) * zoom
-  const opensDown = desiredHeight <= below || below >= above
+  const list = menuScroller(pop)
+  const frame = pop.offsetHeight - (list?.clientHeight ?? 0)
+  const desiredHeight = Math.min(MENU_MAX_HEIGHT, frame + (list?.scrollHeight ?? 0)) * zoom
+  // Filtering should not make the popup jump across the field mid-keystroke.
+  const previous = pop.dataset.placement
+  const keepSide = previous && (previous === 'bottom' ? below : above) >= Math.min(desiredHeight, 140 * zoom)
+  const opensDown = keepSide ? previous === 'bottom' : desiredHeight <= below || below >= above
   const room = opensDown ? below : above
-  pop.style.maxHeight = `${Math.min(MENU_MAX_HEIGHT, room / zoom)}px`
+  let limit = Math.min(MENU_MAX_HEIGHT, room / zoom)
+  const first = list?.firstElementChild as HTMLElement | null
+  const second = first?.nextElementSibling as HTMLElement | null
+  if (first && second && desiredHeight >= limit * zoom) {
+    const stride = second.offsetTop - first.offsetTop
+    const extra = limit - frame - first.offsetHeight
+    if (stride > 0 && extra > 0) limit -= extra % stride
+  }
+  pop.style.maxHeight = `${limit}px`
   const height = pop.offsetHeight * zoom
   const top = opensDown ? rect.bottom + MENU_GAP : rect.top - MENU_GAP - height
   const width = pop.offsetWidth * zoom
@@ -49,7 +64,7 @@ function positionTopLayerMenu(pop: HTMLDivElement, anchor: HTMLButtonElement): v
 }
 
 function menuScroller(pop: HTMLDivElement): HTMLElement | null {
-  return pop.classList.contains('has-search') ? pop.querySelector<HTMLElement>('.gs-dd-list') : pop
+  return pop.querySelector<HTMLElement>('.gs-dd-list')
 }
 
 /** Scrolls the menu so `active` sits in the middle of the list (used once, on open). */
@@ -63,7 +78,11 @@ function centerMenuOption(pop: HTMLDivElement, active: number): void {
   const box = item.getBoundingClientRect()
   const itemTop = (box.top - bounds.top) / scale - list.clientTop + list.scrollTop
   const itemHeight = box.height / scale
-  list.scrollTop = Math.max(0, itemTop - (list.clientHeight - itemHeight) / 2)
+  const first = list.firstElementChild as HTMLElement
+  const second = first.nextElementSibling as HTMLElement | null
+  const step = second ? second.offsetTop - first.offsetTop : 0
+  const offset = (list.clientHeight - itemHeight) / 2
+  list.scrollTop = Math.max(0, itemTop - (step > 0 ? Math.floor(offset / step) * step : offset))
 }
 
 function exitDurationMs(el: Element): number {
@@ -110,9 +129,7 @@ export function typeaheadIndex(
 function revealMenuOption(pop: HTMLDivElement, active: number): void {
   const item = pop.querySelectorAll<HTMLElement>('.gs-dd-item')[active]
   if (!item) return
-  const list = pop.classList.contains('has-search')
-    ? pop.querySelector<HTMLElement>('.gs-dd-list')
-    : pop
+  const list = menuScroller(pop)
   if (!list || list.scrollHeight <= list.clientHeight || !list.offsetHeight) return
   const bounds = list.getBoundingClientRect()
   const scale = bounds.height / list.offsetHeight
@@ -186,6 +203,23 @@ function renderDropdownIcon(icon: V2IconName | React.ReactNode): React.ReactNode
   return icon
 }
 
+type ComboInput = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'defaultValue' | 'onChange' | 'list'> & {
+  inputRef?: React.Ref<HTMLInputElement> | undefined
+}
+
+/** Free text and suggestions share one input. Picking commits a value;
+ * typing never implicitly selects the first match. */
+export function ComboBox({ value, suggestions, onValueChange, ...input }: ComboInput & {
+  value: string | number
+  suggestions: readonly (string | number)[]
+  onValueChange: (value: string) => void
+}): React.JSX.Element {
+  const options = useMemo(() => Array.from(new Set(suggestions.map(String).filter(Boolean)),
+    text => ({ value: text, label: text })), [suggestions])
+  return <Dropdown value={String(value)} options={options} onPick={onValueChange}
+    disabled={input.disabled} showCheck editable={{ ...input, onEdit: onValueChange }} />
+}
+
 export function Dropdown<K extends string>({
   value,
   options,
@@ -199,6 +233,7 @@ export function Dropdown<K extends string>({
   searchPlaceholder,
   showCheck,
   placeholder,
+  editable,
 }: {
   readonly value: K
   readonly options: ReadonlyArray<DropdownOption<K>>
@@ -217,6 +252,7 @@ export function Dropdown<K extends string>({
   readonly searchPlaceholder?: string | undefined
 
   readonly showCheck?: boolean | undefined
+  readonly editable?: ComboInput & { onEdit: (value: string) => void }
 
   /** Shown (muted) in the trigger when `value` matches no option. Defaults to the raw value. */
   readonly placeholder?: string | undefined
@@ -236,10 +272,13 @@ export function Dropdown<K extends string>({
   const triggerRef = useRef<HTMLButtonElement>(null)
   const useTopLayer =
     typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function'
+  const { inputRef, onEdit, ...inputProps } = editable ?? {}
+  const isEditable = !!editable
+  const canSuggest = isEditable && options.length > 0
   const all = options
   const visible = useMemo(
-    () => (searchPlaceholder && query.trim() ? filterOptions(all, query) : all),
-    [all, query, searchPlaceholder],
+    () => ((searchPlaceholder || canSuggest) && query.trim() ? filterOptions(all, query) : all),
+    [all, query, searchPlaceholder, canSuggest],
   )
   // Slot columns come from the full option list so filtering never shifts the labels sideways.
   const hasChecks = useMemo(
@@ -284,10 +323,13 @@ export function Dropdown<K extends string>({
     else pop.querySelectorAll('.gs-dd-item')[active]?.scrollIntoView?.({ block: 'nearest' })
   }, [open, active, useTopLayer, visible])
   useLayoutEffect(() => {
-    if (!open) return
     const pop = popRef.current
     if (!pop) return
-    const anchor = triggerRef.current
+    if (!open) {
+      delete pop.dataset.placement
+      return
+    }
+    const anchor = canSuggest ? wrapRef.current : triggerRef.current
     if (useTopLayer && anchor) {
       if (!pop.matches(':popover-open')) pop.showPopover()
       const reposition = () => positionTopLayerMenu(pop, anchor)
@@ -343,10 +385,11 @@ export function Dropdown<K extends string>({
     } else if (clampedRect.bottom > vh - VIEWPORT_MARGIN) {
       pop.style.top = `${Math.max(VIEWPORT_MARGIN, vh - clampedRect.height - VIEWPORT_MARGIN)}px`
     }
-  }, [open, useTopLayer, visible.length])
+  }, [open, useTopLayer, visible.length, canSuggest])
   useEffect(() => {
-    setActive((current) => reconcileActiveIndex(visible, current, value))
-  }, [visible, value])
+    if (isEditable && !visible.length) setOpen(false)
+    setActive((current) => isEditable && current < 0 ? -1 : reconcileActiveIndex(visible, current, value))
+  }, [visible, value, isEditable])
 
   const current = all.find((o) => o.value === value)
 
@@ -358,7 +401,7 @@ export function Dropdown<K extends string>({
     // selected option highlighted until the pointer actually moves.
     lastPointer.current = pointer ?? null
     const i = all.findIndex((o) => o.value === value)
-    setActive(reconcileActiveIndex(all, i, value))
+    setActive(editable && i < 0 ? -1 : reconcileActiveIndex(all, i, value))
     setNav(via)
     // Centre the selected option the first time a fresh menu lays out; reopening a menu that is
     // still fading out keeps its scroll position.
@@ -414,6 +457,23 @@ export function Dropdown<K extends string>({
   const typingAhead = () =>
     typeahead.current.text !== '' && Date.now() - typeahead.current.at <= TYPEAHEAD_RESET_MS
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
+    if (editable) {
+      if (!canSuggest) return
+      if (!open) {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+        openList('keyboard')
+        if (!current) setActive(e.key === 'ArrowDown' ? 0 : all.length - 1)
+        e.preventDefault()
+        e.stopPropagation()
+        return
+      }
+      if (e.key === 'Enter' && activeOption === null) {
+        setOpen(false)
+        return
+      }
+      if (!['ArrowDown', 'ArrowUp', 'Escape', 'Enter', 'PageUp', 'PageDown'].includes(e.key)) return
+    }
     if (!open) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') {
         e.preventDefault()
@@ -485,8 +545,51 @@ export function Dropdown<K extends string>({
   }
   const renderPop = open || closing
   return (
-    <span ref={wrapRef} className={`gs-dd${className ? ` ${className}` : ''}`}>
-      <button
+    <span ref={wrapRef} className={`gs-dd${editable ? ' gs-dd--editable' : ''}${className ? ` ${className}` : ''}`}>
+      {editable ? <>
+        <input
+          autoComplete="off"
+          {...inputProps}
+          ref={inputRef}
+          value={value}
+          role="combobox"
+          aria-autocomplete={canSuggest ? 'list' : undefined}
+          aria-expanded={open}
+          aria-controls={open ? listId : undefined}
+          aria-activedescendant={activeOption === null ? undefined : optionId(activeOption)}
+          onClick={(e) => {
+            editable.onClick?.(e)
+            if (!open && canSuggest && !e.defaultPrevented) openList('pointer', { x: e.clientX, y: e.clientY })
+          }}
+          onChange={(e) => {
+            const text = e.currentTarget.value
+            onEdit?.(text)
+            setQuery(text)
+            setActive(-1)
+            lastPointer.current = null
+            setOpen(canSuggest && filterOptions(all, text).length > 0)
+          }}
+          onKeyDown={(e) => {
+            onKeyDown(e)
+            if (!e.defaultPrevented && !e.nativeEvent.isComposing && e.keyCode !== 229) editable.onKeyDown?.(e)
+          }}
+          onBlur={(e) => {
+            editable.onBlur?.(e)
+            if (!wrapRef.current?.contains(e.relatedTarget as Node)) setOpen(false)
+          }}
+        />
+        {canSuggest && <span className="gs-dd-toggle" aria-hidden="true"
+          onMouseDown={e => e.preventDefault()}
+          onClick={e => {
+            e.preventDefault()
+            if (disabled) return
+            wrapRef.current?.querySelector('input')?.focus({ preventScroll: true })
+            if (open) setOpen(false)
+            else openList('pointer', { x: e.clientX, y: e.clientY })
+          }}>
+          <ChevronDown size={14} strokeWidth={1.8} />
+        </span>}
+      </> : <button
         type="button"
         ref={triggerRef}
         className="gs-dd-btn"
@@ -518,16 +621,17 @@ export function Dropdown<K extends string>({
           {current?.render ?? <span className="gs-dd-value-text">{triggerLabel}</span>}
         </span>
         <span className="gs-dd-caret" aria-hidden="true">
-          <ChevronDown size={12} strokeWidth={1.75} />
+          <ChevronDown size={14} strokeWidth={1.8} />
         </span>
-      </button>
+      </button>}
       {renderPop && (
         <div
           ref={popRef}
           className={`gs-dd-pop${searchPlaceholder ? ' has-search' : ''}${closing ? ' is-closing' : ''}`}
-          role={closing ? undefined : 'listbox'}
-          popover={useTopLayer ? 'manual' : undefined}
           id={closing ? undefined : listId}
+          role={closing ? undefined : 'listbox'}
+          aria-label={closing ? undefined : ariaLabel ?? editable?.['aria-label'] ?? searchPlaceholder ?? triggerLabel}
+          popover={useTopLayer ? 'manual' : undefined}
           data-nav={nav}
           aria-hidden={closing ? true : undefined}
           inert={closing}
@@ -540,27 +644,30 @@ export function Dropdown<K extends string>({
             setNav('pointer')
             const item = (e.target as Element).closest?.('.gs-dd-item')
             if (!item || !e.currentTarget.contains(item)) return
-            const index = [...e.currentTarget.querySelectorAll('.gs-dd-item')].indexOf(item)
+            const index = Number(item.getAttribute('data-index'))
             if (index >= 0 && !visible[index]?.disabled) setActive(index)
           }}
         >
           {searchPlaceholder && (
-            <input
-              ref={searchRef}
-              className="gs-dd-search"
-              type="text"
-              value={query}
-              placeholder={searchPlaceholder}
-              aria-label={searchPlaceholder}
-              aria-controls={open ? listId : undefined}
-              aria-activedescendant={activeOption === null ? undefined : optionId(activeOption)}
-              spellCheck={false}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={onKeyDown}
-              onBlur={(e) => {
-                if (!wrapRef.current?.contains(e.relatedTarget as Node)) setOpen(false)
-              }}
-            />
+            <div className="gs-dd-search-field">
+              <Search aria-hidden="true" size={14} strokeWidth={1.75} />
+              <input
+                ref={searchRef}
+                className="gs-dd-search"
+                type="text"
+                value={query}
+                placeholder={searchPlaceholder}
+                aria-label={searchPlaceholder}
+                aria-controls={open ? listId : undefined}
+                aria-activedescendant={activeOption === null ? undefined : optionId(activeOption)}
+                spellCheck={false}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={onKeyDown}
+                onBlur={(e) => {
+                  if (!wrapRef.current?.contains(e.relatedTarget as Node)) setOpen(false)
+                }}
+              />
+            </div>
           )}
           <div className="gs-dd-list">
             {visible.map((o, i) => {
@@ -577,6 +684,7 @@ export function Dropdown<K extends string>({
                   disabled={o.disabled}
                   aria-selected={closing ? undefined : isSelected}
                   aria-label={o.label}
+                  data-index={i}
                   data-value={o.value}
                   title={o.label}
                   className={`gs-dd-item${isSelected ? ' selected' : ''}${i === active && !o.disabled ? ' active' : ''}`}

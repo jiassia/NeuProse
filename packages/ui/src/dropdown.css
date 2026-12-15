@@ -1,6 +1,7 @@
 .gs-dd {
   position: relative;
   display: inline-flex;
+  min-width: 0;
   max-width: 100%;
   font-family: var(--as-font-ui);
 
@@ -21,6 +22,7 @@
   border: 1px solid var(--as-border);
   border-radius: var(--as-radius-field);
   background: var(--as-surface);
+  box-shadow: var(--as-shadow-chrome);
   color: var(--as-text);
   font-family: inherit;
   font-size: var(--as-text-control);
@@ -35,7 +37,7 @@
 
 .gs-dd-btn:hover:not(:disabled) {
   border-color: var(--border-hover);
-  background: var(--as-surface);
+  background-color: color-mix(in srgb, var(--as-mod-workspace-wash) 35%, var(--as-surface));
 }
 
 /* Pressed: tint over whatever fill the host gives the trigger instead of replacing it. */
@@ -43,10 +45,10 @@
   background-image: linear-gradient(var(--pressed), var(--pressed));
 }
 
-.gs-dd-btn:focus-visible,
-.gs-dd-btn[aria-expanded='true'] {
+.gs-dd-btn:focus-visible:not(:disabled),
+.gs-dd-btn[aria-expanded='true']:not(:disabled) {
   outline: none;
-  border-color: var(--as-accent);
+  border-color: var(--as-focus);
   box-shadow: 0 0 0 3px var(--as-focus-ring);
 }
 
@@ -91,13 +93,14 @@
   margin-inline-end: calc(var(--as-space-micro) * -1);
   color: var(--as-secondary);
   transition:
-    transform var(--as-motion-medium) var(--as-spring-ease),
+    transform var(--as-motion-medium) var(--as-ease-out),
     color var(--as-motion-fast) var(--as-ease-exit);
 }
 
 .gs-dd-btn:hover:not(:disabled) .gs-dd-caret,
-.gs-dd-btn[aria-expanded='true'] .gs-dd-caret {
-  color: var(--as-text);
+.gs-dd-btn[aria-expanded='true'] .gs-dd-caret,
+.gs-dd--editable input[aria-expanded='true'] + .gs-dd-toggle {
+  color: var(--as-action-text);
 }
 
 .gs-dd-btn[aria-expanded='true'] .gs-dd-caret {
@@ -118,6 +121,136 @@
   padding-inline: var(--as-space-md) calc(var(--as-space-sm) + var(--as-space-micro));
 }
 
+.gs-dd--editable {
+  min-width: 0;
+  align-items: center;
+}
+
+.gs-dd--editable > input {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 auto;
+}
+
+.gs-dd.gs-dd--editable > input[role='combobox'] {
+  padding-inline-end: 32px;
+}
+
+.gs-dd--editable > input[type='number'][role='combobox']::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+.gs-dd-toggle {
+  position: absolute;
+  inset-block: 2px;
+  inset-inline-end: 2px;
+  width: 28px;
+  display: grid;
+  place-items: center;
+  color: var(--as-secondary);
+  cursor: pointer;
+  border-radius: var(--as-radius-compact);
+  transition: background-color var(--as-motion-fast), color var(--as-motion-fast);
+}
+
+.gs-dd-toggle:hover {
+  background: var(--hover);
+  color: var(--as-text);
+}
+
+.gs-dd-toggle svg {
+  transition: transform var(--as-motion-medium) var(--as-ease-out);
+}
+
+.gs-dd--editable input[aria-expanded='true'] + .gs-dd-toggle svg {
+  transform: rotate(180deg);
+}
+
+.gs-dd--editable input:disabled + .gs-dd-toggle {
+  opacity: .4;
+  pointer-events: none;
+}
+
+/* The two menu types share a solid surface. Placement and scroll bounds
+   stay with each component, including compact menus in the agent panel. */
+.gs-dd-pop,
+.as-v2-menu[data-menu-level] {
+  background: var(--as-surface);
+  border: 1px solid var(--as-separator);
+  border-radius: var(--as-radius-smallCard);
+  box-shadow: var(--as-shadow-popover);
+  backdrop-filter: none;
+  scroll-padding-block: var(--as-menu-padding);
+}
+
+:is(.gs-dd-pop, .as-v2-menu):not(.is-closing, .as-pop-exit) {
+  transition-timing-function: var(--as-ease-out);
+}
+
+.as-v2-menu:where([data-menu-level]) {
+  min-width: min(184px, calc(100vw - 16px));
+}
+
+/* Keyboard position is on the active row, not the popover frame. */
+.as-v2-menu[data-menu-level]:focus:has(> .as-v2-menu-item.is-active) {
+  outline: none;
+}
+.as-v2-menu[data-menu-level]:focus-visible:not(:has(> .as-v2-menu-item.is-active)) {
+  outline: 2px solid var(--as-focus);
+  outline-offset: 1px;
+}
+
+.as-v2-menu > .as-v2-menu-header {
+  padding-block: 6px 4px;
+  color: var(--as-secondary-inset);
+  overflow-wrap: anywhere;
+}
+
+.as-v2-menu > .as-v2-menu-sep {
+  margin-inline: 6px;
+}
+
+.gs-dd-item,
+.as-v2-menu-item {
+  border-radius: var(--as-radius-compact);
+  transition: background-color var(--as-motion-fast) var(--as-ease-out),
+    color var(--as-motion-fast) var(--as-ease-out);
+}
+
+.as-v2-menu-item.is-open:not(:disabled):not(.is-danger),
+.as-v2-menu-item.is-active:not(:disabled):not(.is-danger) {
+  background-color: var(--as-mod-workspace-wash);
+}
+
+.as-v2-menu-item:is(.is-active, .is-open):not(:disabled):not(.is-danger):active {
+  background-color: var(--as-selection);
+}
+
+/* A resting pointer can sit on another row during keyboard navigation
+   or while travelling diagonally into a child panel. */
+.as-v2-menu[data-menu-level] > .as-v2-menu-item:hover:not(.is-active, .is-open, :disabled) {
+  background-color: transparent;
+}
+
+.as-v2-menu-item.is-open .as-v2-menu-submenu-arrow,
+.as-v2-menu-item[aria-checked='true']:not(.is-danger) .as-v2-menu-icon {
+  color: var(--as-action-text);
+}
+
+.as-v2-menu-item.is-open[data-opens-left] .as-v2-menu-submenu-arrow svg {
+  transform: rotate(180deg);
+}
+
+.as-v2-menu-item .as-v2-menu-shortcut,
+.gs-dd-item-shortcut {
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .gs-dd-pop {
   position: fixed;
   position-anchor: --gs-dd;
@@ -131,40 +264,7 @@
     flip-inline,
     flip-block flip-inline;
   position-visibility: anchors-visible;
-  z-index: 1200;
-  box-sizing: border-box;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  padding: var(--as-menu-padding);
-  margin: 0;
-  list-style: none;
-  border: 1px solid var(--as-glass-border);
-  border-radius: var(--as-radius-smallCard);
-  background: var(--as-glass-card);
-  backdrop-filter: var(--as-glass-blur-popover);
-  -webkit-backdrop-filter: var(--as-glass-blur-popover);
-  color: var(--as-text);
-  box-shadow: var(--as-shadow-popover);
-  display: flex;
-  flex-direction: column;
-  gap: var(--as-space-micro);
   transform-origin: top center;
-  opacity: 1;
-  transform: none;
-  /* Transitions rather than keyframes: a close interrupted by a reopen (or the reverse)
-     continues from its current frame instead of restarting. The component unmounts the
-     closing menu on a timer read from these durations, never on transitionend. */
-  transition:
-    opacity var(--as-motion-medium) var(--as-spring-ease),
-    transform var(--as-motion-medium) var(--as-spring-ease);
-}
-
-@starting-style {
-  .gs-dd-pop {
-    opacity: 0;
-    transform: scale(0.97);
-  }
 }
 
 .gs-dd-pop:popover-open {
@@ -175,53 +275,35 @@
   position-visibility: always;
 }
 
-.gs-dd-pop.is-closing {
-  opacity: 0;
-  transform: scale(0.985);
-  pointer-events: none;
-  transition:
-    opacity var(--as-motion-exit) var(--as-ease-exit),
-    transform var(--as-motion-exit) var(--as-ease-exit);
-}
-
-.gs-dd-pop::-webkit-scrollbar,
-.gs-dd-pop.has-search .gs-dd-list::-webkit-scrollbar {
+.gs-dd-pop .gs-dd-list::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
-.gs-dd-pop::-webkit-scrollbar-button,
-.gs-dd-pop.has-search .gs-dd-list::-webkit-scrollbar-button {
+.gs-dd-pop .gs-dd-list::-webkit-scrollbar-button {
   display: none;
   width: 0;
   height: 0;
 }
 
-.gs-dd-pop::-webkit-scrollbar-track,
-.gs-dd-pop.has-search .gs-dd-list::-webkit-scrollbar-track {
+.gs-dd-pop .gs-dd-list::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.gs-dd-pop::-webkit-scrollbar-thumb,
-.gs-dd-pop.has-search .gs-dd-list::-webkit-scrollbar-thumb {
+.gs-dd-pop .gs-dd-list::-webkit-scrollbar-thumb {
   background: var(--as-scrollbar-thumb);
   border-radius: var(--as-radius-capsule);
 }
 
-.gs-dd-pop::-webkit-scrollbar-thumb:hover,
-.gs-dd-pop.has-search .gs-dd-list::-webkit-scrollbar-thumb:hover {
+.gs-dd-pop .gs-dd-list::-webkit-scrollbar-thumb:hover {
   background: var(--as-scrollbar-thumb-hover);
 }
 
-.gs-dd-list {
-  display: contents;
-}
-
-.gs-dd-pop.has-search {
+.gs-dd .gs-dd-pop {
   overflow-y: hidden;
 }
 
-.gs-dd-pop.has-search .gs-dd-list {
+.gs-dd-pop .gs-dd-list {
   display: flex;
   flex-direction: column;
   gap: var(--as-space-micro);
@@ -231,11 +313,31 @@
   overscroll-behavior-y: contain;
 }
 
+.gs-dd-search-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-bottom: 5px;
+  color: var(--as-secondary);
+  flex-shrink: 0;
+}
+
+.gs-dd-search-field > svg {
+  position: absolute;
+  inset-inline-start: 9px;
+  pointer-events: none;
+}
+
+.gs-dd-search-field:focus-within {
+  color: var(--as-action-text);
+}
+
 .gs-dd-search {
   box-sizing: border-box;
-  flex-shrink: 0;
-  margin: 0 0 6px;
-  padding: 6px 10px;
+  min-width: 0;
+  width: 100%;
+  padding: 7px 10px;
+  padding-inline-start: 30px;
   border: 1px solid var(--as-border);
   border-radius: var(--as-radius-field);
   background: var(--as-surface-subtle);
@@ -251,88 +353,39 @@
 
 .gs-dd-search:focus,
 .gs-dd-search:focus-visible {
-  border-color: var(--as-accent);
+  border-color: var(--as-focus);
   background: var(--as-surface);
-  box-shadow: 0 0 0 3px var(--as-focus-ring);
+  box-shadow: 0 0 0 2px var(--as-focus-ring);
 }
 
-.gs-dd-item {
-  display: flex;
-  align-items: center;
-  gap: var(--as-space-sm);
-  flex-shrink: 0;
-  box-sizing: border-box;
-  min-width: 0;
-  min-height: var(--as-menu-item-height);
-  border: none;
-  background: transparent;
-  color: var(--as-text);
-  border-radius: var(--as-radius-field);
-  padding: var(--as-space-xs) calc(var(--as-space-sm) + var(--as-space-micro));
-  font-family: inherit;
-  font-size: var(--as-text-control);
-  line-height: 1.35;
-  text-align: start;
-  cursor: pointer;
-  transition:
-    background-color var(--as-motion-fast) var(--as-ease-exit),
-    color var(--as-motion-fast) var(--as-ease-exit),
-    box-shadow var(--as-motion-fast) var(--as-ease-exit);
+/* The value stays marked while the active row follows the pointer or keys. */
+.gs-dd-item.selected {
+  background-color: color-mix(in srgb, var(--as-selection) 42%, var(--as-surface));
+  color: var(--as-action-text);
+  font-weight: 600;
 }
 
-/* One highlight: the active option. Pointer movement makes the hovered option active, so a
-   separate :hover paint would leave two rows lit once the arrow keys move on. */
 .gs-dd-item.active:not(:disabled) {
-  background-color: var(--hover);
+  background-color: var(--as-mod-workspace-wash);
 }
 
-/* While navigating by keyboard the active row also gets a hairline ring, so it reads as the
-   keyboard cursor rather than a stale hover. */
 .gs-dd-pop[data-nav='keyboard'] .gs-dd-item.active:not(:disabled) {
   box-shadow: inset 0 0 0 1px var(--as-focus-ring-strong);
 }
 
+.gs-dd-item.selected.active:not(:disabled),
 .gs-dd-item:active:not(:disabled) {
-  background-color: var(--pressed);
+  background-color: var(--as-selection);
+  color: var(--as-selection-text);
 }
 
 .gs-dd-item:disabled {
   color: var(--as-secondary);
-  opacity: 0.4;
+  opacity: .5;
   cursor: default;
 }
 
-.gs-dd-item.selected {
-  background-color: var(--as-selection);
-  color: var(--as-selection-text);
-  font-weight: 600;
-}
-
-/* Hovering, arrowing onto or pressing the selected option keeps its fill and tints it. */
-.gs-dd-item.selected.active:not(:disabled) {
-  background-color: var(--as-selection);
-  background-image: linear-gradient(var(--hover), var(--hover));
-}
-
-.gs-dd-item.selected:active:not(:disabled) {
-  background-color: var(--as-selection);
-  background-image: linear-gradient(var(--pressed), var(--pressed));
-}
-
-.gs-dd-item-check {
-  width: 16px;
-  height: 16px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  color: var(--as-action-text);
-}
-
-.gs-dd-item.selected .gs-dd-item-check {
-  color: var(--as-selection-text);
-}
-
+.gs-dd-item-check,
 .gs-dd-item-icon {
   width: 16px;
   height: 16px;
@@ -341,6 +394,11 @@
   justify-content: center;
   flex-shrink: 0;
   color: var(--as-secondary);
+}
+
+.gs-dd-item-check,
+.gs-dd-item.selected .gs-dd-item-icon {
+  color: var(--as-action-text);
 }
 
 .gs-dd-item-label {
@@ -352,29 +410,33 @@
 }
 
 .gs-dd-item-shortcut {
-  margin-left: auto;
-  padding-left: var(--as-space-md);
+  margin-inline-start: auto;
+  padding-inline-start: var(--as-space-md);
   font-size: var(--as-text-caption);
   line-height: 1.2;
   color: var(--as-secondary);
-  font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* Opacity only: no scale on the menu, no rotation sweep on the caret. */
-  .gs-dd-pop,
-  .gs-dd-pop.is-closing {
-    transform: none;
+  .gs-dd-btn,
+  .gs-dd-toggle,
+  .gs-dd-toggle svg,
+  .gs-dd-caret,
+  .gs-dd-item,
+  .as-v2-menu-item,
+  .as-v2-menu-icon,
+  :is(.gs-dd-pop, .as-v2-menu):not(.is-closing, .as-pop-exit),
+  :is(.gs-dd-pop, .as-v2-menu).is-closing {
+    transition: none;
   }
+}
 
-  @starting-style {
-    .gs-dd-pop {
-      transform: none;
-    }
-  }
-
-  .gs-dd-caret {
-    transition: color var(--as-motion-fast) var(--as-ease-exit);
+@media (forced-colors: active) {
+  .gs-dd-item.active,
+  .as-v2-menu-item.is-active,
+  .as-v2-menu-item.is-open {
+    outline: 1px solid Highlight;
+    outline-offset: -2px;
   }
 }

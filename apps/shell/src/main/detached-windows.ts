@@ -38,6 +38,7 @@ interface DetachedRecord {
   view: WebContentsView
   kind: TabKind
   filePath?: string
+  sourcePreview?: boolean
 
   closeWithoutPrompt: () => void
 
@@ -252,6 +253,7 @@ export async function detachedOpenDocuments(): Promise<OpenDocumentTab[]> {
 export function detachedSetFileFor(webContentsId: number, filePath: string): void {
   const rec = detached.get(webContentsId)
   if (!rec) return
+  if (canonicalPath(rec.filePath) !== canonicalPath(filePath)) rec.sourcePreview = undefined
   rec.filePath = filePath
   if (!rec.window.isDestroyed()) rec.window.setTitle(basename(filePath))
   onChanged()
@@ -318,7 +320,7 @@ function releaseDetached(rec: DetachedRecord): DetachedTab {
     win.destroy()
   }
   onChanged()
-  return { view, kind, title, filePath }
+  return { view, kind, title, filePath, sourcePreview: rec.sourcePreview }
 }
 
 function dockDetachedWindow(rec: DetachedRecord): void {
@@ -369,11 +371,12 @@ export function createDetachedEditorWindow(options: {
   kind: TabKind
   title: string
   filePath?: string
+  sourcePreview?: boolean
   applyMenuFor: (kind: TabKind) => void
 
   tearOffAt?: { x: number; y: number }
 }): BrowserWindow {
-  const { view, kind, title, filePath, applyMenuFor, tearOffAt } = options
+  const { view, kind, title, filePath, sourcePreview, applyMenuFor, tearOffAt } = options
   const size = DEFAULT_SIZE[kind] ?? { width: 1360, height: 900 }
   const origin = tearOffAt ? tearOffOrigin(tearOffAt, size) : {}
   const win = new BrowserWindow({
@@ -405,6 +408,7 @@ export function createDetachedEditorWindow(options: {
     view,
     kind,
     filePath,
+    sourcePreview,
     closeWithoutPrompt: tearDown,
     released: false,
     hovering: false,

@@ -64,8 +64,8 @@ export interface PresentationToolInputMap {
         }
       }
   image_describe: { imageResourceId: string; planId: string; slideId: string }
-  ppt_register_plan: { proposalResourceId: string }
-  ppt_create_draft: { planId: string; mode: 'new' | 'modify'; targetWorkspaceId?: string }
+  ppt_register_plan: { proposalResourceId: string; templatePath?: string }
+  ppt_create_draft: { planId: string; mode: 'new' | 'modify'; targetWorkspaceId?: string; templatePath?: string }
   ppt_validate_scene: { draftId: string; sceneResourceId: string }
   ppt_measure_layout:
     | { draftId: string; sceneResourceId: string; targetSlideIds?: string[] }
@@ -110,7 +110,7 @@ export interface PresentationToolInputMap {
 export type PresentationToolName = keyof PresentationToolInputMap
 
 export const REQUIRED_SCENE_TEXT_CORRECTION_DETAIL =
-  'The host replaced all text runs in the listed required elements with the trusted exact wording; any extra content inside those elements was removed. Keep each required wording unchanged. Put supplemental content in a separate native text element with its own unique ID, binding sourceIds and claimIds as appropriate. Re-measure the affected layout using sceneResourceId returned by ppt_patch_scene or resourceId returned by draft_put_json; compile any further changes as needed, then render and rerun QA.'
+  'The host replaced all text runs in the listed required elements with the trusted exact wording; any extra content inside those elements was removed. Supplemental content belongs in a separate native text element with its own unique ID and applicable sourceIds and claimIds. Re-measure the corrected content if needed using the sceneResourceId returned by ppt_patch_scene or the resourceId returned by draft_put_json. To verify a modified draft visually, render and rerun QA against its new revision.'
 
 const OMIT_SCENE_PATCH_DRAFT_ID = "Omit draftId when calling draft_put_json with kind='scene-patch'."
 
@@ -268,17 +268,17 @@ const schemas: Record<PresentationToolName, Schema> = {
       planId: {
         ...identity,
         description:
-          'Use the actual planId returned by ppt_register_plan. Reuse this same registered plan when interpreting the generated image.',
+          'The registered planId returned by ppt_register_plan.',
       },
       slideId: {
         ...identity,
         description:
-          "Required for purpose=mockup: use this page's actual stable slide ID from the registered plan, and reuse it in image_describe. For purpose=asset, this optional ID only associates independent imagery with a planned page.",
+          'Required for purpose=mockup. The stable slide ID from the registered plan. For purpose=asset, it optionally associates the image with a planned page.',
       },
       purpose: {
         ...enumeration('mockup', 'asset'),
         description:
-          'mockup generates a full-page layout reference. It counts toward page reference coverage only after image_describe host-registers it for the same planId and slideId. asset generates an independent illustration or background and does not count toward page reference coverage.',
+          'mockup generates a full-page layout reference. Page reference coverage requires host registration for the same planId and slideId. asset generates independent imagery and does not count toward page reference coverage.',
       },
       specification: {
         ...exact(
@@ -294,11 +294,11 @@ const schemas: Record<PresentationToolName, Schema> = {
               ...ids,
               maxItems: 4,
               description:
-                'Up to four actual resource IDs from this task and plan (for purpose=mockup: style-anchor representative slides or task assets to lock deck visual consistency; for purpose=asset: confirmed preview pages or task images). The host verifies and sends their actual image bytes.',
+                'Up to four authorized image resource IDs from this task and plan. The host verifies and sends their actual image bytes.',
             },
             auditMockup: {
               type: 'boolean',
-              description: 'Mockup only. Describe and aesthetically audit the actual page as soon as it is generated. Use in parallel page calls to avoid a separate vision turn.',
+              description: 'Mockup only. Also requests a vision description and aesthetic audit of the generated image.',
             },
             transparent: {
               type: 'boolean',
@@ -313,7 +313,7 @@ const schemas: Record<PresentationToolName, Schema> = {
           ['referenceImageResourceIds', 'auditMockup', 'transparent', 'aspectRatio'],
         ),
         description:
-          'Mockups accept prompt and optional auditMockup and style-anchor referenceImageResourceIds (transparent/aspectRatio are host-locked to the plan canvas). Independent assets may also use transparent and aspectRatio. Do NOT put prompt or referenceImageResourceIds at the top level; both belong inside specification. Never substitute a textual description for actual image references.',
+          'Put prompt and optional referenceImageResourceIds inside specification. Mockups use the plan canvas and accept auditMockup. Independent assets accept transparent and aspectRatio.',
       },
     },
     ['slideId'],
@@ -326,26 +326,26 @@ const schemas: Record<PresentationToolName, Schema> = {
     },
     planId: {
       ...identity,
-      description: 'Use the same registered planId as the page mockup generation call.',
+      description: 'The registered plan associated with the image.',
     },
     slideId: {
       ...identity,
-      description: 'Use the same actual planned page ID as the page mockup generation call.',
+      description: 'The stable slide ID in the plan. For a mockup, it must match the slide associated with the image.',
     },
   }),
-  ppt_register_plan: exact({ proposalResourceId: identity }),
+  ppt_register_plan: exact({ proposalResourceId: identity, templatePath: { type: 'string', minLength: 1, maxLength: 512 } }, ['templatePath']),
   ppt_create_draft: exact(
-    { planId: identity, mode: enumeration('new', 'modify'), targetWorkspaceId: identity },
-    ['targetWorkspaceId'],
+    { planId: identity, mode: enumeration('new', 'modify'), targetWorkspaceId: identity, templatePath: { type: 'string', minLength: 1, maxLength: 512 } },
+    ['targetWorkspaceId', 'templatePath'],
   ),
   ppt_validate_scene: exact({ draftId: identity, sceneResourceId: identity }),
   ppt_measure_layout: exact(
     {
       draftId: identity,
-      sceneResourceId: identity,
-      expectedDraftRevision: revision,
-      patchResourceId: identity,
-      targetSlideIds: ids,
+      sceneResourceId: { ...identity, description: 'Complete Scene resource, mutually exclusive with patchResourceId, expectedDraftRevision and baseSceneResourceId.' },
+      expectedDraftRevision: { ...revision, description: 'Required for patch candidate measurement.' },
+      patchResourceId: { ...identity, description: 'Scene patch resource. Requires expectedDraftRevision and targetSlideIds.' },
+      targetSlideIds: { ...ids, description: 'Required for patch candidate measurement, optional for a complete Scene.' },
       baseSceneResourceId: {
         ...identity,
         description: 'Only for a patch against an uncompiled draft: the complete provisional Scene.',
@@ -372,7 +372,7 @@ const schemas: Record<PresentationToolName, Schema> = {
       targetSlideIds: ids,
       baseSceneResourceId: {
         ...identity,
-        description: 'Before the first compilation, pass the resourceId of the complete Scene being repaired. Omit for an already-compiled draft.',
+        description: 'The complete base Scene resource for an uncompiled draft. A compiled draft uses its current Scene.',
       },
     },
     ['baseSceneResourceId'],
@@ -391,7 +391,7 @@ const schemas: Record<PresentationToolName, Schema> = {
     workspaceId: identity,
     expectedRevision: {
       type: 'string', minLength: 1, maxLength: 128,
-      description: 'After publishing, call office_get_context immediately before saving and copy its current native revision exactly. This is not the draft revision or Scene hash.',
+      description: 'The current native workspace revision from office_get_context, distinct from the draft revision and Scene hash.',
     },
     destinationResourceId: identity,
   }),
@@ -399,46 +399,49 @@ const schemas: Record<PresentationToolName, Schema> = {
 }
 const descriptions: Record<PresentationToolName, string> = {
   draft_put_json:
-    'Store a bounded JSON proposal in this task and return its real provisional resource identity. For kind=scene, create the draft first and provide its draftId when the task has more than one active draft. The presentation host binds ledgerRef, sources, claims and datasets from that draft’s verified plan; these four root fields may be omitted and any supplied values are replaced. Keep page, object, text and claim references accurate: the complete Scene still undergoes contract and trusted-content validation. For exact-text objects, keep their trusted wording unchanged and put supplemental content in a separate native text element with its own unique ID and appropriate sourceIds/claimIds; otherwise the host replaces all runs in the required object with the trusted wording. Use the returned scene resource for validation, measurement and compilation.',
+    'Store a bounded task-local JSON proposal and return its resourceId. For kind=scene, the host replaces or supplies ledgerRef, sources, claims and datasets from the bound draft’s verified plan. Required text runs may be replaced with trusted wording. Supplemental text belongs in a separate native element with a unique ID and applicable sourceIds and claimIds.',
   models_capabilities:
     'Read configured text, vision, image and native tool capabilities without billable probes.',
   office_get_context: 'Read the authorized live document context and native revision.',
-  office_read: 'Read an authorized source snapshot or live range; preserve its provenance.',
+  office_read: 'Read an authorized source snapshot or live range with provenance.',
   office_find: 'Search explicitly authorized source resources.',
   assets_resolve: 'Resolve authorized assets and their actual identity, MIME, size and hashes.',
   image_generate:
-    'Generate a budgeted full-page reference with purpose=mockup and the actual planId/slideId, or independent imagery with purpose=asset. For multi-page decks, anchor consistent visual style across slides by passing approved representative page resource IDs in specification.referenceImageResourceIds (up to four same-task/same-plan resources). Constrain mockups, including decoration and chart palettes, to this plan, its designSpec, current native capabilities and authorized independent assets; do not invent unplanned assets or assume glow, arc, gradient-curve or multicolor single-series bar support. Explicitly requested authorized independent image assets remain valid. Native tables support body color/fill, headerColor/headerFill and borderColor with positive borderWidthPt defaulting to 1 pt; do not invent arbitrary per-row styles or border presets. Optional table.verticalAlign sets all cell text to top, middle or bottom; omitted keeps the top default. For bar charts only, categoryAxisReversed changes display order without reordering source data. Select optional titles, axis titles and dataLabels from actual requirements and the reference rather than adding extra labels. Correct incompatible or low-aesthetic mockups within existing image budgets and describe/register the actual replacement before using it. Only host-registered mockups count toward page reference coverage. For parallel mockups use specification.auditMockup=true to chain image_describe after generation for each page; otherwise describe each returned resource in parallel. Optional transparent and aspectRatio apply only to assets. Model routing remains host-controlled.',
+    'Generate a budgeted image for a registered plan and return its resource ID. Mockups are full-page layout references. Keep them, including decoration and chart palettes, within the plan designSpec, current native capabilities and authorized independent assets; do not invent unplanned assets or assume multicolor single-series bar support, glow, arcs or gradient curves. Explicitly requested authorized independent image assets remain valid. ' +
+    'Native tables support body color/fill, headerColor/headerFill and borderColor with positive borderWidthPt defaulting to 1 pt; do not invent arbitrary per-row styles or border presets. Optional table.verticalAlign sets all cell text to top, middle or bottom; omitted keeps the top default. For bar charts only, categoryAxisReversed reverses display order without reordering source data. Choose chart titles, axis titles and dataLabels from the actual requirements rather than adding extra labels. ' +
+    'Model routing and reference image verification are host-controlled. Replacements stay within existing image budgets. If counting a replacement toward page reference coverage, describe/register the actual replacement for the same plan and slide.',
   image_describe:
-    'Use the configured vision provider to interpret and aesthetically review an authorized image. Returns purpose, aestheticReview (when inspecting pre-approval mockups: straight-on framing, text legibility, contrast, whitespace, anti-slop quality and style consistency) and the trusted host referenceRegistered status. If aestheticReview.passed is false, refine the prompt using regenerateHint and regenerate within budget. Interpretation success alone does not establish page reference coverage; only referenceRegistered=true does. Independent assets do not count as page mockups.',
+    'Interpret an authorized image with the configured vision provider. A pre-approval mockup may return aestheticReview and regenerateHint. Interpretation success alone does not establish page reference coverage; only referenceRegistered=true does.',
   ppt_register_plan:
-    'Ask the host to ground a plan proposal and fix its ledger and required QA policy. Before registration, choose the exact text intended to appear: for a Markdown heading, normally register its visible heading text as an exact source substring (for example, source "## 三阶段演进路线" and claim text "三阶段演进路线"). If the user explicitly requires literal Markdown markers, include and preserve those exact characters. The host does not silently remove markers or rewrite required text. Before registration, represent each header or data row with its own claim and explicit tableRow:{tableId,rowIndex}, using the actual office_get_context.sourceTables record and an exact admitted row excerpt. Rows of the same source table on the same page share the returned native table elementId. Omitting tableRow fixes an exact-text requirement. For cards or badges pairing a large hero KPI/quarter label with a smaller caption (for example "62%" + "端到端周期缩短", or "Q2" + "视觉引擎升级"), split them into SEPARATE atomic claims rather than joining them into one string so 1:1 typographic hierarchy stays clean without overlapping or duplicated text. If that representation is wrong, store a new plan-proposal with draft_put_json, register it again, create its draft and rebuild the complete Scene from the new trustedPlan; old plan references and QA do not automatically apply. Re-measure affected pages after changes. A new plan does not retire old drafts or guarantee same-run completion.',
+    'Ground a task plan proposal in authorized sources and return the registered planId and trusted ledger, policy and capability identities. For Markdown headings, use the visible heading text as an exact source substring. If the user explicitly requires literal Markdown markers, include those exact characters; the host does not silently remove markers. ' +
+    'Represent each header or data row with its own claim, an exact admitted row excerpt and tableRow:{tableId,rowIndex} from the actual office_get_context.sourceTables record. Rows of the same source table on the same page share a native elementId. Omitting tableRow fixes an exact-text requirement. ' +
+    'Re-measure affected pages after changes if relying on layout evidence. To change a locked representation, submit a new plan-proposal with draft_put_json and rebuild the complete Scene from the new trustedPlan; old plan references and QA do not automatically apply. Registration does not retire old drafts or guarantee same-run completion.',
   ppt_create_draft:
-    'Create an isolated native draft for a registered plan. Use mode="new" to create the deck draft for a plan (including replacing the current presentation or continuing after an editable sample preview). Before creating the full draft, use slides_read when available to inspect the approved native sample’s editable content and placement. Reconstruct the corresponding planned page as editable Scene objects with the approved hierarchy and composition as closely as supported; do not assume the sample transfers automatically, and respect the trusted plan and any later user changes. Use mode="modify" only after a target workspace draft already exists for this task. Reuse the existing draft when correcting a Scene for the same registered plan; validation failure alone does not require another draft.',
+    'Create an isolated native draft for a registered plan. Mode=new creates a deck draft. Mode=modify requires an authorized targetWorkspaceId and binds its current native revision. Returns draft identity, revision and planned slide IDs, with required elements when applicable. An approved native sample can be inspected via slides_read when available; do not assume the sample transfers automatically. Reuse the existing draft if repairing the same plan; validation failure alone does not require another draft.',
   ppt_validate_scene:
-    'Validate a task scene resource against the immutable host ledger and native capabilities. An exact-text requirement must be a text element at the returned requirements.elementId; requirementId is not elementId. For type failures, compare expectedType and actualType and correct the identified element; a type failure is not a font diagnosis. Never turn an exact-text fact ID into a table or change only the Scene ledger mirror to select tableRow. A different representation requires a newly registered plan and a complete Scene rebuilt from its trustedPlan.',
+    'Validate a complete Scene against the immutable ledger and report native capability validation when available. Exact text requires a native text element at the returned requirements.elementId with trusted wording and claim bindings; requirementId is not elementId. Compare expectedType and actualType on a type error; a type failure is not a font diagnosis. Never turn an exact-text fact ID into a table or change only the Scene ledger mirror to select tableRow.',
   ppt_measure_layout:
-    'After a successful ppt_patch_scene, pass its returned merged sceneResourceId with draftId and optional targetSlideIds; do not pass a scene-patch resource as sceneResourceId because it is not a complete Scene. ' +
-    'Before committing a page repair, instead pass draftId, expectedDraftRevision, patchResourceId and targetSlideIds (and baseSceneResourceId only for an uncompiled draft). The host merges and measures the actual candidate without changing the draft or using a repair round. Inspect each finding and its sceneElementRefs for both involved Scene element IDs; correct unintended overlaps before applying that same patch at the same revision. Candidate measurements are not a compiled draft, pixel render or visual QA pass. ' +
-    'Precompile measurement also reports advisory cjk_orphan_wrap warnings for short CJK tails caused by automatic wrapping; widen the textbox or choose an intentional phrase break where allowed. These warnings are not a render QA gate. ' +
-    'Measure layout with actual fonts before native compilation. A completed call is not a QA pass: inspect fontCheck.status, glyphCheck.status, glyphCheck.complete and every page finding. If glyphCheck fails, its replacements list contains installed families verified against every affected character and style; follow its next instruction before compiling. A required font must not be silently replaced. For a font not required by the user or template, use the verified replacementFamily to update supported Scene tokens and text font fields. An actual resolvedFamily returned by host font QA identifies the underlying face, which may have an alias; use the tested replacementFamily as the Scene value. Read the current chart contract for chart.fontSizePt/fontFamily; omitted chart typography defaults use Scene body tokens. Verify actual table and chart fonts, record the choice, then remeasure, recompile, render and rerun QA. A substitution does not certify the original family. A missing required font must remain a reported limitation; never silently replace it.',
+    'Measure a complete Scene or merged patch candidate using actual fonts without committing draft changes or spending a repair round. Returns page findings, sceneElementRefs for involved elements, fontCheck.status, glyphCheck.status and glyphCheck.complete. A completed call is not a QA pass. The advisory cjk_orphan_wrap warnings flag short CJK tails and are not a render QA gate. ' +
+    'For a font not required by the user or template, glyphCheck.replacements provides a tested replacementFamily for supported Scene tokens and text font fields. The actual resolvedFamily returned by host font QA identifies the resolved face and may be an alias. Chart typography uses chart.fontSizePt/fontFamily; omitted chart typography defaults use Scene body tokens. Report missing required fonts and never silently replace them.',
   ppt_compile_scene:
-    'Compile exactly the requested stable pages into the isolated native draft. For the initial native deck, compile the first page alone so its real preview appears; then compile remaining pages in sequential groups of at most 8 in plan order, using the preceding returned draft revision for each group. A state=needs-sequential-compile response is a no-op: no page was compiled or validated. Follow its next instruction with fresh calls and keep all deferredSlideIds pending until compiled. Multi-page shared-style changes and later repairs are allowed. Only a complete kind=scene resource is accepted; send scene-patch resources through ppt_patch_scene instead. Use the actual repaired candidate sceneResourceId after validation. If one field fails, correct that candidate while preserving its other layout repairs; do not fall back to the old failed Scene and claim the repairs were applied. For a complete kind=scene candidate, compare the returned subject.sceneHash with the candidate resource sha256 and the failed QA subject.sceneHash. A scene-patch wrapper sha256 is not the merged Scene hash: track its actual patchResourceId, returned draftId/revision, native readback and new QA subject instead. Recompiling the same sceneHash under a new draft revision does not establish a repair; a changed Scene hash alone is not visual QA passed.',
+    'Compile targetSlideIds into the isolated draft at expectedDraftRevision. Only a complete kind=scene resource is accepted; send scene-patch resources through ppt_patch_scene instead. If compiling a repair, use the actual repaired candidate sceneResourceId after validation. On a field error, correct that candidate while preserving its other layout repairs; do not fall back to the old failed Scene. ' +
+    'For a complete kind=scene candidate, compare the returned subject.sceneHash with the candidate resource sha256 and failed QA subject.sceneHash. A scene-patch wrapper sha256 is not the merged Scene hash; its actual patchResourceId, returned draftId/revision, native readback and current QA identify the repair. A changed Scene hash alone is not visual QA passed; the same sceneHash under a new draft revision does not establish a repair. ' +
+    'With progressive compilation enabled, needs-sequential-compile is a no-op that returns deferredSlideIds and the accepted batch limit in its guidance.',
   ppt_render:
-    'Render requested native draft pages at the expected revision and inspect every returned check. If glyph-coverage fails, follow fontRepair: use only a verified replacement when the original family is not required, revise the complete Scene and remeasure it. A failed visual-review in checks is real QA feedback that can start a repair cycle; successful pixel rendering alone is not QA passed. Reuse the existing draft for actual Scene changes, then validate, measure, compile, render and run ppt_check for a current proof within existing budgets.',
+    'Render the requested native draft pages at expectedDraftRevision. Returns output and checks, with fontRepair details when available. A failed visual-review in checks is real QA feedback; successful pixel rendering alone is not QA passed. Reuse the existing draft for same-plan repairs if needed. An optional QA refresh can run ppt_check for a current proof within existing budgets.',
   ppt_inspect:
     'Read actual native objects from the specified authorized draft, live document or saved file.',
   ppt_check:
-    'Run host QA and issue a version-bound page or deck attestation. A completed call can return failed QA. Inspect status, every requiredCheckIds entry and unresolvedRequirementIds; image-guided policy currently requires 13 checks. Repair actionable failures within the existing host and task budgets using a local patch or new Scene, then obtain fresh validation, measurement, compilation, render and QA evidence. Do not end with a failure summary while a supported repair remains within budget. Never downgrade required checks or count precompile schema corrections as completed QA repair rounds.',
+    'Run host QA for the requested pages or deck at expectedDraftRevision. A completed call can return failed QA. Returns a revision-bound subject, status, requiredCheckIds and unresolvedRequirementIds. The image-guided policy currently requires 13 checks. Never downgrade required checks. Findings can guide changes when a supported repair remains within budget.',
   ppt_patch_scene:
-    'A successful patch already compiles its target pages and returns the merged sceneResourceId when the host can verify its identity and hash. Check textCorrections: the host replaces all runs of each listed exact-text object, including appended prose, with its trusted wording. Keep the required wording unchanged and add any supplemental content in a separate native text object with its own unique ID and appropriate sourceIds/claimIds. Use the returned sceneResourceId for remeasurement, not patchResourceId; then render and rerun QA at the returned revision without recompiling an unchanged scene. ' +
-    'Before committing a repair, call ppt_measure_layout with this patchResourceId, targetSlideIds, draftId and expectedDraftRevision to inspect the uncommitted candidate and fix unintended geometry findings without using a repair round. ' +
-    'Apply a bounded scene proposal to named draft pages while preserving all other pages. Read the public scene-patch contract with ppt_get_contract kind=scene-patch before storing the proposal. Use its exact wrapper: schemaVersion=neuprose-scene-patch/1.0 and slides containing complete repaired SceneSlide objects whose IDs match targetSlideIds exactly (one slide for a single-slide repair; extra slides cause RANGE_DENIED); do not pass a full Scene or bare partial elements as the patch content. Before the first compilation, also pass baseSceneResourceId from draft_put_json(kind=scene): the host merges and validates the complete candidate, compiles only the requested pages, and returns the merged sceneResourceId for compiling remaining pages. Omit baseSceneResourceId once the draft has a compiled Scene. Each QA repair round requires an actual change followed by fresh QA evidence; the default is two rounds per page after initial failed QA, subject to existing host and global task budgets. Remeasure and recheck every page affected by shared font or theme changes; unchanged retries and precompile schema corrections are not QA repair rounds.',
+    'Apply and compile replacements for targetSlideIds at expectedDraftRevision, preserving other pages. Read the public scene-patch contract via ppt_get_contract kind=scene-patch when needed. Use its exact wrapper: schemaVersion=neuprose-scene-patch/1.0 and complete repaired SceneSlide objects whose IDs match targetSlideIds exactly (one slide for a single-slide repair; extra slides cause RANGE_DENIED). For patchResourceId, do not pass a full Scene or bare partial elements. ' +
+    'An uncompiled draft requires baseSceneResourceId for the complete base Scene. Returns the new revision and, when verified, the complete merged sceneResourceId and trusted text corrections. A QA repair round requires an actual change followed by fresh QA evidence. The default is two rounds per page after initial failed QA, subject to existing host and global task budgets; precompile schema corrections are not QA repair rounds.',
   ppt_publish_draft:
-    'Publish verified native draft pages through the live authority and return its commit receipt. For mode=new, validationReceiptId must be ppt_check.receiptResourceId, not attestationId; this places a preview in the live editor (draft.state="preview") and is NOT final completion or saving—always follow with ppt_finalize (using the passed whole-deck attestationId) and office_save when saving is requested. For mode=modify, pass ppt_finalize.receiptId.',
+    'Publish verified draft pages through the authorized live target and return a commit receipt. Mode=new publishes a preview using ppt_check.receiptResourceId. Mode=modify uses ppt_finalize.receiptId. Publication does not save a file.',
   ppt_finalize:
-    'Mark the exact draft revision ready only with a current whole-deck host attestation whose status=passed and whose requiredCheckIds all have passed checks for every planned page. Required even after ppt_publish_draft(mode=new) preview commits before finishing or calling office_save. Never finalize a failed proof, even when scope=deck and its revision is current. Repair supported failures in the existing draft within existing budgets, then validate, measure, compile, render and run ppt_check to obtain a new current proof. Schema or font corrections made before the first visual QA feedback do not constitute a visual QA repair round.',
+    'Mark the exact draft revision ready using a current whole-deck host attestation with status=passed. Its requiredCheckIds all have passed checks for every planned page. Never finalize a failed proof, even when scope=deck and its revision is current. Returns the finalized draft and receiptId. Corrections before the first visual QA feedback do not constitute a visual QA repair round. If finalizing a repaired revision in the existing draft within existing budgets, run ppt_check to obtain a new current proof for that revision.',
   office_save:
-    'Save an authorized immutable revision to an authorized destination resource and return a save receipt. After publishing, immediately call office_get_context and copy its latest native revision exactly into expectedRevision; do not use the draft revision or Scene hash.',
+    'Save an authorized ready native revision to an authorized destinationResourceId and return a save receipt. expectedRevision identifies the current live workspace revision.',
   ppt_read_notes: 'Read native speaker notes and their page mapping. Set targetMinutes to estimate delivery time for the requested slides, identify missing scripts and find a candidate for shortening.',
 }
 const writes = new Set<PresentationToolName>([
@@ -732,7 +735,7 @@ export function createPresentationToolset<C extends PresentationRuntimeContext>(
             if (activeDrafts.length !== 1) {
               fail(
                 'DRAFT_REQUIRED',
-                'Create a draft first; if multiple drafts are active, specify its draftId',
+                'A Scene requires an active draft. draftId may be omitted only when exactly one draft is active.',
               )
             }
             draft = activeDrafts[0]!
@@ -792,7 +795,7 @@ export function createPresentationToolset<C extends PresentationRuntimeContext>(
           if (resource.kind !== 'scene')
             fail(
               'INVALID_RESOURCE_KIND',
-              'Scene validation requires a complete scene proposal resource, not a scene-patch. After ppt_patch_scene, use its returned merged sceneResourceId.',
+              'Scene validation requires a complete Scene resource. For a successful ppt_patch_scene, use its returned merged sceneResourceId.',
             )
           let scene: ReturnType<typeof parseScene>
           try {
@@ -803,14 +806,13 @@ export function createPresentationToolset<C extends PresentationRuntimeContext>(
               error.message.includes('Required native object missing')
             ) {
               const base = draft.compiledSlideIds.length === 0
-                ? 'For this uncompiled draft, set baseSceneResourceId to the original sceneResourceId in both calls.'
-                : 'For a compiled draft, omit baseSceneResourceId; patches use the current compiled Scene.'
+                ? 'For a patch against this uncompiled draft, baseSceneResourceId identifies the complete provisional Scene.'
+                : 'A patch against this compiled draft uses its current compiled Scene.'
               error.message +=
-                ' Do not rerun ppt_validate_scene with the old sceneResourceId. ' +
-                "Save complete repaired pages with draft_put_json({ kind: 'scene-patch', content: ... }). " +
-                `${OMIT_SCENE_PATCH_DRAFT_ID} Then call ppt_measure_layout followed by ppt_patch_scene ` +
-                `with the returned resourceId as patchResourceId, plus draftId, expectedDraftRevision and targetSlideIds. ${base} ` +
-                "Alternatively, store a corrected complete Scene with draft_put_json({ kind: 'scene', content: ... }) and validate its new sceneResourceId."
+                " A corrected complete Scene uses the new resourceId from draft_put_json with kind='scene'. " +
+                "For a page replacement, draft_put_json with kind='scene-patch' stores the complete replacement pages " +
+                'and returns the patchResourceId for ppt_patch_scene or candidate measurement. ' +
+                `${OMIT_SCENE_PATCH_DRAFT_ID} ${base}`
             }
             throw error
           }
@@ -855,7 +857,7 @@ export function createPresentationToolset<C extends PresentationRuntimeContext>(
           return {
             ...projected,
             requiredElements: describeRequiredElements(plan.ledger as unknown as TrustedLedger, 160),
-            next: 'Build Scene 2.0 from this plan. On each slideId, use every requiredElements entry with its exact elementId (e.g. fact:...) and elementType as elements[].id and elements[].type; do not invent substitute IDs. Every required element with elementType="text" and a fact:... elementId must be a standalone type="text" object in Scene.slides[].elements with exactly that id. An unbound table cell cannot replace it. For exact-text comparisons, build native shape card/column panels and give each required fact text its own non-overlapping slot; never overlay fact text on a table element. Include claimId in claimIds, use exact expectedText (full wording in the trusted plan claims), and respect minFontPt when provided. Store the complete Scene with draft_put_json(kind=scene), then pass the returned resourceId to ppt_validate_scene as sceneResourceId.',
+            next: 'Scene 2.0 requirements are scoped by slideId. Use each requiredElements entry’s elementId and elementType as elements[].id and elements[].type; do not invent substitute IDs. Exact-text requirements use standalone native text elements with claimId in claimIds, exact wording from the trusted plan claims, and minFontPt when provided. An unbound table cell cannot replace it. For comparisons, give each required fact text its own non-overlapping slot; never overlay fact text on a table element.',
           }
         }
         case 'ppt_compile_scene': {
@@ -975,6 +977,9 @@ export function createPresentationToolset<C extends PresentationRuntimeContext>(
                 } catch {
 
                 }
+                const compileRemaining = after.orderedSlideIds.some((id) => !after.compiledSlideIds.includes(id))
+                  ? ' Call ppt_compile_scene with the returned draftId, revision as expectedDraftRevision, and sceneResourceId. Pass the remaining uncompiled page IDs in targetSlideIds.'
+                  : ''
                 return {
                   ...projected,
                   sceneResourceId: metadata.sceneResourceId,
@@ -982,7 +987,7 @@ export function createPresentationToolset<C extends PresentationRuntimeContext>(
                   ...(corrections?.length ? {
                     textCorrectionDetail: REQUIRED_SCENE_TEXT_CORRECTION_DETAIL,
                   } : {}),
-                  next: `${initialPatch ? 'The first patch compiled only targetSlideIds. ' : ''}Call ppt_measure_layout with { draftId, sceneResourceId } using the IDs returned here (optionally add targetSlideIds). You can also use this merged sceneResourceId with ppt_compile_scene with the remaining uncompiled page IDs in targetSlideIds at the returned revision. Render and run whole-deck QA before finalizing.`,
+                  next: `${initialPatch ? 'Only targetSlideIds were compiled by this patch. ' : ''}The returned sceneResourceId identifies the complete merged Scene at this draft revision and is accepted by ppt_measure_layout with { draftId, sceneResourceId }.${compileRemaining}`,
                 }
               }
             }

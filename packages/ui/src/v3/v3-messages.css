@@ -92,7 +92,9 @@
   background: var(--as-surface);
   box-shadow: var(--as-shadow-popover);
   overflow: hidden;
-  animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease);
+  @media (prefers-reduced-motion: no-preference) {
+    animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease);
+  }
 }
 
 .ai-v3-subagent-catalog-header {

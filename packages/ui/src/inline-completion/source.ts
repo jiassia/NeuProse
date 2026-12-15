@@ -73,7 +73,7 @@ export function attachSourceInlineCompletion(options: SourceInlineCompletionOpti
   }
   controller = createInlineCompletionController(options, {
     capture, current,
-    show: (text, snapshot) => layer.show(text, snapshot),
+    show: (text, snapshot) => layer.show(text, snapshot, surface.continuing),
     clear: () => layer.clear(),
     visible: () => layer.visible(),
     insert(text, snapshot) {

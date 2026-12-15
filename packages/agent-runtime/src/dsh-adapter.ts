@@ -1,4 +1,4 @@
-import { cancelledStart, runtimeRequester, STOP_TIMEOUT_MS, waitForRuntime, type RpcPending, type RuntimeStartControl, type WorkerRequestOptions } from './runtime-start-control'
+import { cancelledStart, runtimeRequester, STOP_TIMEOUT_MS, waitForRuntime, type RpcPending, type RuntimeStartControl, type WorkerPhase, type WorkerRequestOptions } from './runtime-start-control'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID, createHash } from 'node:crypto'
 import { createReadStream, existsSync, promises as fs, readFileSync } from 'node:fs'
@@ -18,15 +18,26 @@ export interface DshProviderConfiguration {
   model: string; baseURL: string; apiKey: string; protocol?: string; contextWindow?: number; maxTokens?: number; vision?: boolean;
   headers?:Record<string,string>;bodyExtras?:Record<string,unknown>;omitTemperature?:boolean;useMaxCompletionTokens?:boolean;echoReasoning?:boolean;idleTimeoutMs?:number;
 }
+/** Private start payload only. Never add this to RuntimeRun, options or event projections. */
+export interface RunAttachments {
+  entries: Array<{
+    referenceId: string; name: string; size: number; kind: 'file' | 'image'
+    status?: string; textLength?: number; text?: string
+  }>
+  omitted: number
+  canDisclose?(): boolean
+  readImage?(referenceId: string): Promise<{ mime: string; data: string } | undefined>
+}
 export interface DshRuntimeAdapterOptions {
   runtimeDirectory: string; dataDirectory: string;
+  workerIdleMs?: number
   deepseekAccount?: {
     getToken(session: string): Promise<string | undefined>;
     rejectToken(session: string, token: string): Promise<unknown>;
   };
   provider: DshProviderConfiguration | ((scope: ResolvedScope, run?: RuntimeRun) => DshProviderConfiguration | Promise<DshProviderConfiguration>);
   tools: (context: ResolvedScope, run?:RuntimeRun) => RuntimeToolDefinition[] | Promise<RuntimeToolDefinition[]>;
-  systemPrompt?: string | ((commandMode?: 'ask' | 'auto' | 'full') => string); maxWorkers?: number;
+  systemPrompt?: string | ((commandMode?: 'ask' | 'auto' | 'full', run?: RuntimeRun) => string); maxWorkers?: number;
   verifyCompletion?: (run: RuntimeRun, context:RuntimeCompletionContext) => Promise<RuntimeCompletionReport>;
   controlStore?: {getControl<T>(collection:string,key:string):T|undefined;putControl<T>(collection:string,key:string,value:T):void};
   maxModelRequests?:number;
@@ -36,7 +47,11 @@ export interface DshRuntimeAdapterOptions {
   transientRetryBackoffMs?:number;
   settleFailure?(run:RuntimeRun,reason:'failed'|'interrupted'|'cancelled'):Promise<{state:'revoked'|'unknown'}>;
   beforeRunStart?(run:RuntimeRun,target:ResolvedScope,signal:AbortSignal):Promise<void>;
+  selectionOnly?(run: RuntimeRun): boolean | 'explain';
+  // Per-turn hints travel with host.start and never participate in worker identity.
+  turnHints?(run: RuntimeRun): { compact: boolean; project?: boolean; facts?: string; lowEffort?: boolean } | undefined;
   enrichStartPrompt?(run: RuntimeRun, prompt: string): string;
+  runAttachments?(run: RuntimeRun, vision: boolean, signal: AbortSignal): Promise<RunAttachments | undefined>
 
   writableRoots?(scope: ResolvedScope): readonly string[];
 
@@ -76,13 +91,17 @@ interface ChildPreparing {
 }
 interface Worker {
   accountSession?: string;
+  attachmentVision?: boolean;
   usageModel?: ReturnType<typeof normalizeUsageModel>;
   lastRun?:RuntimeRun;lastEmit?:(kind:RuntimeEvent['kind'],payload:unknown)=>void;
   childSignals:Map<string,AbortController>;blockedChildren:Set<string>;readyChildren:Set<string>;idleChildren?:Set<string>;admittedChildren?:Set<string>;stoppedChildren:Set<string>;childCancellationTasks:Map<string,Promise<{childSessionIds:string[];confirmed:true}>>;toolArguments:RuntimeToolArgumentStreams;
   childProfiles?:Map<string,ChildProfile>;
   childPreparing?:Map<string,ChildPreparing>;
+  idleSince?: number
+  startup?: Partial<Record<WorkerPhase, number>>
+  readyAt?: number
   child: ChildProcessWithoutNullStreams; request(method: string, params: unknown, options?: WorkerRequestOptions): Promise<any>;
-  target: ResolvedScope; sessionId: string; tools: Map<string, RuntimeToolDefinition>; active?: { run: RuntimeRun; emit: (kind:RuntimeEvent['kind'],payload:unknown)=>void; abort: AbortController;settling?:Promise<void>;turnSettlement?:Promise<void>;turnRevision:number;processedRevision:number;continuationCount:number;transientRetryCount:number }; ready: Promise<unknown>; resumed: boolean; children: Map<string,string>; streamSequences:Map<string,number>;streamAttempts:Map<string,{messageId:string;lastRevision:number}>;providerDigest:string; toolDigest:string;reservations:number;historyOnly:boolean;redact(message:string):string;shutdownTask?:Promise<void>;ownership?:WindowsRuntimeWorkerOwnership;retiring?:boolean;retirementTask?:Promise<void>;
+  target: ResolvedScope; sessionId: string; tools: Map<string, RuntimeToolDefinition>; active?: { attachments?: RunAttachments; run: RuntimeRun; emit: (kind:RuntimeEvent['kind'],payload:unknown)=>void; abort: AbortController;settling?:Promise<void>;turnSettlement?:Promise<void>;turnRevision:number;processedRevision:number;continuationCount:number;transientRetryCount:number }; ready: Promise<unknown>; resumed: boolean; children: Map<string,string>; streamSequences:Map<string,number>;streamAttempts:Map<string,{messageId:string;lastRevision:number}>;providerDigest:string; toolDigest:string;reservations:number;historyOnly:boolean;redact(message:string):string;shutdownTask?:Promise<void>;ownership?:WindowsRuntimeWorkerOwnership;retiring?:boolean;retirementTask?:Promise<void>;
 }
 interface PendingInteraction { runId: string; scopeKey: string; conversationWorkspaceId:string; expiresAt: number; kind: string; request: any; projection:RuntimeInteractionProjection;resolve(value:unknown):void; timer:ReturnType<typeof setTimeout>; source?:'host';isActive?():boolean;cleanup?():void }
 type SessionAdmissionOutcome={state:'accepted';sessionId:string}|{state:'not-accepted'}|{state:'unknown'}
@@ -102,9 +121,12 @@ function hasWorkerTarget(worker: Worker, target: ResolvedScope): boolean {
 function assertWorkerScope(worker: Worker, target: ResolvedScope): void {
   if (!sameConversationScope(worker.target,target)) throw new RuntimeError('CAPABILITY_DENIED','The runtime session belongs to another conversation workspace')
 }
-function assertActiveWorkerTarget(worker: Worker, target: ResolvedScope, historyOnly: boolean): void {
-  if (!hasWorkerSession(worker,target) || (!historyOnly && !hasWorkerTarget(worker,target)))
+function assertActiveWorkerTarget(worker: Worker, target: ResolvedScope, historyOnly: boolean, run?: RuntimeRun): void {
+  const sameResearchPolicy = !run ||
+    Boolean(worker.active?.run.options?.researchPresentation) === Boolean(run.options?.researchPresentation)
+  if (!hasWorkerSession(worker,target) || (!historyOnly && (!hasWorkerTarget(worker,target) || !sameResearchPolicy)))
     throw new RuntimeError('CONVERSATION_BUSY','The active runtime must finish before the session can change target')
+  if (run && !historyOnly) throw new RuntimeError('CONVERSATION_BUSY','Worker already owns a run')
 }
 
 const providerFailureCodes=new Set([
@@ -151,6 +173,22 @@ export function isFetchBadBridgePort(dataDirectory: string): string | undefined 
 const pageProposalTool='image2ppt_stage_page_proposal', pageImageTool='image2ppt_read_page_image'
 const docsFormatImageTool = 'docs_format_view_page'
 const nativeScenePageTool='ppt_stage_scene_page'
+const pageIdentifier = (value: unknown): value is string =>
+  typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(value)
+function scenePageSummary(input: unknown): string | undefined {
+  if (!input || typeof input !== 'object') return
+  const { planId, slideId } = input as Record<string, unknown>
+  if (pageIdentifier(planId) && pageIdentifier(slideId)) return JSON.stringify({ planId, slideId })
+}
+function stagedPageSummary(result: unknown): string | undefined {
+  if (!result || typeof result !== 'object') return
+  const { status, pageRevision, reused } = result as Record<string, unknown>
+  if (status === 'staged' && Number.isSafeInteger(pageRevision) && typeof reused === 'boolean')
+    return JSON.stringify({ status, pageRevision, reused })
+}
+function scenePageHistory(value: string, summarize: (data: unknown) => string | undefined): string {
+  try { return summarize(JSON.parse(value)) ?? '{}' } catch { return '{}' }
+}
 const isPageProposal = (tool: Pick<RuntimeToolDefinition,'name'|'effect'|'childAccess'>) =>
   tool.effect==='write'&&tool.childAccess==='page-proposal'&&[pageProposalTool,nativeScenePageTool].includes(tool.name)
 
@@ -196,11 +234,20 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
   private modelBudgets=new Map<string,{attemptIds:string[]}>()
   private readonly usageLedger:RuntimeUsageLedger
   private workerGate:Promise<void>=Promise.resolve()
+  private readonly historyWorkers = new Set<Worker>()
+  private readonly limit: number
+  private readonly idleMs: number
+  private idleTimer?: ReturnType<typeof setTimeout>
+  private get occupied() { return this.workers.size + this.historyWorkers.size }
+
   private capacityWaiters=new Set<()=>void>()
   private terminalSettlements=new Set<Promise<void>>()
-  private spareHost?:{child:ChildProcessWithoutNullStreams;nonce:string;launchedAfterFileTime:string;failed:boolean}
+  private spareHost?:{child:ChildProcessWithoutNullStreams;nonce:string;launchedAfterFileTime:string}
   private closing = false
   constructor(private readonly options:DshRuntimeAdapterOptions) {
+    const max = options.maxWorkers ?? 3
+    this.limit = Number.isFinite(max) ? Math.max(1, Math.min(6, Math.trunc(max))) : 3
+    this.idleMs = Math.max(1000, options.workerIdleMs ?? 5 * 60_000)
     this.usageLedger=new RuntimeUsageLedger(options.controlStore,group=>(options.controlStore?.getControl<{attemptIds:string[]}>('model-request-budgets',group)??this.modelBudgets.get(group))?.attemptIds.length)
 
     if(process.platform==='win32')prewarmWindowsRuntimeProcessDriver(options.runtimeDirectory)
@@ -257,8 +304,8 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
   }
   async retireIdleWorkers():Promise<void> {
     this.cancelBackgroundPrewarms()
-    await Promise.all([...this.workers].filter(([key,worker]) => !worker.active && worker.reservations === 0 && !this.workerCreations.has(key))
-      .map(([key,worker]) => this.retireWorker(key, worker)))
+    const idle = [...this.workers].filter(([key,worker]) => !worker.active && worker.reservations === 0 && !this.workerCreations.has(key))
+    await Promise.all([this.closeSpareHost(), ...idle.map(([key,worker]) => this.retireWorker(key, worker))])
   }
   async runHostSandboxScript({context}: HostSandboxScriptRequest):Promise<HostSandboxScriptResult> {
     if (context.signal.aborted) throw new RuntimeError('CANCELLED', 'The tool call has stopped')
@@ -266,48 +313,84 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
     throw new RuntimeError('SANDBOX_UNAVAILABLE', 'Run the registered script tool by its own name in the next turn; direct host script execution is unavailable')
   }
   private hostPrewarm?: Promise<void>
+  private spareEpoch = 0
+  private spareExpiry?: ReturnType<typeof setTimeout>
+  private spareClosing?: Promise<void>
+  // One unbound transport, never an initialized session. It occupies a worker slot.
+  private canWarmHost(): boolean {
+    return !this.closing && !this.spareHost && !this.spareClosing &&
+      this.occupied < this.limit
+  }
   prewarmHost():void{
-    if(this.hostPrewarm)return
+    if(this.hostPrewarm || !this.canWarmHost())return
     this.hostPrewarm=this.spawnSpareHost().finally(()=>{this.hostPrewarm=undefined})
   }
   private async spawnSpareHost():Promise<void>{
-    if(this.closing||this.spareHost||this.workers.size>0)return
+    const epoch = this.spareEpoch
     try{
       await this.validateRuntime()
-      if(this.closing||this.spareHost||this.workers.size>0)return
+      if(epoch !== this.spareEpoch || !this.canWarmHost())return
       const nonce=randomUUID(),launchedAfterFileTime=windowsFileTime(Date.now()-200)
       const child=spawn(join(this.options.runtimeDirectory,process.platform==='win32'?'node.exe':'node'),[join(this.options.runtimeDirectory,'host.mjs'),'--neuprose-worker',nonce],{shell:false,windowsHide:true,stdio:['pipe','pipe','pipe'],env:this.buildRuntimeEnv()})
-      const spare={child,nonce,launchedAfterFileTime,failed:false}
-      const markFailed=()=>{spare.failed=true;if(this.spareHost===spare)this.spareHost=undefined}
-      child.once('error',markFailed)
-      child.once('exit',markFailed)
-      child.stdin.once('error',markFailed)
+      const spare={child,nonce,launchedAfterFileTime}
+      const release=()=>{
+        if(this.spareHost===spare)void this.closeSpareHost().catch(()=>{})
+      }
+      child.once('error',release)
+      child.once('exit',release)
+      child.stdin.once('error',release)
       this.spareHost=spare
+      this.spareExpiry = setTimeout(release, 60_000)
+      this.spareExpiry.unref?.()
     }catch{
 
     }
   }
-  private takeSpareHost():{child:ChildProcessWithoutNullStreams;nonce:string;launchedAfterFileTime:string}|undefined{
+  private spareUnusable():boolean {
+    const child=this.spareHost?.child
+    return !!child && (child.exitCode!==null || child.signalCode!==null || !child.stdin.writable)
+  }
+  private takeSpareHost(){
+    if(this.spareUnusable()){
+      void this.closeSpareHost().catch(()=>{})
+      return undefined
+    }
+    return this.detachSpareHost()
+  }
+  private detachSpareHost(){
     const spare=this.spareHost
     if(!spare)return undefined
     this.spareHost=undefined
+    clearTimeout(this.spareExpiry)
+    this.spareExpiry=undefined
     spare.child.removeAllListeners('error')
     spare.child.removeAllListeners('exit')
     spare.child.stdin.removeAllListeners('error')
-    if(spare.failed||spare.child.exitCode!==null||spare.child.signalCode!==null||!spare.child.stdin.writable){
-      try{spare.child.kill()}catch{ }
-      return undefined
-    }
-    return {child:spare.child,nonce:spare.nonce,launchedAfterFileTime:spare.launchedAfterFileTime}
+    return spare
   }
-  private async closeSpareHost():Promise<void>{
-    const spare=this.takeSpareHost()
+  private closeSpareHost():Promise<void>{
+    this.spareEpoch++
+    if (this.spareClosing) return this.spareClosing
+    if (!this.spareHost) return Promise.resolve()
+    const { child } = this.spareHost
+    const releaseSlot = () => { this.spareClosing = undefined; this.capacityChanged() }
+    return this.spareClosing = this.shutdownSpareHost().finally(() => {
+      // A timeout is not proof of exit. Keep charging this slot until the OS confirms it.
+      if (child.pid && child.exitCode === null && child.signalCode === null) child.once('exit', releaseSlot)
+      else releaseSlot()
+    })
+  }
+  private async shutdownSpareHost():Promise<void>{
+    const spare=this.detachSpareHost()
     if(!spare)return
     const {child,nonce,launchedAfterFileTime}=spare
+    child.on('error', () => {})
+    child.stdin.on('error', () => {})
     const exited=()=>child.exitCode!==null||child.signalCode!==null
     if(!child.pid||exited())return
     const ownership=process.platform==='win32'?new WindowsRuntimeWorkerOwnership({runtimeDirectory:this.options.runtimeDirectory,dataDirectory:join(this.options.dataDirectory,'spare-host'),rootPid:child.pid,parentPid:process.pid,nonce,launchedAfterFileTime}):undefined
     try{await ownership?.capture()}catch{ }
+    if(exited())return
     const waitExit=new Promise<void>(resolve=>child.once('exit',()=>resolve()))
     try{child.stdin.end()}catch{ }
     let timer:ReturnType<typeof setTimeout>|undefined
@@ -318,6 +401,7 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
       else child.kill()
       await Promise.race([waitExit,new Promise<void>(resolve=>{timer=setTimeout(resolve,2000)})])
       if(timer)clearTimeout(timer)
+      if(!exited())throw new RuntimeError('HOST_UNAVAILABLE','Spare host exit was not confirmed')
     }
   }
   private validatedRuntime?:string
@@ -360,39 +444,104 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
   private cancelBackgroundPrewarms(exceptKey?:string):void{
     for(const [k,controller] of this.prewarmAborts){if(k!==exceptKey)controller.abort()}
   }
-  private async worker(target:ResolvedScope,historyOnly=false,run?:RuntimeRun,signal?:AbortSignal,control?:RuntimeStartControl):Promise<Worker>{
+  private async worker(target:ResolvedScope,historyOnly=false,run?:RuntimeRun,signal?:AbortSignal,control?:RuntimeStartControl,retryPrewarm=true):Promise<Worker>{
     if(this.closing)throw new RuntimeError('HOST_UNAVAILABLE','Runtime is closing')
     if(signal?.aborted)await this.waitForWorker(undefined,run,signal)
     const key=scopeKey(target)
 
-    if(run||(!signal&&this.workers.size+this.prewarmAborts.size>=(this.options.maxWorkers??3)))this.cancelBackgroundPrewarms(key)
+    if ((run || !signal) && !this.workers.has(key) && this.occupied >= this.limit)
+      this.cancelBackgroundPrewarms(key)
     const pending=this.workerCreations.get(key)
     if(pending){
-      try{await this.waitForWorker(pending,run,signal)}catch(error){if(signal?.aborted||!run||!(error instanceof RuntimeError&&['CANCELLED','PREWARM_CANCELLED'].includes(error.code)))throw error}
-      return this.worker(target,historyOnly,run,signal,control)
+      const joined = performance.now()
+      const joiningPrewarm = this.prewarmAborts.has(key)
+      try {
+        await this.waitForWorker(pending,run,signal)
+      } catch (error) {
+        if (signal?.aborted || this.closing || !run || !(error instanceof RuntimeError)) throw error
+        if (error.code !== 'CANCELLED' && error.code !== 'PREWARM_CANCELLED') {
+          if (!joiningPrewarm || !retryPrewarm || error.sideEffect !== 'none' ||
+              !['HOST_UNAVAILABLE','WORKER_REQUEST_TIMEOUT','RUNTIME_TIMEOUT','PROVIDER_FAILURE'].includes(error.code)) throw error
+          retryPrewarm = false
+        }
+      }
+      finally { control?.mark('workerJoinMs', performance.now() - joined) }
+      return this.worker(target,historyOnly,run,signal,control,retryPrewarm)
     }
     const live=this.workers.get(key)
     if(live)assertWorkerScope(live,target)
-    if(live?.retiring){await this.waitForWorker(live.retirementTask,run,signal);if(this.workers.get(key)===live)throw new RuntimeError('HOST_UNAVAILABLE','The prior runtime process still requires authenticated shutdown','may-have-occurred');return this.worker(target,historyOnly,run,signal,control)}
-    if(live?.active){assertActiveWorkerTarget(live,target,historyOnly);await this.waitForWorker(live.ready,run,signal);live.reservations++;return live}
-    const previous=this.workerGate
-    let release!:()=>void
-    this.workerGate=new Promise(resolve=>{release=resolve})
-    const creation=(async()=>{
-      try{
-        await this.waitForWorker(previous,run,signal)
-        if(this.closing)throw new RuntimeError('HOST_UNAVAILABLE','Runtime is closing')
-        if(signal?.aborted)await this.waitForWorker(undefined,run,signal)
-        return await this.createWorker(target,historyOnly,run,0,signal,control)
-      }finally{
-
+    if(live?.retiring){await this.waitForWorker(live.retirementTask,run,signal);if(this.workers.get(key)===live)throw new RuntimeError('HOST_UNAVAILABLE','The prior runtime process still requires authenticated shutdown','may-have-occurred');return this.worker(target,historyOnly,run,signal,control,retryPrewarm)}
+    if(live?.active){assertActiveWorkerTarget(live,target,historyOnly,run);await this.waitForWorker(live.ready,run,signal);live.reservations++;return live}
+    // A hit must bypass a blocked cold launch (the last slot may be in use).
+    // Keep the per-scope promise until ready, but release the launch gate as
+    // soon as the child is accounted for, before either ownership probe.
+    const queued = performance.now()
+    const previous = live ? Promise.resolve() : this.workerGate
+    let release = () => {}
+    if (!live) this.workerGate = new Promise<void>(resolve => { release = resolve })
+    const creation = (async () => {
+      try {
+        await this.waitForWorker(previous, run, signal)
+        control?.mark('workerQueueMs', performance.now() - queued)
+        if (this.closing) throw new RuntimeError('HOST_UNAVAILABLE','Runtime is closing')
+        if (signal?.aborted) await this.waitForWorker(undefined,run,signal)
+        return await this.createWorker(target,historyOnly,run,0,signal,control,release)
+      } finally {
         void previous.then(release)
       }
     })()
     this.workerCreations.set(key,creation)
-    try{return await creation}finally{if(this.workerCreations.get(key)===creation)this.workerCreations.delete(key)}
+    try { return await creation } finally {
+      if (this.workerCreations.get(key) === creation) this.workerCreations.delete(key)
+      this.capacityChanged()
+    }
   }
-  private capacityChanged(){for(const wake of this.capacityWaiters)wake();this.capacityWaiters.clear()}
+  private idle(key: string, worker: Worker): boolean {
+    return !worker.active && !worker.retiring && worker.reservations === 0 && !this.workerCreations.has(key)
+  }
+  private capacityChanged() {
+    for (const wake of this.capacityWaiters) wake()
+    this.capacityWaiters.clear()
+    clearTimeout(this.idleTimer)
+    if (this.closing) return
+    const now = performance.now()
+    let delay = Infinity
+    for (const [key, worker] of this.workers) {
+      if (!this.idle(key, worker)) {
+        worker.idleSince = undefined
+        continue
+      }
+      worker.idleSince ??= now
+      const left = worker.idleSince + this.idleMs - now
+      if (left <= 0) void this.retireWorker(key,worker).catch(() => {})
+      else delay = Math.min(delay,left)
+    }
+    if (Number.isFinite(delay)) {
+      this.idleTimer = setTimeout(() => this.capacityChanged(), Math.ceil(delay))
+      this.idleTimer.unref?.()
+    }
+  }
+
+  // No await between a successful check and registering the child. This
+  // includes dedicated, read-only transcript readers and bad-port retries.
+  private slotWait(run?: RuntimeRun, signal?: AbortSignal, fresh = false): Promise<void> | undefined {
+    if (this.closing) throw new RuntimeError('HOST_UNAVAILABLE','Runtime is closing')
+    if (this.occupied < this.limit) {
+      if (this.occupied + 1 === this.limit && (this.spareClosing || this.spareUnusable() || (fresh && this.spareHost)))
+        return this.waitForWorker(this.closeSpareHost(),run,signal)
+      return
+    }
+    if (signal && !run) throw new RuntimeError('PREWARM_CANCELLED','Background prewarm cannot evict a worker')
+    const retiring = [...this.workers.values()].find(w => w.retiring && w.retirementTask)
+    if (retiring) return this.waitForWorker(retiring.retirementTask!,run,signal).then(() => {
+      if (this.workers.get(scopeKey(retiring.target)) === retiring)
+        throw new RuntimeError('HOST_UNAVAILABLE','Worker shutdown was not confirmed')
+    })
+    const idle = [...this.workers].filter(([key,w]) => this.idle(key,w))
+      .sort(([,a],[,b]) => (a.idleSince ?? 0) - (b.idleSince ?? 0))[0]
+    if (idle) return this.waitForWorker(this.retireWorker(...idle),run,signal)
+    return this.waitForCapacity(run,signal)
+  }
   private retireWorker(key:string,worker:Worker):Promise<void>{
     if(worker.retirementTask)return worker.retirementTask
     worker.retiring=true
@@ -405,11 +554,11 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
     void retirement.then(untrack,untrack)
     return retirement
   }
-  private async createWorker(target:ResolvedScope,historyOnly:boolean,run?:RuntimeRun,badPortAttempt=0,signal?:AbortSignal,control?:RuntimeStartControl):Promise<Worker>{
+  private async createWorker(target:ResolvedScope,historyOnly:boolean,run?:RuntimeRun,badPortAttempt=0,signal?:AbortSignal,control?:RuntimeStartControl,registered?:()=>void):Promise<Worker>{
     const key=scopeKey(target),existing=this.workers.get(key)
-    if(existing)assertWorkerScope(existing,target)
-    if(existing?.retiring){await this.waitForWorker(existing.retirementTask,run,signal);if(this.workers.get(key)===existing)throw new RuntimeError('HOST_UNAVAILABLE','The prior runtime process still requires authenticated shutdown','may-have-occurred');return this.createWorker(target,historyOnly,run,badPortAttempt,signal,control)}
-    if(existing?.active){assertActiveWorkerTarget(existing,target,historyOnly);await this.waitForWorker(existing.ready,run,signal);existing.reservations++;return existing}
+    if(existing){assertWorkerScope(existing,target);existing.idleSince=undefined}
+    if(existing?.retiring){await this.waitForWorker(existing.retirementTask,run,signal);if(this.workers.get(key)===existing)throw new RuntimeError('HOST_UNAVAILABLE','The prior runtime process still requires authenticated shutdown','may-have-occurred');return this.createWorker(target,historyOnly,run,badPortAttempt,signal,control,registered)}
+    if(existing?.active){assertActiveWorkerTarget(existing,target,historyOnly,run);await this.waitForWorker(existing.ready,run,signal);existing.reservations++;return existing}
     // History queries the bound session and preserves the worker's edit target.
     if(historyOnly&&existing&&hasWorkerSession(existing,target)){await this.waitForWorker(existing.ready,run,signal);existing.reservations++;return existing}
 
@@ -420,42 +569,60 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
     const redact=(message:string)=>sensitive.reduce((text,value)=>text.split(value).join('[redacted]'),message).replace(/Bearer\s+[^\s"'<>]+/gi,'Bearer [redacted]').slice(0,8192)
     const subagentLimit=historyOnly?undefined:this.options.maxActiveSubagents?.()
     const maxActiveSubagents=Number.isSafeInteger(subagentLimit)&&(subagentLimit as number)>=1&&(subagentLimit as number)<=16?subagentLimit as number:undefined
-    const requestedMode=historyOnly?undefined:this.options.commandMode?.()
+    const researchSourcesOnly = !historyOnly && Boolean(run?.options?.researchPresentation)
+    const requestedMode=historyOnly?undefined:researchSourcesOnly?'auto':this.options.commandMode?.()
     const commandMode=requestedMode==='ask'||requestedMode==='auto'||requestedMode==='full'?requestedMode:undefined
-    const providerDigest=createHash('sha256').update(JSON.stringify(maxActiveSubagents===undefined&&commandMode===undefined?provider:{provider,maxActiveSubagents,commandMode})).digest('hex')
-    if(!historyOnly&&!existing&&existsSync(join(this.options.runtimeDirectory,'manifest.json'))&&existsSync(join(this.options.runtimeDirectory,process.platform==='win32'?'node.exe':'node'))){
+    const providerDigest=createHash('sha256').update(JSON.stringify(maxActiveSubagents===undefined&&commandMode===undefined&&!researchSourcesOnly?provider:{provider,maxActiveSubagents,commandMode,...(researchSourcesOnly?{researchSourcesOnly:true}:{})})).digest('hex')
+    if(!historyOnly&&!existing&&badPortAttempt===0&&existsSync(join(this.options.runtimeDirectory,'manifest.json'))&&existsSync(join(this.options.runtimeDirectory,process.platform==='win32'?'node.exe':'node'))){
       this.prewarmHost()
     }
     const tools=historyOnly?[]:await this.waitForWorker(this.options.tools(target,run),run,signal)
-    const toolDigest=toolCatalogDigest(tools)
-    if(existing){await this.waitForWorker(existing.ready,run,signal);if(existing.historyOnly===historyOnly&&existing.providerDigest===providerDigest&&existing.toolDigest===toolDigest&&hasWorkerSession(existing,target)&&hasWorkerTarget(existing,target)){existing.reservations++;return existing}
+    const systemPrompt = historyOnly ? undefined : typeof this.options.systemPrompt === 'function'
+      ? this.options.systemPrompt(commandMode, run) : this.options.systemPrompt
+    const selectionOnly = run ? this.options.selectionOnly?.(run) ?? false : false
+    const toolTable = new Map<string, RuntimeToolDefinition>()
+    for(const tool of tools){
+      if(!/^[a-zA-Z][\w.-]{0,127}$/.test(tool.name)||toolTable.has(tool.name))throw new RuntimeError('INVALID_ARGUMENT','Duplicate or invalid runtime tool name')
+      if((tool.childAccess!==undefined||tool.name===nativeScenePageTool)&&(!isPageProposal(tool)||target.documentKind!=='slides'||tool.sandboxRunner))throw new RuntimeError('CAPABILITY_DENIED','Invalid page proposal tool authority')
+      if(tool.imageOutput!==undefined&&(tool.imageOutput!=='page-image'||tool.effect!=='read'||!((tool.name===pageImageTool&&target.documentKind==='slides')||(tool.name===docsFormatImageTool&&target.documentKind==='docs'))))throw new RuntimeError('CAPABILITY_DENIED','Invalid page image tool authority')
+      toolTable.set(tool.name, tool)
+    }
+    const writableRoots = historyOnly || researchSourcesOnly ? [] : [...new Set(
+      (this.options.writableRoots?.(target) ?? []).filter(root =>
+        typeof root === 'string' && isAbsolute(root) && !root.includes('\0') && existsSync(root))
+    )].sort()
+    const toolDigest = createHash('sha256').update(selectionOnly === 'explain' ? 'explain' : selectionOnly ? 'selection' : 'general')
+      .update(toolCatalogDigest(tools)).update(JSON.stringify(writableRoots)).update(systemPrompt ?? '').digest('hex')
+    if(existing){
+      await this.waitForWorker(existing.ready,run,signal)
       while(this.workers.get(key)===existing&&existing.reservations>0){await this.waitForCapacity(run,signal);if(this.closing)throw new RuntimeError('HOST_UNAVAILABLE','Runtime is closing')}
-      if(this.workers.get(key)!==existing)return this.createWorker(target,historyOnly,run,badPortAttempt,signal,control)
-      if(existing.active){assertActiveWorkerTarget(existing,target,historyOnly);existing.reservations++;return existing}
+      if(this.workers.get(key)!==existing)return this.createWorker(target,historyOnly,run,badPortAttempt,signal,control,registered)
+      if(existing.active){assertActiveWorkerTarget(existing,target,historyOnly,run);existing.reservations++;return existing}
+      if(existing.historyOnly===historyOnly && existing.providerDigest===providerDigest && existing.toolDigest===toolDigest &&
+          hasWorkerSession(existing,target) && hasWorkerTarget(existing,target)){
+        // Catalog identity describes the host schema, not the run-bound executors.
+        // A prior admission may still be preparing attachments until it releases its reservation.
+        if (run) existing.tools = toolTable
+        existing.reservations++
+        return existing
+      }
       if(!target.sessionId&&hasWorkerSession(existing,target)&&(existing.resumed||existing.target.sessionId))
         target={...target,sessionId:existing.sessionId}
+      // Load the unbound host while the previous session shuts down. Binding and
+      // initialization still wait for authenticated retirement of the old worker.
+      if (!historyOnly && !badPortAttempt && existsSync(join(this.options.runtimeDirectory,'manifest.json')))
+        this.prewarmHost()
       await this.waitForWorker(this.retireWorker(key,existing),run,signal)}
     if(this.closing)throw new RuntimeError('HOST_UNAVAILABLE','Runtime is closing')
     if(signal?.aborted)await this.waitForWorker(undefined,run,signal)
-    const max=this.options.maxWorkers??3
-    while(this.workers.size>=max){
-      const idle=[...this.workers.entries()].find(([,worker])=>!worker.active&&worker.reservations===0)
-      if(!idle){
-        if(signal&&!run)throw new RuntimeError('PREWARM_CANCELLED','No idle worker slot for background prewarm')
-        await this.waitForCapacity(run,signal);if(this.closing)throw new RuntimeError('HOST_UNAVAILABLE','Runtime is closing');continue
-      }
-      await this.waitForWorker(this.retireWorker(idle[0],idle[1]),run,signal)
-    }
-    if(signal?.aborted)await this.waitForWorker(undefined,run,signal)
+    const validating = performance.now()
     await this.waitForWorker(this.validateRuntime(),run,signal)
-    if(signal?.aborted)await this.waitForWorker(undefined,run,signal)
-    if(this.closing)throw new RuntimeError('HOST_UNAVAILABLE','Runtime is closing')
-    const names=new Set<string>()
-    for(const tool of tools){
-      if(!/^[a-zA-Z][\w.-]{0,127}$/.test(tool.name)||names.has(tool.name))throw new RuntimeError('INVALID_ARGUMENT','Duplicate or invalid runtime tool name')
-      if(tool.childAccess!==undefined&&(!isPageProposal(tool)||(tool.name===pageProposalTool&&target.documentKind!=='slides')))throw new RuntimeError('CAPABILITY_DENIED','Invalid page proposal tool authority')
-      if(tool.imageOutput!==undefined&&(tool.imageOutput!=='page-image'||tool.effect!=='read'||!((tool.name===pageImageTool&&target.documentKind==='slides')||(tool.name===docsFormatImageTool&&target.documentKind==='docs'))))throw new RuntimeError('CAPABILITY_DENIED','Invalid page image tool authority')
-      names.add(tool.name)
+    control?.mark('runtimeCheckMs', performance.now() - validating)
+    for (;;) {
+      if (signal?.aborted) await this.waitForWorker(undefined,run,signal)
+      const wait = this.slotWait(run,signal,badPortAttempt > 0)
+      if (!wait) break
+      await wait
     }
     const env=this.buildRuntimeEnv()
     const workerDataDirectory=join(this.options.dataDirectory,createHash('sha256').update(key).digest('hex'))
@@ -467,7 +634,9 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
     const pending: RpcPending = new Map()
     let buffer='',stderr=''
     const write=(frame:unknown)=>{if(!child.stdin.writable)throw new RuntimeError('HOST_UNAVAILABLE','Runtime transport closed');child.stdin.write(`${JSON.stringify(frame)}\n`)}
-    const worker:Worker={child,target,usageModel,accountSession:provider.protocol==='deepseek-account'?provider.accountSession:undefined,sessionId:target.sessionId??(existing?.target.segmentId===target.segmentId?existing.sessionId:undefined)??randomUUID(),tools:new Map(tools.map(tool=>[tool.name,tool])),resumed:false,children:new Map(),childSignals:new Map(),blockedChildren:new Set(),readyChildren:new Set(),stoppedChildren:new Set(),childCancellationTasks:new Map(),toolArguments:new RuntimeToolArgumentStreams(),streamSequences:new Map(),streamAttempts:new Map(),providerDigest,toolDigest,reservations:1,historyOnly,redact,ready:Promise.resolve(),request:runtimeRequester(write,pending)}
+    const worker:Worker={child,target,usageModel,accountSession:provider.protocol==='deepseek-account'?provider.accountSession:undefined,sessionId:target.sessionId??(existing?.target.segmentId===target.segmentId?existing.sessionId:undefined)??randomUUID(),tools:toolTable,resumed:false,children:new Map(),childSignals:new Map(),blockedChildren:new Set(),readyChildren:new Set(),stoppedChildren:new Set(),childCancellationTasks:new Map(),toolArguments:new RuntimeToolArgumentStreams(),streamSequences:new Map(),streamAttempts:new Map(),providerDigest,toolDigest,reservations:1,historyOnly,redact,ready:Promise.resolve(),request:runtimeRequester(write,pending)}
+    // Usage reporting filters model names. Input capability follows the actual endpoint.
+    worker.attachmentVision = provider.vision === true || provider.protocol === 'deepseek-account'
     const fail=(error:Error)=>{
       for(const waiter of pending.values())waiter.reject(error);pending.clear()
       if(worker.retiring)return
@@ -495,7 +664,17 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
       for(;;){const end=buffer.indexOf('\n');if(end<0)break;const line=buffer.slice(0,end);buffer=buffer.slice(end+1);if(!line.trim())continue
         let frame:any;try{frame=JSON.parse(line)}catch{fail(new RuntimeError('PROTOCOL_MISMATCH','Invalid runtime protocol frame'));continue}
         if(frame.method&&frame.id!==undefined){void this.reverse(worker,frame.method,frame.params).then(result=>{try{write({jsonrpc:'2.0',id:frame.id,result})}catch{ }},error=>{try{write({jsonrpc:'2.0',id:frame.id,error:{code:-32603,message:reverseRpcErrorMessage(error,worker.redact)}})}catch{ }});continue}
-        if(frame.id!==undefined){const waiter=pending.get(String(frame.id));if(!waiter)continue;pending.delete(String(frame.id));frame.error?waiter.reject(new RuntimeError('PROVIDER_FAILURE',worker.redact(String(frame.error.message)))):waiter.resolve(frame.result);continue}
+        if (frame.id !== undefined) {
+          const waiter = pending.get(String(frame.id))
+          if (!waiter) continue
+          pending.delete(String(frame.id))
+          if (frame.error) {
+            const message = worker.redact(String(frame.error.message))
+            const code = /initialize timed out.*dsh profile/i.test(message) ? 'WORKER_REQUEST_TIMEOUT' : 'PROVIDER_FAILURE'
+            waiter.reject(new RuntimeError(code, message))
+          } else waiter.resolve(frame.result)
+          continue
+        }
         if(frame.method)void this.notification(worker,frame.method,frame.params).catch(async error=>{
           const message=worker.redact(error instanceof Error?error.message:'Runtime notification handling failed')
           try{await this.settleFailedWorker(worker,'failed',{code:'RUNTIME_FAILED',message})}catch{
@@ -506,24 +685,34 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
       }
     })
     this.workers.set(key,worker)
+    registered?.()
+    const startup: Partial<Record<WorkerPhase, number>> = {}
+    worker.startup = startup
+    const mark = (phase: WorkerPhase, since: number) => {
+      startup[phase] = performance.now() - since
+      control?.mark(phase, startup[phase]!)
+    }
     const initializing=performance.now()
     worker.ready=(async()=>{
       if(process.platform==='win32'&&child.pid){
         const ownership=new WindowsRuntimeWorkerOwnership({runtimeDirectory:this.options.runtimeDirectory,dataDirectory:workerDataDirectory,rootPid:child.pid,parentPid:process.pid,nonce:workerNonce,launchedAfterFileTime})
         worker.ownership=ownership
-        await ownership.capture()
+        try { await ownership.capture() } finally { mark('ownershipBeforeMs', initializing) }
       }
-      const writableRoots=historyOnly?[]:[...new Set((this.options.writableRoots?.(target)??[]).filter(root=>typeof root==='string'&&isAbsolute(root)&&!root.includes('\0')&&existsSync(root)))]
-
-      const initialized=await worker.request('host.initialize',{dataDirectory:workerDataDirectory,provider,readOnly:historyOnly,writableRoots,...(maxActiveSubagents!==undefined?{maxActiveSubagents}:{}),...(commandMode?{commandMode}:{}),tools:tools.map(({name,description,inputSchema,effect,childAccess,imageOutput,sandboxRunner})=>({name,description,inputSchema,effect:name===nativeScenePageTool&&isPageProposal({name,effect,childAccess})?'read':effect,childAccess,imageOutput,...(sandboxRunner?{sandboxRunner}:{})})),systemPrompt:tools.length === 1 && tools[0]?.name === 'folder_read_selected'
+      const rpcStart = performance.now()
+      const initialized=await worker.request('host.initialize',{dataDirectory:workerDataDirectory,provider,readOnly:historyOnly,selectionOnly,writableRoots,...(researchSourcesOnly?{researchSourcesOnly:true}:{}),...(maxActiveSubagents!==undefined?{maxActiveSubagents}:{}),...(commandMode?{commandMode}:{}),tools:tools.map(({name,description,inputSchema,effect,childAccess,imageOutput,sandboxRunner})=>({name,description,inputSchema,effect,childAccess,imageOutput,...(sandboxRunner?{sandboxRunner}:{})})),systemPrompt:tools.length === 1 && tools[0]?.name === 'folder_read_selected'
         ? 'You answer questions using only the files selected for this read-only conversation. Read the relevant sources and cite their relative paths. Explain when the selected material does not support an answer.'
-        : typeof this.options.systemPrompt==='function'?this.options.systemPrompt(commandMode):this.options.systemPrompt},{signal})
-      await worker.ownership?.capture()
+        : researchSourcesOnly ? (systemPrompt ?? '') + '\nFor this research task, use only the listed host tools and this run’s issued preview images. Local file browsing, scripts and commands are unavailable.' : systemPrompt},{signal}).finally(() => mark('hostInitializeMs', rpcStart))
+      if (worker.ownership) {
+        const started = performance.now()
+        try { await worker.ownership.capture() } finally { mark('ownershipAfterMs', started) }
+      }
+      worker.readyAt = performance.now()
       return initialized
     })()
     try{
       try{await this.waitForWorker(worker.ready,run,signal)}finally{control?.mark('initializeMs',performance.now()-initializing)}
-      if(isFetchBadBridgePort(workerDataDirectory)&&badPortAttempt<4){
+      if(!historyOnly&&isFetchBadBridgePort(workerDataDirectory)&&badPortAttempt<4){
 
         await this.waitForWorker(this.retireWorker(key,worker),run,signal)
         return this.createWorker(target,historyOnly,run,badPortAttempt+1,signal,control)
@@ -661,7 +850,7 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
     let changed = false
     for (const identity of pending.calls.values()) {
       const entry = entries?.get(identity.toolCallId)
-      if (!entry || entry.phase !== 'preparing') continue
+      if (!entry || entry.phase !== 'preparing' || entry.toolName === nativeScenePageTool) continue
       const stream = streams.find((item) =>
         item.runId === identity.runId && item.sessionId === identity.sessionId &&
         item.streamMessageId === identity.streamMessageId && item.attemptId === identity.attemptId &&
@@ -829,7 +1018,17 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
     }
     const active=worker.active
     if(!active||active.abort.signal.aborted)throw new RuntimeError('CAPABILITY_DENIED','No active document run')
+    if (method === 'app/attachment.read') {
+      if (params?.runId !== active.run.runId || params.sessionId !== worker.sessionId ||
+          typeof params.referenceId !== 'string' || !active.attachments?.readImage)
+        throw new RuntimeError('CAPABILITY_DENIED', 'Invalid attachment request')
+      const image = await active.attachments.readImage(params.referenceId)
+      if (active.abort.signal.aborted || worker.active !== active) throw cancelledStart()
+      return image ?? null
+    }
     if(method==='app/budget.reserve'){
+      if (active.attachments?.canDisclose?.() === false)
+        throw new RuntimeError('CAPABILITY_DENIED', 'Attachment access was revoked before dispatch')
       if(params.runId!==active.run.runId||params.rootSessionId!==worker.sessionId||typeof params.attemptId!=='string'||!params.attemptId)throw new RuntimeError('CAPABILITY_DENIED','Model budget ownership mismatch')
       this.sessionSignal(worker,params.sessionId)
       const group=active.run.options?.budgetGroupId??active.run.runId
@@ -878,7 +1077,7 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
       const tool=worker.tools.get(params.name)
       if(!tool)throw new RuntimeError('CAPABILITY_UNSUPPORTED','Document tool is unavailable')
 
-      if(tool.effect==='write'&&params.sessionId!==worker.sessionId&&!isPageProposal(tool))throw new RuntimeError('CAPABILITY_DENIED','Only the root coordinator can publish')
+      if((tool.effect==='write'||tool.name===nativeScenePageTool)&&params.sessionId!==worker.sessionId&&!isPageProposal(tool))throw new RuntimeError('CAPABILITY_DENIED','Only the root coordinator can publish')
       if(params.resolveRunner===true){
         if(!tool.sandboxRunner||!tool.resolveSandboxRunner)throw new RuntimeError('CAPABILITY_DENIED','Tool has no sandbox runner')
         const resolveSignal=this.sessionSignal(worker,params.sessionId)
@@ -902,9 +1101,15 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
       const isActiveRootTool=()=>isActiveTool()&&toolSessionId===admittedSessionId
 
       const isActiveChild=(sessionId:string)=>isActiveTool()&&typeof sessionId==='string'&&this.ownsChild(worker,sessionId)&&(worker.readyChildren.has(sessionId)||Boolean(worker.idleChildren?.has(sessionId)))&&!worker.blockedChildren.has(sessionId)&&!worker.stoppedChildren.has(sessionId)&&!worker.childSignals.get(sessionId)?.signal.aborted
+      // A batch of page assignments shares one in-flight roster lookup. Never
+      // cache across calls or polling attempts, and recheck liveness below.
+      type TeamRoster = {members?:Array<{name?:unknown;sessionId?:unknown;status?:unknown}>}
+      let inspecting: Promise<TeamRoster> | undefined
       const activeTeamMembers=async()=>{
         if(!isActiveRootTool())throw new RuntimeError('CAPABILITY_DENIED','Only the active root can inspect teammates')
-        const team=await worker.request('app/team.inspect',{sessionId:admittedSessionId,runId:admittedRunId}) as {members?:Array<{name?:unknown;sessionId?:unknown;status?:unknown}>}
+        inspecting ??= worker.request('app/team.inspect',{sessionId:admittedSessionId,runId:admittedRunId})
+          .finally(()=>{ inspecting=undefined }) as Promise<TeamRoster>
+        const team=await inspecting
         if(!isActiveRootTool())throw new RuntimeError('CANCELLED','The root tool call has stopped')
         const members=Array.isArray(team.members)?team.members:[]
         const active=members.filter(member=>typeof member.name==='string'&&member.name.length>0&&typeof member.sessionId==='string'&&member.status!=='stopped'&&member.status!=='terminated'&&member.status!=='killed'&&isActiveChild(member.sessionId))
@@ -920,7 +1125,9 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
         const {members,active}=await activeTeamMembers()
         if(!isActiveRootTool())throw new RuntimeError('CANCELLED','The root tool call has stopped')
         const matches=active.filter(member=>member.name===target)
-        if(matches.length>=1)return matches[matches.length-1]!.sessionId as string
+        if(matches.length>1 && tool.name===nativeScenePageTool)
+          throw new RuntimeError('CAPABILITY_DENIED','Choose a unique active teammate name')
+        if(matches.length)return matches[matches.length-1]!.sessionId as string
 
         const redactName=(name:string)=>worker.redact(name.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*/gi,'[redacted]'))
         console.warn('[dsh-adapter] resolveActiveChild miss',{
@@ -949,7 +1156,34 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
         })
       }
       const context:RuntimeToolContext={...worker.target,projectWorkspaceId:active.run.scope.projectWorkspaceId,scope:active.run.scope,runId:active.run.runId,sessionId:params.sessionId,rootSessionId:worker.sessionId,actor:params.sessionId===worker.sessionId?'root-coordinator':'subagent',toolCallId:params.toolCallId,signal,options:active.run.options,askUser,isActiveChild,resolveActiveChild,listActiveChildren}
-      active.emit('tool',{stage:'started',toolName:tool.name,toolCallId:params.toolCallId})
+      const pageCall = isPageProposal(tool) || tool.name==='ppt_assemble_scene_pages' ||
+        tool.name==='image2ppt_control' || tool.name===pageImageTool
+      const identity = {
+        toolName:tool.name,toolCallId:params.toolCallId,
+        ...(pageCall ? {
+          actor:context.actor,
+          ...(context.actor==='subagent'?{childSessionId:toolSessionId}:{}),
+          ...Object.fromEntries(['planId','slideId','pageId'].flatMap(key=>{
+            const value=params.input[key]
+            return pageIdentifier(value)?[[key,value]]:[]
+          })),
+        } : {}),
+      }
+      // The SDK's tool/call often contains the entire slide and may arrive
+      // before or after reverse RPC. Only project the admitted host call.
+      const projectPage = (phase: 'running' | 'done' | 'failed', result?: unknown) => {
+        if (tool.name !== nativeScenePageTool || context.actor !== 'subagent' || !isActiveSession()) return
+        const now = new Date().toISOString()
+        this.recordChildTool(worker, toolSessionId, params.toolCallId, tool.name, {
+          phase, argsSummary: scenePageSummary(params.input),
+          ...(phase === 'running' ? { startedAt: now } : { endedAt: now }),
+          ...(phase === 'done' ? { resultSummary: stagedPageSummary(result) } : {}),
+        })
+        const status = this.childStatusForEmit(worker, toolSessionId)
+        this.emitChildTask(worker, toolSessionId, status, { cancellable: status === 'running' && worker.readyChildren.has(toolSessionId) })
+      }
+      active.emit('tool',{stage:'started',...identity})
+      projectPage('running')
       try{
         const result=await tool.execute(params.input,context)
         if(!isActiveTool())throw new RuntimeError('CANCELLED','The admitted session stopped before its tool result returned')
@@ -967,16 +1201,18 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
           signal.addEventListener('abort',dispose,{once:true})
           if(!isActiveSession()){dispose();throw new RuntimeError('CANCELLED','The image request has stopped')}
           closeTool()
-          active.emit('tool',{stage:'completed',toolName:tool.name,toolCallId:params.toolCallId,result:{kind:'page-image',mediaType:image.mediaType,bytes:image.data.length}})
+          active.emit('tool',{stage:'completed',...identity,result:{kind:'page-image',mediaType:image.mediaType,bytes:image.data.length}})
           return{kind:'page-image-transfer',id,bytes:image.data.length,mediaType:image.mediaType,label:image.label}
         }
         closeTool()
-        active.emit('tool',{stage:'completed',toolName:tool.name,toolCallId:params.toolCallId,effect:tool.effect,result})
+        active.emit('tool',{stage:'completed',...identity,effect:tool.effect,result})
+        projectPage('done', result)
         return result
       }catch(error){
+        projectPage('failed')
         const originalCode=error&&typeof error==='object'&&'code'in error&&typeof error.code==='string'?error.code:'HOST_OPERATION_FAILED'
         const failure=tool.imageOutput==='page-image'?new RuntimeError(['CANCELLED','CAPABILITY_DENIED','INVALID_ARGUMENT','PAYLOAD_LIMIT'].includes(originalCode)?originalCode:'HOST_OPERATION_FAILED','Page image is unavailable'):error
-        active.emit('tool',{stage:'failed',toolName:tool.name,toolCallId:params.toolCallId,error:{code:failure&&typeof failure==='object'&&'code'in failure&&typeof failure.code==='string'?failure.code:'HOST_OPERATION_FAILED',message:worker.redact(failure instanceof Error?failure.message:'Host operation failed')}})
+        active.emit('tool',{stage:'failed',...identity,error:{code:failure&&typeof failure==='object'&&'code'in failure&&typeof failure.code==='string'?failure.code:'HOST_OPERATION_FAILED',message:worker.redact(failure instanceof Error?failure.message:'Host operation failed')}})
         throw failure
       }finally{closeTool()}
     }
@@ -1249,7 +1485,12 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
       } else if(notification.method==='session.event'){
         const eventSessionId=notification.params?.sessionId
         if(eventSessionId===worker.sessionId){
-          active.emit('message',notification.params)
+          // Match history projection. Product blocks are private model input.
+          const { event } = notification.params
+          const user = event?.type === 'user/message' && event.data?.source?.kind === 'user' && event.data.content?.length > 1
+          active.emit('message', user ? {
+            ...notification.params, event: { ...event, data: { ...event.data, content: event.data.content.slice(0, 1) } },
+          } : notification.params)
           return
         }
         if(typeof eventSessionId!=='string'||!this.ownsChild(worker,eventSessionId)||worker.stoppedChildren.has(eventSessionId))return
@@ -1284,6 +1525,10 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
           if(goal&&!profile.goal){profile.goal=goal;changed=true}
         }else if(ev.type==='tool/call'&&typeof ev.data?.name==='string'){
           const callId=typeof ev.data.callId==='string'?ev.data.callId:`${ev.data.name}-${Date.now()}`
+          if(ev.data.name===nativeScenePageTool){
+            profile.toolCalls?.set(callId,nativeScenePageTool)
+            return
+          }
           const argsSummary=typeof ev.data.arguments==='string'?summarizeText(ev.data.arguments,200):undefined
           this.recordChildTool(worker,eventSessionId,callId,ev.data.name,{phase:'running',...(argsSummary?{argsSummary}:{}),startedAt:nowIso})
           profile.progressText=`正在调用工具: ${ev.data.name}`
@@ -1292,6 +1537,15 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
           const msg=ev.data.message
           const callId=typeof msg.source?.callId==='string'?msg.source.callId:typeof msg.toolCallId==='string'?msg.toolCallId:undefined
           const toolName=(typeof msg.toolName==='string'&&msg.toolName)||(callId?profile.toolCalls?.get(callId):undefined)||'工具'
+          if (toolName === nativeScenePageTool || (callId && profile.toolCalls?.get(callId) === nativeScenePageTool)) {
+            // A carrier denial never reaches app/tool.execute. Keep its phase
+            // without copying SDK validation messages or the rejected payload.
+            if (callId && msg.isError && !profile.toolEntries?.get(callId)?.endedAt) {
+              this.recordChildTool(worker,eventSessionId,callId,nativeScenePageTool,{phase:'failed',endedAt:nowIso})
+              this.emitChildTask(worker,eventSessionId,this.childStatusForEmit(worker,eventSessionId))
+            }
+            return
+          }
           const resultText=summarizeText(textOf(msg.content),200)
           const rawErr=typeof ev.data?.error?.reason==='string'?ev.data.error.reason:typeof ev.data?.error?.name==='string'?ev.data.error.name:msg.isError?resultText:undefined
           const errText=rawErr?worker.redact(rawErr):undefined
@@ -1364,6 +1618,7 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
     if(method==='host.settled'&&params.runId===active.run.runId){
       if(active.turnSettlement)await active.turnSettlement
       if(worker.active!==active)return
+      if (params.performance) console.info('[agent-runtime] run.performance', params.performance)
       const settlement=this.settleTurn(worker,active,params)
       active.turnSettlement=settlement
       try{await settlement}finally{if(active.turnSettlement===settlement)active.turnSettlement=undefined}
@@ -1402,8 +1657,22 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
       const waiting=performance.now()
       let initializeMs=0
       let worker:Worker
-      try { worker=await this.worker(target,false,run,abort.signal,control&&{...control,mark:(phase,ms)=>{if(phase==='initializeMs')initializeMs+=ms}}) }
+      try { worker=await this.worker(target,false,run,abort.signal,control&&{...control,mark:(phase,ms)=>{if(phase==='initializeMs')initializeMs+=ms;else control.mark(phase,ms)}}) }
       finally { control?.mark('initializeMs',initializeMs);control?.mark('workerWaitMs',Math.max(0,performance.now()-waiting-initializeMs)) }
+      if (control && !initializeMs && worker.readyAt !== undefined) {
+        control.mark('warmWorkerAgeMs', performance.now() - worker.readyAt)
+        for (const [phase, ms] of Object.entries(worker.startup ?? {})) control.mark(phase as WorkerPhase, ms)
+      }
+      let attachments: RunAttachments | undefined
+      try {
+        if (this.options.runAttachments && !abort.signal.aborted && !worker.active) {
+          attachments = await waitForRuntime(this.options.runAttachments(run, worker.attachmentVision === true, abort.signal), { signal: abort.signal })
+        }
+      } catch (error) {
+        worker.reservations--
+        this.capacityChanged()
+        throw error
+      }
       if(abort.signal.aborted||this.cancelledRuns.has(run.runId)){worker.reservations--;this.capacityChanged();throw new RuntimeError('CANCELLED','Run was cancelled before runtime admission','none')}
       if(worker.active){worker.reservations--;this.capacityChanged();throw new RuntimeError('CONVERSATION_BUSY','Worker already owns a run')}
       this.clearChildPreparing(worker)
@@ -1413,10 +1682,22 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
       for(const controller of worker.childSignals?.values()??[])controller.abort()
       worker.childSignals=new Map();worker.blockedChildren=new Set();worker.readyChildren=new Set();worker.idleChildren=new Set();worker.admittedChildren=new Set();worker.stoppedChildren=new Set();worker.childCancellationTasks=new Map()
       worker.toolArguments??=new RuntimeToolArgumentStreams();worker.toolArguments.clear()
-      worker.active={run,emit,abort,turnRevision:0,processedRevision:-1,continuationCount:0,transientRetryCount:0};activated=true;this.pendingAdmissions.delete(run.runId);worker.reservations--;this.capacityChanged();emit('status',{status:'running',detail:'已连接模型，正在深度思考并生成…'})
+      worker.active={run,emit,abort,attachments,turnRevision:0,processedRevision:-1,continuationCount:0,transientRetryCount:0};activated=true;this.pendingAdmissions.delete(run.runId);worker.reservations--;this.capacityChanged();emit('status',{status:'running',detail:'正在准备运行环境…'})
       worker.lastRun=run;worker.lastEmit=emit
       const submitting=performance.now()
-      try{const receipt=await worker.request('host.start',{runId:run.runId,sessionId:worker.sessionId,digest:run.requestDigest,prompt:this.options.enrichStartPrompt?.(run,prompt)??prompt,options:run.options,resume:Boolean((target.sessionId??worker.target.sessionId)&&!worker.resumed)},{signal:abort.signal});if(abort.signal.aborted)throw cancelledStart();worker.resumed=true;admission.settle({state:'accepted',sessionId:worker.sessionId});return{sessionId:worker.sessionId,upstreamMessageId:String(receipt.messageId)}}
+      try {
+        const receipt = await worker.request('host.start', {
+          runId: run.runId, sessionId: worker.sessionId, digest: run.requestDigest,
+          turnHints: this.options.turnHints?.(run),
+          prompt: this.options.enrichStartPrompt?.(run, prompt) ?? prompt,
+          options: run.options, resume: Boolean((target.sessionId ?? worker.target.sessionId) && !worker.resumed),
+          ...(attachments ? { attachments: { entries: attachments.entries, omitted: attachments.omitted } } : {}),
+        }, { signal: abort.signal })
+        if (abort.signal.aborted) throw cancelledStart()
+        worker.resumed = true
+        admission.settle({ state: 'accepted', sessionId: worker.sessionId })
+        return { sessionId: worker.sessionId, upstreamMessageId: String(receipt.messageId) }
+      }
       catch(error){
         if(abort.signal.aborted)throw cancelledStart()
         const timedOut=error instanceof RuntimeError&&error.code==='HOST_START_TIMEOUT'
@@ -1431,7 +1712,7 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
           void Promise.resolve().then(()=>this.options.settleFailure?.(run,'cancelled')).catch(()=>{})
           throw error
         }
-        let settled:'revoked'|'unknown'='revoked'
+        let settled:'revoked'|'unknown'
         try{settled=(await waitForRuntime(this.options.settleFailure?.(run,'failed'),{timeoutMs:STOP_TIMEOUT_MS,signal:abort.signal}))?.state??'revoked'}catch{settled='unknown'}
         if(settled==='unknown')throw new RuntimeError('COMMIT_OUTCOME_UNKNOWN','Runtime admission failed and a host resource barrier still requires reconciliation','may-have-occurred')
       }
@@ -1510,7 +1791,9 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
   toolArgumentStreams(scope:ConversationScope):RuntimeToolArgumentProjection[]{
     const worker=this.workers.get(scopeKey(scope))
     if(worker&&!sameConversationScope(worker.target,scope))throw new RuntimeError('CAPABILITY_DENIED','Tool arguments belong to another workspace')
-    return worker?.active?worker.toolArguments?.snapshot()??[]:[]
+    return worker?.active?worker.toolArguments?.snapshot()
+      .filter(item => item.sessionId === worker.sessionId || item.toolName !== nativeScenePageTool)
+      .map(item => item.sessionId !== worker.sessionId && !item.toolName ? { ...item, argumentsText: '' } : item)??[]:[]
   }
   usage(run:RuntimeRun){return this.usageLedger.summary(run)}
   modelForRun(runId: string) {
@@ -1618,6 +1901,11 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
       createHash('sha256').update(key).digest('hex'),
     )
     const env = this.buildRuntimeEnv()
+    for (;;) {
+      const wait = this.slotWait()
+      if (!wait) break
+      await wait
+    }
     const spare = this.takeSpareHost()
     const workerNonce = spare?.nonce ?? randomUUID()
     const launchedAfterFileTime = spare?.launchedAfterFileTime ?? windowsFileTime(Date.now() - 200)
@@ -1658,6 +1946,7 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
       ready: Promise.resolve(),
       request: runtimeRequester(write, pending),
     }
+    this.historyWorkers.add(worker)
     const rejectAll = (error: Error) => {
       for (const waiter of pending.values()) waiter.reject(error)
       pending.clear()
@@ -1719,8 +2008,8 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
           nonce: workerNonce,
           launchedAfterFileTime,
         })
-        await ownership.capture()
         worker.ownership = ownership
+        await ownership.capture()
       }
       await worker.request('host.initialize', {
         dataDirectory: workerDataDirectory,
@@ -1732,7 +2021,9 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
       await worker.ownership?.capture()
       return await action(worker)
     } finally {
-      await this.closeWorker(worker).catch(() => {})
+      await this.closeWorker(worker)
+      this.historyWorkers.delete(worker)
+      this.capacityChanged()
     }
   }
   async subtaskHistory(scope:ResolvedScope,childSessionId:string,options:{cursor?:string;limit:number}):Promise<AgentSubtaskTranscript>{
@@ -1742,10 +2033,15 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
       return{
         childSessionId,
         messages:(result?.items??[]).map((message:any)=>{
-          const toolCalls=Array.isArray(message.content)?message.content.filter((block:any)=>block?.type==='tool-call'&&typeof block.id==='string'&&typeof block.name==='string'&&typeof block.arguments==='string').map((block:any)=>({toolCallId:block.id,toolName:block.name,arguments:block.arguments})):[]
-          return{messageId:String(message.id),role:message.role,text:worker.redact(textOf(message.content??message.text)),completed:true,
+          const page = message.toolName === nativeScenePageTool
+          const toolCalls=Array.isArray(message.content)?message.content.filter((block:any)=>block?.type==='tool-call'&&typeof block.id==='string'&&typeof block.name==='string'&&typeof block.arguments==='string').map((block:any)=>({
+            toolCallId:block.id,toolName:block.name,
+            arguments:block.name === nativeScenePageTool ? scenePageHistory(block.arguments, scenePageSummary) : block.arguments,
+          })):[]
+          const text = textOf(message.content??message.text)
+          return{messageId:String(message.id),role:message.role,text:page ? scenePageHistory(text, stagedPageSummary) : worker.redact(text),completed:true,
             ...(typeof message.toolName==='string'?{toolName:message.toolName}:{}),...(typeof message.toolCallId==='string'?{toolCallId:message.toolCallId}:{}),
-            ...(typeof message.toolArguments==='string'?{toolArguments:worker.redact(message.toolArguments)}:{}),...(typeof message.isError==='boolean'?{isError:message.isError}:{}),...(toolCalls.length?{toolCalls}:{})}
+            ...(typeof message.toolArguments==='string'?{toolArguments:page ? scenePageHistory(message.toolArguments, scenePageSummary) : worker.redact(message.toolArguments)}:{}),...(typeof message.isError==='boolean'?{isError:message.isError}:{}),...(toolCalls.length?{toolCalls}:{})}
         }),
         ...(result?.nextCursor?{nextCursor:String(result.nextCursor)}:{}),
         ...(result?.highWater!==undefined?{highWater:String(result.highWater)}:{}),
@@ -1791,8 +2087,11 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
   async prewarm(target:ResolvedScope):Promise<void>{
     if(this.closing)return
     const key=scopeKey(target),existing=this.workers.get(key)
+    // Background warming must not evict a ready, task-specific catalog.
+    // Foreground admission always validates the provider and tool digests.
+    if (existing && !existing.historyOnly && hasWorkerTarget(existing,target) && hasWorkerSession(existing,target)) return
     if(existing?.retiring||existing?.active||this.workerCreations.has(key)||this.prewarmAborts.has(key))return
-    if(this.workers.size+this.prewarmAborts.size>=(this.options.maxWorkers??3))this.cancelBackgroundPrewarms(key)
+    if (!existing && this.occupied >= this.limit) return
     const controller=new AbortController()
     this.prewarmAborts.set(key,controller)
     try{
@@ -1812,12 +2111,14 @@ export class DshRuntimeAdapter implements RuntimeAdapter {
     for(const transfer of this.imageTransfers.values())transfer.dispose()
     for(const [runId,controller]of this.pendingAdmissions){controller.abort();for(const admission of this.sessionAdmissions.values())if(admission.runId===runId)admission.settle({state:'not-accepted'})}
     this.capacityChanged()
-    await Promise.allSettled([...this.workerCreations.values(),spareClose])
+    const [spareResult]=await Promise.allSettled([spareClose,...this.workerCreations.values()])
     for(const worker of this.workers.values())if(worker.active)this.closeAdmission(worker.active.run)
-    const results=await Promise.allSettled([...this.workers.values()].map(worker=>this.closeWorker(worker)))
+    const results=await Promise.allSettled([...this.workers.values(), ...this.historyWorkers].map(worker=>this.closeWorker(worker)))
     await Promise.allSettled([...this.terminalSettlements])
     const failed=results.find(result=>result.status==='rejected')
     if(failed?.status==='rejected')throw failed.reason
     this.workers.clear()
+    this.historyWorkers.clear()
+    if(spareResult.status==='rejected')throw spareResult.reason
   }
 }

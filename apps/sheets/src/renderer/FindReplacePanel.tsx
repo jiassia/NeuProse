@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Dropdown, V2Icon } from '@neuprose/ui'
+import { ComboBox, Dropdown, V2Icon } from '@neuprose/ui'
 import type { Observable } from 'rxjs'
 import type { Workbook } from '@univerjs/core'
 import {
@@ -16,6 +16,7 @@ import type { RangeBounds } from '@neuprose/xlsx-gateway/domain/cell-address'
 import { useI18n } from './i18n/locale'
 import {
   buildFindAllRows,
+  currentMatchAddress,
   FIND_HISTORY_KEY,
   getSessionMatches,
   hasUncommittedQuery,
@@ -118,6 +119,7 @@ export function FindReplacePanel({
 
   useEffect(() => {
     if (!revealed) {
+      composingRef.current = false
       if (liveSearchTimer.current !== null) window.clearTimeout(liveSearchTimer.current)
       liveSearchTimer.current = null
       setShowResults(false)
@@ -138,7 +140,7 @@ export function FindReplacePanel({
     service.changeInputtingFindString(value)
 
     cancelLiveSearch()
-    if (replaceTab) return
+    if (replaceTab || composingRef.current) return
 
     liveSearchTimer.current = window.setTimeout(() => {
       liveSearchTimer.current = null
@@ -169,6 +171,7 @@ export function FindReplacePanel({
 
   const findStep = (direction: 'next' | 'previous'): void => {
     if (state.inputtingFindString.trim() === '') return
+    cancelLiveSearch()
     rememberQueries()
     if (state.findString === state.inputtingFindString) {
       if (direction === 'next') service.moveToNextMatch()
@@ -181,6 +184,7 @@ export function FindReplacePanel({
 
   const onFindAll = (): void => {
     if (state.inputtingFindString.trim() === '') return
+    cancelLiveSearch()
     rememberQueries()
     if (state.findString !== state.inputtingFindString) {
       service.changeFindString(state.inputtingFindString)
@@ -222,8 +226,9 @@ export function FindReplacePanel({
     window.addEventListener('pointerup', onUp)
   }
 
+  const queryPending = hasUncommittedQuery(state)
   const results = useMemo(() => {
-    if (!showResults || !revealed) return null
+    if (!showResults || !revealed || queryPending) return null
     const workbook = getWorkbook()
     if (!workbook) return null
     return buildFindAllRows(getSessionMatches(service), workbook, RESULTS_DISPLAY_LIMIT)
@@ -233,6 +238,8 @@ export function FindReplacePanel({
   }, [
     showResults,
     revealed,
+    queryPending,
+    state.findString,
     getWorkbook,
     service,
     state.matchesCount,
@@ -243,12 +250,12 @@ export function FindReplacePanel({
   if (!revealed) return null
 
   const findDisabled = state.inputtingFindString.trim() === ''
-  const queryPending = hasUncommittedQuery(state)
   const replaceDisabled =
     queryPending || state.matchesCount === 0 || currentMatch?.replaceable !== true
   const replaceAllDisabled = queryPending || replaceables.length === 0
+  const address = !queryPending && state.matchesPosition > 0 ? currentMatchAddress(currentMatch) : ''
   const matchesLabel =
-    state.matchesCount > 0
+    queryPending ? '' : state.matchesCount > 0
       ? t('dlgFrMatches', {
           position: state.matchesPosition > 0 ? String(state.matchesPosition) : '–',
           count: String(state.matchesCount),
@@ -265,6 +272,7 @@ export function FindReplacePanel({
       aria-label={t('dlgFrTitle')}
       style={position ? { left: position.x, top: position.y, right: 'auto' } : undefined}
       onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return
         if (event.key === 'Escape') {
           event.stopPropagation()
           onClose()
@@ -300,51 +308,46 @@ export function FindReplacePanel({
       <div className="fr-grid">
         <label>
           {t('dlgFrFindWhat')}
-          <input
-            ref={findInputRef}
-            list="fr-find-history"
+          <ComboBox
+            inputRef={findInputRef}
+            aria-label={t('dlgFrFindWhat')}
+            suggestions={findHistory}
             value={state.inputtingFindString}
-            onChange={(event) => onQueryChange(event.target.value)}
+            onValueChange={onQueryChange}
             onCompositionStart={() => {
               composingRef.current = true
+              cancelLiveSearch()
             }}
             onCompositionEnd={(event) => {
               composingRef.current = false
               onQueryChange((event.target as HTMLInputElement).value)
             }}
             onKeyDown={(event) => {
+              if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return
               if (event.key === 'Enter') findStep(event.shiftKey ? 'previous' : 'next')
             }}
           />
         </label>
-        <datalist id="fr-find-history">
-          {findHistory.map((entry) => (
-            <option key={entry} value={entry} />
-          ))}
-        </datalist>
         {replaceTab && (
           <>
             <label>
               {t('dlgFrReplaceWith')}
-              <input
-                list="fr-replace-history"
+              <ComboBox
+                aria-label={t('dlgFrReplaceWith')}
+                suggestions={replaceHistory}
                 value={replaceString}
-                onChange={(event) => {
+                onValueChange={(value) => {
                   setReplaceReport(null)
-                  replaceStringRef.current = event.target.value
-                  setReplaceString(event.target.value)
-                  service.changeReplaceString(event.target.value)
+                  replaceStringRef.current = value
+                  setReplaceString(value)
+                  service.changeReplaceString(value)
                 }}
                 onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) return
                   if (event.key === 'Enter') findStep(event.shiftKey ? 'previous' : 'next')
                 }}
               />
             </label>
-            <datalist id="fr-replace-history">
-              {replaceHistory.map((entry) => (
-                <option key={entry} value={entry} />
-              ))}
-            </datalist>
           </>
         )}
         <div className="fr-options">
@@ -412,7 +415,7 @@ export function FindReplacePanel({
             (replaceReport.failure > 0
               ? ` (${t('dlgFrReplaceFailed', { count: String(replaceReport.failure) })})`
               : '')
-          : matchesLabel}
+          : address && state.matchesCount > 0 ? `${matchesLabel} · ${address}` : matchesLabel}
       </div>
       <div className="dialog-actions fr-actions">
         <button type="button" disabled={findDisabled} onClick={onFindAll}>

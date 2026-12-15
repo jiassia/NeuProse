@@ -1,3 +1,4 @@
+import { applyChromeTheme } from '@neuprose/ui'
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { htmlDir, htmlLang, type Lang } from '@neuprose/i18n'
@@ -35,10 +36,6 @@ const mode = new URLSearchParams(window.location.search).get('mode')
 if (mode !== 'audience' && navigator.platform.toLowerCase().includes('mac'))
   document.body.classList.add('vib')
 
-function applyTheme(theme: UiTheme): void {
-  if (theme === 'system') document.documentElement.removeAttribute('data-theme')
-  else document.documentElement.setAttribute('data-theme', theme)
-}
 
 async function bootstrap(): Promise<void> {
   let lang: Lang = 'zh'
@@ -57,8 +54,8 @@ async function bootstrap(): Promise<void> {
   document.documentElement.dir = htmlDir(lang)
 
   if (mode !== 'audience') {
-    applyTheme(theme)
-    window.slidesApi?.onThemeChanged(applyTheme)
+    applyChromeTheme(theme)
+    window.slidesApi?.onThemeChanged(applyChromeTheme)
     await window.slidesApi
       ?.getAiPanelPrefs?.()
       .then(applyAiPanelPrefs)

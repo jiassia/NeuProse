@@ -28,7 +28,7 @@ async function readSettingsText(path: string): Promise<string | null> {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
     if (error instanceof AiSettingsVaultError) throw error
-    throw new Error('AI settings file could not be read')
+    throw new Error('AI settings file could not be read', { cause: error })
   } finally {
     stream.destroy()
   }

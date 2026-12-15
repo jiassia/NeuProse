@@ -66,7 +66,7 @@ export function writingSnippetTools(deps: {
       const link = posix.relative(posix.dirname(out.path), file.path).split('/').map(encodeURIComponent).join('/') + (card.page ? '#page=' + card.page : '')
       const label = adapted ? (zh ? '已改写' : 'Adapted') : (zh ? '原文摘录' : 'Verbatim excerpt')
       const content = [adapted ? String(input.adapted) : card.quote, '', '---', '', label + ' · ' + (current ? (zh ? '已核对来源' : 'Checked source') : (zh ? '使用存档版本' : 'Archived version')),
-        '[' + file.path.replace(/[\\\[\]]/g, '\\$&') + '](<' + link + '>) · `' + card.version.replaceAll('`', '') + '`', ''].join('\n')
+        '[' + file.path.replace(/[\\[\]]/g, '\\$&') + '](<' + link + '>) · `' + card.version.replaceAll('`', '') + '`', ''].join('\n')
       const receipt = await deps.saveFile(out.path, content, ctx)
       return { ...(receipt as object), adapted, current, sources: [{ path: source.path, absolutePath: source.actual, version: versionOf(bytes) }] }
     },

@@ -81,7 +81,7 @@ export function subscribeMarkdownSourcePreview(
 function publishSourcePreview(next: MarkdownSourcePreviewState | null): void {
   if (
     next?.callId === currentSourcePreview?.callId &&
-    next?.text.length === currentSourcePreview?.text.length &&
+    next?.text === currentSourcePreview?.text &&
     next?.closed === currentSourcePreview?.closed
   ) {
     return
@@ -509,15 +509,11 @@ function createMarkdownStreamPreviewPlugin(): Plugin<MarkdownStreamPreviewState>
         const decos: Decoration[] = []
 
         if (preview.dom) {
-          const safePos = Math.max(0, Math.min(docSize, preview.pos))
-          const dom = preview.dom
-          decos.push(
-            Decoration.widget(safePos, () => dom, {
-              side: 1,
-
-              key: `md-stream-${preview.callId}`,
-            }),
-          )
+          // Drafts contain block markup. Keep inline replacements next to their
+          // paragraph without splitting it or writing to the document.
+          const anchor = state.doc.resolve(Math.max(0, Math.min(docSize, preview.pos)))
+          const pos = anchor.parent.isTextblock ? anchor.after() : anchor.pos
+          decos.push(Decoration.widget(pos, preview.dom, { side: 1, ignoreSelection: true }))
         }
 
         const decoratedBlockOffsets = new Set<number>()
@@ -550,7 +546,6 @@ export function useMarkdownStreamPreview(
   editor: Editor | null | undefined,
   streams: readonly AgentToolArgumentProjection[],
 ): void {
-  const lastScrollAt = useRef(0)
   const lastRenderedSig = useRef('')
   const containerRef = useRef<{ callId: string; el: HTMLDivElement } | null>(null)
   const activeCallRef = useRef<string | null>(null)
@@ -561,6 +556,19 @@ export function useMarkdownStreamPreview(
   if (!deltaAnimatorRef.current) deltaAnimatorRef.current = new StreamDeltaAnimator()
   const pacerRef = useRef<SmoothStreamPacer | null>(null)
   if (!pacerRef.current) pacerRef.current = new SmoothStreamPacer({ mode: 'text' })
+
+  // The source pane can be opened while the visual editor is hidden. Retire
+  // its preview at the same time as the widget, even before the next delta.
+  useEffect(() => {
+    const clearSource = () => {
+      if (currentSourcePreview?.callId === activeCallRef.current) publishSourcePreview(null)
+    }
+    editor?.on('update', clearSource)
+    return () => {
+      editor?.off('update', clearSource)
+      clearSource()
+    }
+  }, [editor])
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return
@@ -829,7 +837,7 @@ export function useMarkdownStreamPreview(
     })
     let el = isNewContainer ? undefined : containerRef.current?.el
     if (!el) {
-      el = document.createElement('div')
+      el = editor.view.dom.ownerDocument.createElement('div')
       el.className = 'ai-stream-draft-widget'
       el.contentEditable = 'false'
       el.setAttribute('aria-live', 'polite')
@@ -844,18 +852,8 @@ export function useMarkdownStreamPreview(
       const fragment = renderMarkdownPreviewFragment(editor, pacedText, pacedClosed)
       if (!fragment) return
       deltaAnimatorRef.current?.apply(fragment, callId)
+      // A streaming update must not pull the reader back to an off-screen edit.
       widgetEl.replaceChildren(fragment)
-
-      const now = Date.now()
-      if (now - lastScrollAt.current >= 160) {
-        lastScrollAt.current = now
-        const anchor = widgetEl.querySelector('.ai-stream-caret') ?? widgetEl.lastElementChild ?? widgetEl
-        const rect = anchor.getBoundingClientRect?.()
-        if (rect && (rect.bottom > window.innerHeight - 64 || rect.top < 72)) {
-          const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
-          anchor.scrollIntoView?.({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' })
-        }
-      }
     })
 
     const pluginState = MARKDOWN_STREAM_PREVIEW_KEY.getState(editor.state)

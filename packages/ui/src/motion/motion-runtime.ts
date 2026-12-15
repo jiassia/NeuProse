@@ -183,6 +183,15 @@ export class TokenPacemaker {
     this.onDisplay?.(text)
   }
 
+  // Only the pending suffix is bounded. Avoid rebuilding the visible prefix on every frame.
+  private emitVisible(): void {
+    let end = this._lastSegmentedLen
+    for (let i = this.clusters.length - 1; i >= this.visibleCount; i--) {
+      end -= this.clusters[i]!.length
+    }
+    if (end > this.displayText.length) this._emit(this.receivedText.slice(0, end))
+  }
+
   private _resegment(now: number): void {
 
     const ready = this.receivedText.replace(/[\uD800-\uDBFF]$/, '')
@@ -264,12 +273,14 @@ export class TokenPacemaker {
     if (typeof text !== 'string') throw new TypeError('增量文本必须为字符串')
     const at = this._clock(now)
     this.receivedText += text
-    this._resegment(at)
     if (this.reducedMotion || !this.segmenter) return this.flush('unanimated')
+    this._resegment(at)
+    // A combining mark can extend the last visible cluster without adding a pending one.
+    if (this.visibleCount === this.clusters.length) this.emitVisible()
     const minimumVisible = Math.max(0, this.clusters.length - this.maxBacklog)
     if (minimumVisible > this.visibleCount) {
       this.visibleCount = minimumVisible
-      this._emit(this.clusters.slice(0, this.visibleCount).join(''))
+      this.emitVisible()
     }
     return this.snapshot()
   }
@@ -293,7 +304,7 @@ export class TokenPacemaker {
       Math.ceil((pending * Math.min(elapsed, effectiveTarget)) / effectiveTarget),
     )
     this.visibleCount = Math.min(this.clusters.length, this.visibleCount + amount)
-    this._emit(this.clusters.slice(0, this.visibleCount).join(''))
+    this.emitVisible()
     return this.snapshot()
   }
 
@@ -322,6 +333,7 @@ export class TokenPacemaker {
   }
 
   setReducedMotion(enabled: boolean): TokenPacemakerSnapshot {
+    if (this.reducedMotion && !enabled && !this.completed) this.reset(this.receivedText, this.now)
     this.reducedMotion = Boolean(enabled)
     return this.reducedMotion ? this.flush('reduced-motion') : this.snapshot()
   }

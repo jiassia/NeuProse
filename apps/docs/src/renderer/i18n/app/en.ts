@@ -132,6 +132,8 @@ export const en = {
   appCommentReplied: 'Reply added; written to the document on save',
   appCommentResolvedMsg: 'Comment resolved',
   appCommentReopenedMsg: 'Comment reopened',
+  appCommentDeletedMsg: 'Comment deleted',
+  appReplyDeletedMsg: 'Reply deleted',
   appCommentsTitle: 'Comments ({n})',
   appCommentPlaceholder: 'Type a comment…',
   appCommentBtn: 'Comment',

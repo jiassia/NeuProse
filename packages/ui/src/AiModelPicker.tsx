@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronUp, Settings } from 'lucide-react'
 import type { Lang } from '@neuprose/i18n'
@@ -20,6 +20,14 @@ export interface AiModelPickerBridge {
   readonly onSettingsChanged?: ((handler: () => void) => () => void) | undefined
 
   readonly openModelSettings?: (() => Promise<void> | void) | undefined
+}
+
+// Layout offsets ignore the menu's opening scale and the trigger's press animation.
+function logoCenter(container: HTMLElement): number {
+  const logo = container.querySelector<HTMLElement>('.gs-provider-logo')
+  if (!logo) return 0
+  const border = parseFloat(getComputedStyle(container).borderLeftWidth) || 0
+  return border + logo.offsetLeft + logo.offsetWidth / 2
 }
 
 export function AiModelPicker({
@@ -60,6 +68,7 @@ export function AiModelPicker({
   const close = useCallback(() => setOpen(false), [])
   useDismissablePopover(open, close, {
     inside: () => [chipRef.current, popRef.current],
+    escape: true,
   })
 
   const groups = useMemo(() => (settings ? aiModelPickerGroups(settings) : []), [settings])
@@ -69,28 +78,51 @@ export function AiModelPicker({
   const currentUsable = groups.some(sameGroup)
 
   const updatePopPosition = useCallback(() => {
-    const rect = chipRef.current?.getBoundingClientRect()
-    if (!rect) return
+    const chip = chipRef.current
+    const menu = popRef.current
+    if (!chip || !menu) return
 
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - 284))
-    const bottom = Math.max(8, window.innerHeight - rect.top + 6)
-    setPopStyle({ left, bottom })
+    const rect = chip.getBoundingClientRect()
+    const inset = logoCenter(chip)
+    const target = inset ? rect.left + inset - logoCenter(menu) : rect.left
+    // Narrow the menu at the right edge before moving the icon column.
+    const rightEdge = window.innerWidth - 8
+    const left = Math.max(8, Math.min(target, rightEdge - 176))
+    const above = rect.top - 14
+    const below = window.innerHeight - rect.bottom - 14
+    const upwards = above >= below
+    const maxHeight = Math.min(420, Math.max(above, below))
+    setPopStyle({
+      left, maxWidth: rightEdge - left, maxHeight,
+      ...(upwards ? { bottom: window.innerHeight - rect.top + 6 } : { top: rect.bottom + 6, transformOrigin: 'top left' }),
+    })
   }, [])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return
     updatePopPosition()
     window.addEventListener('resize', updatePopPosition)
     return () => window.removeEventListener('resize', updatePopPosition)
   }, [open, updatePopPosition])
 
+  useEffect(() => {
+    if (!open) return
+    const menu = popRef.current
+    const initial = menu?.querySelector<HTMLButtonElement>('[aria-selected="true"]') ?? menu?.querySelector('button')
+    initial?.focus()
+  }, [open])
+
   const toggle = () => {
-    if (!open) updatePopPosition()
+    if (!open && !groups.length && bridge.openModelSettings) {
+      void bridge.openModelSettings()
+      return
+    }
     setOpen((v) => !v)
   }
 
   const pick = (sel: AiModelPickerSelection) => {
     setOpen(false)
+    chipRef.current?.focus()
     if (!settings) return
     const next = withAiModelSelection(settings, sel)
     setSettings(next)
@@ -124,6 +156,12 @@ export function AiModelPicker({
         type="button"
         className={`ai-model-chip${open ? ' open' : ''}`}
         onClick={toggle}
+        onKeyDown={(event) => {
+          if (!open && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+            event.preventDefault()
+            toggle()
+          }
+        }}
         aria-haspopup="listbox"
         aria-expanded={open}
         data-tip={`${strings.title}: ${chipText}`}
@@ -142,6 +180,21 @@ export function AiModelPicker({
             role="listbox"
             aria-label={strings.title}
             style={popStyle}
+            onKeyDown={(event) => {
+              if (event.key === 'Tab') {
+                close()
+                chipRef.current?.focus()
+                return
+              }
+              if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+              event.preventDefault()
+              const items = Array.from(event.currentTarget.querySelectorAll('button'))
+              const index = items.indexOf(document.activeElement as HTMLButtonElement)
+              const offset = event.key === 'ArrowUp' ? -1 : 1
+              const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+                : (index + offset + items.length) % items.length
+              items[next]?.focus()
+            }}
           >
             <div className="ai-model-pop-list">
               {groups.map((g) => (

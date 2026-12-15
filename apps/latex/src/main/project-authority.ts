@@ -64,6 +64,7 @@ function safeSnapshotPath(path: string): boolean {
   return parts.length <= MAX_DEPTH && parts.every((part) =>
     !!part && part !== '.' && part !== '..' &&
     Buffer.byteLength(part, 'utf8') <= 255 &&
+    // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
     !/[<>"|?*\x00-\x1f\x7f]/.test(part) && !/[. ]$/.test(part) &&
     !/^(con|conin\$|conout\$|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(part),
   )

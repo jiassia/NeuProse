@@ -132,7 +132,6 @@ import {
   reparseDeck,
   savePptx,
   savePptxToFile,
-  commitSaved,
   builtinLayoutInfos,
   ensureBuiltinLayout,
   shouldOfferBuiltinLayouts,
@@ -526,7 +525,7 @@ export async function saveSessionDeckTo(session: Session, filePath: string, expe
     delete session.nativeSaveNeedsReopen
     delete session.nativeSaveCommittedPath
   } catch (error) {
-    if (published) throw new Error(slidesCommittedNeedsReopen(session, filePath, error))
+    if (published) throw new Error(slidesCommittedNeedsReopen(session, filePath, error), { cause: error })
     throw error
   } finally { transition?.release(); release() }
 }
@@ -4295,9 +4294,30 @@ export function registerSlidesIpc(): void {
     }
   })
 
+  ipcMain.handle('slides:open-evidence', async (e, part: string, index: number, expected: unknown) => {
+    const session = sessions.get(e.sender.id)
+    if (!session?.path || e.senderFrame !== e.sender.mainFrame || typeof part !== 'string' || !Number.isSafeInteger(index) || index < 0)
+      return 'unavailable'
+    if (!runtime.openEvidence) return 'unbound'
+    const slide = session.opened.deck.slides.find(s => s.path === part)
+    const evidence = slide && readSlideSourceExcerpts(slide.bodySuffix)[index]?.research
+    const shown = expected as Partial<NonNullable<typeof evidence>> | null
+    if (!evidence || !shown || evidence.sourcePath !== shown.sourcePath || evidence.sha256 !== shown.sha256 ||
+        evidence.anchor !== shown.anchor || evidence.label !== shown.label) return 'position-unavailable'
+    return runtime.openEvidence(session.path, evidence, e.sender)
+  })
+
   ipcMain.handle('slides:get-source-excerpts', (e, partPath: string) => {
     const slide = sessions.get(e.sender.id)?.opened.deck.slides.find(s => s.path === partPath)
     return slide ? readSlideSourceExcerpts(slide.bodySuffix) : []
+  })
+
+  ipcMain.handle('slides:get-research-demo-guide', (e) => {
+    const session = sessions.get(e.sender.id)
+    if (!session?.path || e.senderFrame !== e.sender.mainFrame) return null
+    const pages = runtime.researchDemoGuide?.(session.path)
+    if (!pages || !session.opened.deck.slides[pages.evidenceSlide] || !session.opened.deck.slides[pages.editSlide]) return null
+    return pages
   })
 
   ipcMain.handle('slides:get-notes', (e, slideIndex: number) => {

@@ -1,4 +1,5 @@
 .latex-preview {
+  container: latex-preview / inline-size;
   --latex-paper: #fff;
   --latex-paper-text: #171717;
   --latex-paper-muted: #555;
@@ -18,6 +19,7 @@
 }
 
 .latex-preview-toolbar {
+  position: relative;
   display: flex;
   flex: 0 0 auto;
   align-items: center;
@@ -28,6 +30,23 @@
   padding: 5px 8px 5px 12px;
   border-bottom: 1px solid var(--as-separator);
   background: var(--as-surface);
+}
+
+.latex-preview-build-complete {
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--as-success);
+  pointer-events: none;
+  transform-origin: left center;
+  opacity: 0;
+  animation: latex-preview-build-complete var(--as-motion-settle) var(--as-ease-out);
+}
+
+@keyframes latex-preview-build-complete {
+  0% { opacity: 0.35; transform: scaleX(0.12); }
+  52%, 65% { opacity: 0.85; transform: scaleX(1); }
+  100% { opacity: 0; transform: scaleX(1); }
 }
 
 .latex-preview-toolbar strong {
@@ -52,6 +71,38 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 2px;
+}
+
+@container latex-preview (max-width: 480px) {
+  .latex-preview-toolbar {
+    padding-inline: 6px;
+  }
+
+  .latex-preview-heading {
+    align-items: center;
+  }
+
+  .latex-preview-heading .latex-preview-sync-hint {
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .latex-preview-toolbar > .latex-preview-tools {
+    max-width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
+  .latex-preview-toolbar > .latex-preview-tools > * {
+    flex-shrink: 0;
+  }
+
+  .latex-preview-toolbar > .latex-preview-tools:not(:has(:enabled)) {
+    display: none;
+  }
 }
 
 .latex-preview-tools button:where(:not(.gs-dd-btn, .gs-dd-item)) {
@@ -162,17 +213,19 @@
   display: block;
 }
 
-/* 双向定位柔和高亮色带：缓慢亮起、短暂停留再缓缓淡出 */
+/* 双向定位色带随跳转亮起，停留后淡出。 */
 .latex-preview-sync-marker {
   position: absolute;
   z-index: 2;
   border-radius: 6px;
   background: color-mix(in srgb, var(--as-accent) 24%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--as-accent) 22%, transparent);
+  box-shadow:
+    inset 2px 0 color-mix(in srgb, var(--as-accent) 62%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--as-accent) 22%, transparent);
   mix-blend-mode: multiply;
   pointer-events: none;
   opacity: 0;
-  animation: latex-pdf-locate 2200ms cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+  animation: latex-pdf-locate 2200ms var(--as-ease-out) forwards;
 }
 
 .latex-preview-sync-marker.is-point {
@@ -270,12 +323,14 @@
   vertical-align: 0.12em;
 }
 @keyframes latex-pdf-locate {
-  0% { opacity: 0; }
-  22% { opacity: 1; }
-  52% { opacity: 0.92; }
+  0% { opacity: 0.36; }
+  10%, 52% { opacity: 1; }
   100% { opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .latex-preview-build-complete {
+    animation: none;
+  }
   .latex-preview-sync-marker {
     animation: none;
     opacity: 0.85;

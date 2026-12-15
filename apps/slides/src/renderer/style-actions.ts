@@ -314,12 +314,14 @@ export async function onEditTableStyle(
 export async function onEditChart(
   ctx: ActionCtx,
   op: Omit<EditChartOp, 'slideIndex' | 'sourceId'>,
+  target?: Pick<EditChartOp, 'slideIndex' | 'sourceId'>,
 ): Promise<void> {
-  if (!ctx.selectedNode || ctx.selectedNode.type !== 'chart') return
+  const chart = target ?? (ctx.selectedNode?.type === 'chart'
+    ? { slideIndex: ctx.current, sourceId: ctx.selectedNode.sourceId } : undefined)
+  if (!chart || chart.slideIndex !== ctx.current) return
   const result = await window.slidesApi.editChart({
     ...op,
-    slideIndex: ctx.current,
-    sourceId: ctx.selectedNode.sourceId,
+    ...chart,
   })
   if (result) {
     ctx.applySlide(ctx.current, result.slide)
@@ -328,11 +330,13 @@ export async function onEditChart(
   }
 }
 
-export async function openChartDataDialog(ctx: ActionCtx): Promise<void> {
-  if (!ctx.selectedNode || ctx.selectedNode.type !== 'chart') return
-  const data = await window.slidesApi.getChartData(ctx.current, ctx.selectedNode.sourceId)
+export async function openChartDataDialog(ctx: ActionCtx, clickedSourceId?: string): Promise<void> {
+  const sourceId = clickedSourceId ?? (ctx.selectedNode?.type === 'chart' ? ctx.selectedNode.sourceId : undefined)
+  if (!sourceId) return
+  const target = { slideIndex: ctx.current, sourceId }
+  const data = await window.slidesApi.getChartData(target.slideIndex, sourceId)
   if (data) {
-    ctx.setChartDataDialogInit(data)
+    ctx.setChartDataDialogInit({ ...data, target })
     ctx.setChartDataDialogOpen(true)
   }
 }

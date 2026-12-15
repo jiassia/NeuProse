@@ -1,27 +1,69 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { MenuPopover, clampAnchorMenuPosition } from './menu'
-import { useDismissablePopover } from './popover-dismiss'
+import { useDismissablePopover, useEscapeToClose } from './popover-dismiss'
 import { V2Icon, hasV2Icon } from './v2-sprite'
 
 const GROUP = '.ribbon-group,.table-tool-group'
-const MENU = '[role="menu"],[role="listbox"],.gs-dd-pop,.as-v2-menu,.rb-drop,.rb-menu'
+const MENU = '[role="menu"],[role="listbox"],.gs-dd-pop,.as-v2-menu,.rb-drop,.rb-menu,.gcp-palette'
 const SECONDARY = `${MENU},[role="dialog"]`
 const TRIGGER_WIDTH = 64
 const px = (s: string) => Number.parseFloat(s) || 0
 
-// 在同一帧内合并字体、标签内容和容器尺寸变化；不监听算法自己写入的属性。
-function observeLayout(host: HTMLElement, contents: HTMLElement, measure: () => void) {
+// One width source per host. The first notification and height-only changes
+// must not replay the synchronous mount measurement.
+export function observeRibbonWidth(
+  host: HTMLElement,
+  onWidth: (width: number) => void,
+  readWidth = () => host.clientWidth,
+) {
+  let width = -1
+  const update = () => {
+    const next = readWidth()
+    if (next === width) return
+    width = next
+    if (width) onWidth(width)
+  }
+  update()
+  if (typeof ResizeObserver === 'undefined') {
+    window.addEventListener('resize', update)
+    return () => window.removeEventListener('resize', update)
+  }
+  const observer = new ResizeObserver(update)
+  observer.observe(host, { box: 'border-box' })
+  return () => observer.disconnect()
+}
+
+function affectsLayout(change: MutationRecord) {
+  const target = change.target
+  if (!(target instanceof Element)) return true
+  if (target.closest(MENU) || target instanceof SVGElement) return false
+  if (change.attributeName === 'aria-label') return target.matches(GROUP + ',.ribbon-tab')
+  if (change.attributeName !== 'class' || target.matches('.ribbon-tab')) return true
+  // Formatting state changes paint only. Keep structural class changes,
+  // including compact/collapsed density and contextual controls.
+  const sizing = (value: string | null) => (value ?? '').split(/\s+/)
+    .filter(name => name && !['active', 'on', 'is-active', 'ribbon-group-is-open', 'ribbon-group-collapsed',
+      'sheet-tabs-adaptive', 'sheet-quick-compact', 'sheet-tabs-wrapped'].includes(name)).join(' ')
+  return sizing(change.oldValue) !== sizing(target.getAttribute('class'))
+}
+
+export function observeRibbonLayout(host: HTMLElement, contents: HTMLElement, measure: (width: number) => void) {
   let frame = 0
-  const schedule = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; measure() }) }
-  const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null
-  resize?.observe(host)
-  const mutations = new MutationObserver(schedule)
-  mutations.observe(contents, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'aria-selected', 'aria-label'] })
-  if (host !== contents && host.parentElement) mutations.observe(host.parentElement, { attributes: true, attributeFilter: ['class'] })
-  window.addEventListener('resize', schedule)
+  const run = (width: number) => {
+    cancelAnimationFrame(frame)
+    frame = 0
+    if (width) measure(width)
+    // Sheets temporarily toggles group classes to read intrinsic widths.
+    mutations.takeRecords()
+  }
+  const schedule = () => { if (!frame) frame = requestAnimationFrame(() => run(host.clientWidth)) }
+  const mutations = new MutationObserver(records => { if (records.some(affectsLayout)) schedule() })
+  const stop = observeRibbonWidth(host, run)
+  mutations.observe(contents, { childList: true, subtree: true, characterData: true, attributeOldValue: true, attributeFilter: ['class', 'aria-selected', 'aria-label', 'data-ribbon-priority', 'data-ribbon-label', 'data-ribbon-icon'] })
+  if (host !== contents && host.parentElement) mutations.observe(host.parentElement, { attributeOldValue: true, attributeFilter: ['class'] })
   document.fonts?.addEventListener('loadingdone', schedule)
-  return () => { resize?.disconnect(); mutations.disconnect(); cancelAnimationFrame(frame); window.removeEventListener('resize', schedule); document.fonts?.removeEventListener('loadingdone', schedule) }
+  return () => { stop(); mutations.disconnect(); cancelAnimationFrame(frame); document.fonts?.removeEventListener('loadingdone', schedule) }
 }
 
 const icons: readonly [RegExp, string][] = [
@@ -51,36 +93,75 @@ export function AdaptiveRibbonBody({ tabKey, moreLabel = '更多', innerRef, chi
   useLayoutEffect(() => {
     const deck = body.current!, row = track.current!
     setPanel(null); setMore(false)
-    let priorWidth = 0, threshold = 0
-    function measure() {
-      if (!deck.clientWidth || deck.closest('.ribbon-collapsed')) return
+    let priorWidth = 0
+    function measure(clientWidth: number) {
+      if (deck.closest('.ribbon-collapsed')) return
       // 只有在恢复方向跨过余量才展开，避免边界上的往返跳动。
-      if (!priorWidth || deck.clientWidth < priorWidth || deck.clientWidth >= priorWidth + 8) priorWidth = deck.clientWidth
-      threshold = Math.min(deck.clientWidth, priorWidth)
+      if (!priorWidth || clientWidth < priorWidth || clientWidth >= priorWidth + 8) priorWidth = clientWidth
+      const threshold = priorWidth
       const nodes = Array.from(row.querySelectorAll<HTMLElement>(GROUP)).filter(n => !n.parentElement?.closest(GROUP))
       const expanded = row.querySelector<HTMLElement>('[data-np-open]')
       if (expanded) delete expanded.dataset.npOpen
       row.querySelectorAll<HTMLElement>('[data-np-hidden-sep],[data-np-collapsed]').forEach(n => { delete n.dataset.npHiddenSep; delete n.dataset.npCollapsed })
       deck.classList.remove('np-ribbon-tight', 'np-ribbon-compact-labels')
       let stage: Stage = 'full', first = nodes.length, count = 0
-      const needed = () => { const css = getComputedStyle(deck), width = row.getBoundingClientRect().width; return width + px(css.paddingLeft) + px(css.paddingRight) + count * (TRIGGER_WIDTH + px(css.columnGap)) + 2 }
-      const fits = () => needed() <= threshold
-      if (!fits()) { stage = 'tight'; deck.classList.add('np-ribbon-tight') }
-      if (!fits()) { stage = 'compact'; deck.classList.add('np-ribbon-compact-labels') }
-      // 高频分组最后折叠；同一优先级仍从右往左收起。
-      const candidates = [...nodes.filter(n => n.dataset.ribbonPriority === 'high'), ...nodes.filter(n => n.dataset.ribbonPriority !== 'high')]
-      while (!fits() && first > 0) {
-        stage = 'collapsed'; const node = candidates[--first]!; node.dataset.npCollapsed = 'true'; count++
-        const sep = node.previousElementSibling; if (sep instanceof HTMLElement && sep.matches('.ribbon-sep')) sep.dataset.npHiddenSep = 'true'
+      // Read geometry only after a change to the row. The overflow button
+      // replaces triggers outside that row, so its budget is plain arithmetic.
+      const css = getComputedStyle(deck)
+      const available = () => threshold - px(css.paddingLeft) - px(css.paddingRight) - 2
+      const rowWidth = () => row.getBoundingClientRect().width
+      let innerWidth = available()
+      let width = rowWidth()
+      if (width > innerWidth) {
+        stage = 'tight'
+        deck.classList.add('np-ribbon-tight')
+        innerWidth = available()
+        width = rowWidth()
       }
-      if (!fits() && count) { stage = 'overflow'; while (count > 0 && needed() + TRIGGER_WIDTH + px(getComputedStyle(deck).columnGap) > threshold) count-- }
+      const triggerWidth = TRIGGER_WIDTH + px(css.columnGap)
+      if (width > innerWidth) {
+        stage = 'compact'
+        deck.classList.add('np-ribbon-compact-labels')
+        width = rowWidth()
+      }
+      if (width > innerWidth && first) {
+        const candidates = [
+          ...nodes.filter(n => n.dataset.ribbonPriority === 'high'),
+          ...nodes.filter(n => n.dataset.ribbonPriority !== 'high'),
+        ]
+        stage = 'collapsed'
+        // Read all compact widths together. Commit a batch before checking
+        // actual fit (nested table/header tracks can have their own gaps).
+        const gap = px(css.columnGap)
+        const sizes = candidates.map(node => {
+          const prev = node.previousElementSibling
+          const sep = prev instanceof HTMLElement && prev.matches('.ribbon-sep') ? prev : null
+          const saved = node.getBoundingClientRect().width + gap +
+            (sep ? sep.getBoundingClientRect().width + gap : 0)
+          return {node, sep, saved}
+        })
+        while (width + count * triggerWidth > innerWidth && first > 0) {
+          do {
+            const {node, sep, saved} = sizes[--first]!
+            node.dataset.npCollapsed = 'true'
+            if (sep) sep.dataset.npHiddenSep = 'true'
+            count++
+            width -= saved
+          } while (width + count * triggerWidth > innerWidth && first > 0)
+          width = rowWidth()
+        }
+        if (width + count * triggerWidth > innerWidth) {
+          stage = 'overflow'
+          count = Math.max(0, Math.floor((innerWidth - width) / triggerWidth) - 1)
+        }
+      }
       if (expanded && expanded.dataset.npCollapsed) expanded.dataset.npOpen = 'true'
       const groups = nodes.flatMap((node,i) => node.dataset.npCollapsed ? [describe(node,i, moreLabel === 'More' ? 'Tools' : '工具')] : [])
       if (!groups.length || stage !== 'overflow') setMore(false)
       setPanel(old => old && groups.some(g => g.node === old.group.node) && old.anchor.isConnected ? old : null)
       setLayout(old => old.stage === stage && old.count === count && sameGroups(old.groups, groups) ? old : {groups, count, stage})
     }
-    measure(); return observeLayout(deck,row,measure)
+    return observeRibbonLayout(deck,row,measure)
   }, [tabKey,moreLabel])
   useLayoutEffect(() => {
     if (!panel) return
@@ -109,7 +190,11 @@ export function AdaptiveRibbonBody({ tabKey, moreLabel = '更多', innerRef, chi
       })
     }
   }, [panel])
-  useDismissablePopover(!!panel, () => setPanel(null), { escape:true, inside: () => [panel?.group.node, panel?.anchor, ...document.querySelectorAll(SECONDARY)] })
+  useEscapeToClose(!!panel, () => {
+    panel?.anchor.focus({ preventScroll: true })
+    setPanel(null)
+  })
+  useDismissablePopover(!!panel, () => setPanel(null), { inside: () => [panel?.group.node, panel?.anchor, ...document.querySelectorAll(SECONDARY)] })
   const show = (g: Group, anchor: HTMLElement) => { setMore(false); setPanel(p => p?.group.node === g.node ? null : {group:g,anchor}) }
   return <div {...props} className={`ribbon-body np-adaptive-ribbon ${className}`} data-ribbon-body="" data-np-ribbon-stage={layout.stage} ref={attach}>
     <div ref={track} className="np-ribbon-track">{children}</div>
@@ -121,34 +206,63 @@ export function AdaptiveRibbonBody({ tabKey, moreLabel = '更多', innerRef, chi
   </div>
 }
 
+// The track owns a single highlight. CSS retargets it from its current
+// position on rapid switches, without remounting buttons or moving focus.
+export function syncRibbonSelection(bar: HTMLElement) {
+  const track = bar.querySelector<HTMLElement>('.ribbon-tab-track:not(.ribbon-tab-track-ctx)')
+  if (!track) return
+  const active = track.querySelector<HTMLElement>(':scope > button.ribbon-tab.active')
+  const width = active?.offsetWidth
+  if (!active || !width) {
+    track.removeAttribute('data-np-selection')
+    track.style.removeProperty('--np-selection-transform')
+    return
+  }
+  const x = active.offsetLeft
+  track.toggleAttribute('data-np-selection', true)
+  // Scale a fixed reference box instead of animating layout properties.
+  const transform = `translateX(${x}px) scaleX(${width / 64})`
+  if (track.style.getPropertyValue('--np-selection-transform') !== transform)
+    track.style.setProperty('--np-selection-transform', transform)
+}
+
 export interface HiddenRibbonTab { element: HTMLButtonElement; label: string }
 export function useAdaptiveRibbonTabs(ref: React.RefObject<HTMLDivElement | null>, activeKey?: string) {
   const [hidden,setHidden] = useState<HiddenRibbonTab[]>([])
   useLayoutEffect(() => {
     const bar = ref.current; if (!bar) return
-    const measure = () => {
-      if (!bar.clientWidth) return
+    const measure = (width: number) => {
       const buttons = Array.from(bar.querySelectorAll<HTMLButtonElement>('.ribbon-tab-track:not(.ribbon-tab-track-ctx) > button.ribbon-tab'))
       const more = bar.querySelector<HTMLButtonElement>('.np-tabs-more-btn')
-      for (const b of buttons) delete b.dataset.npTabHidden
+      for (const b of buttons) if (b.dataset.npTabHidden) delete b.dataset.npTabHidden
       delete bar.dataset.npTabsTight; bar.dataset.npTabsMeasure = 'true'
       if (more) more.hidden = true
-      const over = () => bar.scrollWidth > bar.clientWidth + 1
-      if (over()) bar.dataset.npTabsTight = 'true'
+      const excess = () => bar.scrollWidth - width - 1
       const next: HiddenRibbonTab[] = []
-      if (over()) {
+      if (excess() > 0) bar.dataset.npTabsTight = 'true'
+      if (bar.dataset.npTabsTight && excess() > 0) {
         if (more) more.hidden = false
-        for (const b of [...buttons].reverse()) {
-          if (!over()) break
-          if (b.matches('.active,[aria-selected="true"],.ribbon-tab-file,[aria-haspopup]')) continue
-          b.dataset.npTabHidden = 'true'; next.unshift({element:b,label:b.getAttribute('aria-label') || b.textContent?.trim() || ''})
+        const track = buttons[0]?.parentElement
+        const gap = track ? px(getComputedStyle(track).columnGap) : 0
+        const candidates = buttons.filter(b => !b.matches('.active,[aria-selected="true"],.ribbon-tab-file,[aria-haspopup]'))
+          .map(element => ({element, saved: element.getBoundingClientRect().width + gap}))
+        let remaining = excess()
+        while (remaining > 0 && candidates.length) {
+          do {
+            const {element, saved} = candidates.pop()!
+            element.dataset.npTabHidden = 'true'
+            next.unshift({element, label: element.getAttribute('aria-label') || element.textContent?.trim() || ''})
+            remaining -= saved
+          } while (remaining > 0 && candidates.length)
+          remaining = excess()
         }
       }
       if (more) more.hidden = !next.length
       delete bar.dataset.npTabsMeasure
+      syncRibbonSelection(bar)
       setHidden(old => old.length === next.length && old.every((t,i) => t.element === next[i]?.element && t.label === next[i]?.label) ? old : next)
     }
-    measure(); return observeLayout(bar,bar,measure)
+    return observeRibbonLayout(bar,bar,measure)
   },[ref,activeKey])
   return hidden
 }

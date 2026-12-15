@@ -150,8 +150,8 @@ export function DeckProgressCard({
         {progressPct !== undefined && (
           <div className="slides-progress-track" aria-hidden="true">
             <div
-              className={`slides-progress-fill${isRunning ? ' is-running' : ''}`}
-              style={{ width: `${Math.max(isRunning ? 8 : 0, progressPct)}%` }}
+              className="slides-progress-fill"
+              style={{ transform: `scaleX(${progressPct / 100})` }}
             />
           </div>
         )}

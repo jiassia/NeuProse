@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Download, ExternalLink, Package, Plug, RefreshCw } from 'lucide-react'
+import { Dropdown } from '../dropdown'
 import type { Lang } from '@neuprose/i18n'
 import type {
   MarketplaceItem,
@@ -70,14 +71,21 @@ export function AiV3Marketplace({
 
   const query = search.trim().toLocaleLowerCase()
   const items =
-    listing?.items.filter((item) => {
-      if (filter === 'official' && !item.official) return false
-      if (filter === 'community' && item.official) return false
-      if ((filter === 'skill' || filter === 'mcp') && item.kind !== filter) return false
-      return [item.name, item.description, item.publisher, item.id].some((value) =>
-        value.toLocaleLowerCase().includes(query),
-      )
-    }) ?? []
+    listing?.items
+      .filter((item) => {
+        if (filter === 'official' && !item.official) return false
+        if (filter === 'community' && item.official) return false
+        if ((filter === 'skill' || filter === 'mcp') && item.kind !== filter) return false
+        const translations = Object.values(item.localizations ?? {})
+        return [
+          item.name,
+          item.description,
+          item.publisher,
+          item.id,
+          ...translations.flatMap(({ name, description }) => [name, description]),
+        ].some((value) => value.toLocaleLowerCase().includes(query))
+      })
+      .map((item) => ({ ...item, ...item.localizations?.[lang] })) ?? []
   const disabled = !bridge || busy || loading
 
   return (
@@ -95,17 +103,15 @@ export function AiV3Marketplace({
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        <select
-          aria-label={l.title}
-          value={filter}
-          onChange={(event) => setFilter(event.target.value as Filter)}
-        >
-          <option value="all">{l.all}</option>
-          <option value="skill">Skills</option>
-          <option value="mcp">MCP</option>
-          <option value="official">{l.official}</option>
-          <option value="community">{l.community}</option>
-        </select>
+        <Dropdown<Filter> ariaLabel={l.title} value={filter} onPick={setFilter} showCheck
+          options={[
+            { value: 'all', label: l.all },
+            { value: 'skill', label: 'Skills' },
+            { value: 'mcp', label: 'MCP' },
+            { value: 'official', label: l.official },
+            { value: 'community', label: l.community },
+          ]}
+        />
         <button
           type="button"
           aria-label={l.refresh}

@@ -40,6 +40,17 @@ export function codexMessageFingerprint(message: AgentMessage): string {
   return createHash('sha256').update(JSON.stringify(message)).digest('hex')
 }
 
+// Incremental delivery is safe only for a complete, matching tool batch.
+// Replays, edits to the transcript and additional user input need a new thread.
+export function matchesEditorReply(tail: AgentMessage[], expected?: string): boolean {
+  const [reply, results] = tail
+  if (tail.length !== 2 || reply?.role !== 'assistant' || results?.role !== 'tool' ||
+      !expected || codexMessageFingerprint(reply) !== expected || !reply.toolCalls?.length) return false
+  const pending = new Map(reply.toolCalls.map(call => [call.id, call.name]))
+  return results.results.every(result => pending.get(result.id) === result.name && pending.delete(result.id)) &&
+    pending.size === 0
+}
+
 export function conversationForPrompt(messages: AgentMessage[]) {
   const files: { name: string; bytes: Buffer }[] = []
   let total = 0

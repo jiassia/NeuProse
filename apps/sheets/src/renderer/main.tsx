@@ -1,3 +1,4 @@
+import { applyChromeTheme } from '@neuprose/ui'
 import ReactDOM from 'react-dom/client'
 import { htmlDir, htmlLang, type Lang } from '@neuprose/i18n'
 import { applyAiPanelPrefs, installScreenTips, V2SpriteRoot } from '@neuprose/ui'
@@ -44,10 +45,6 @@ if (!root) throw new Error('Missing application root.')
 installScreenTips()
 installCanvasFontFallback()
 
-function applyTheme(theme: UiTheme): void {
-  if (theme === 'system') document.documentElement.removeAttribute('data-theme')
-  else document.documentElement.setAttribute('data-theme', theme)
-}
 
 function applyDocumentTheme(theme: DocTheme): void {
 
@@ -82,12 +79,12 @@ async function bootstrap(): Promise<void> {
   setModuleLang(lang)
   document.documentElement.lang = htmlLang(lang)
   document.documentElement.dir = htmlDir(lang)
-  applyTheme(theme)
+  applyChromeTheme(theme)
   applyDocumentTheme(docTheme ?? 'follow')
   await loadCellFonts()
 
   const queuedWorkbookAtBoot = await window.desktopApi?.hasQueuedWorkbook?.().catch(() => false)
-  window.desktopApi?.onThemeChanged(applyTheme)
+  window.desktopApi?.onThemeChanged(applyChromeTheme)
   window.desktopApi?.onDocumentThemeChanged?.(applyDocumentTheme)
   await window.desktopApi
     ?.getAiPanelPrefs?.()

@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Lang } from '@neuprose/i18n'
+import { tV3Panel } from './i18n/strings-panel'
 import type {
   AgentCheckpointProjection,
   AgentCheckpointInspectionProjection,
@@ -7,21 +9,31 @@ import type {
 } from '../../../../packages/agent-runtime/src/ui-contracts'
 
 type Reply = Extract<AgentUiReply, { ok: true }>
-const inspectionText: Record<AgentCheckpointInspectionProjection['status'], string> = {
-  'already-applied': '此检查点的内容已在文档中',
-  'base-matches': '当前文档符合恢复条件',
-  conflict: '当前文档已有其他修改，无法恢复此检查点',
-  unsupported: '当前文档版本不支持恢复此检查点',
-  unknown: '无法确认此检查点的恢复条件',
+type Label = Parameters<typeof tV3Panel>[1]
+const inspectionText: Record<AgentCheckpointInspectionProjection['status'], Label> = {
+  'already-applied': 'cpIncluded',
+  'base-matches': 'cpReady',
+  conflict: 'cpConflict',
+  unsupported: 'cpUnsupported',
+  unknown: 'cpUnknown',
 }
 
-export function AiV3Checkpoints({ conversationId, revision, runActive, invoke, onClose }: {
+function shortRevision(value: string): string {
+  return value.length > 12 ? '…' + value.slice(-7) : value
+}
+
+export function AiV3Checkpoints({ lang = 'zh', conversationId, revision, runActive, invoke, onClose }: {
+  lang?: Lang
   conversationId: string
   revision: string
   runActive: boolean
   invoke(command: AgentUiCommand): Promise<Reply | undefined>
   onClose(): void
 }) {
+  const label = (key: Label) => tV3Panel(lang, key)
+  const format = useMemo(() => new Intl.DateTimeFormat(lang, {
+    dateStyle: 'medium', timeStyle: 'medium',
+  }), [lang])
   const dialog = useRef<HTMLDialogElement>(null)
   const request = useRef(0)
   const currentRevision = useRef(revision)
@@ -30,21 +42,21 @@ export function AiV3Checkpoints({ conversationId, revision, runActive, invoke, o
   const [selectedId, setSelectedId] = useState<string>()
   const [inspection, setInspection] = useState<AgentCheckpointInspectionProjection>()
   const [pending, setPending] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<Label | { message: string }>()
 
   const load = async () => {
     const current = ++request.current
     setPending(true)
     setInspection(undefined)
     setSelectedId(undefined)
-    setNotice('')
+    setNotice(undefined)
     try {
       const reply = await invoke({ type: 'checkpoints.list', conversationId })
       if (current !== request.current) return
       if (reply?.checkpoints) setItems(reply.checkpoints)
-      else setNotice('无法读取检查点，请重试')
+      else setNotice('cpLoadError')
     } catch {
-      if (current === request.current) setNotice('无法读取检查点，请重试')
+      if (current === request.current) setNotice('cpLoadError')
     } finally {
       if (current === request.current) setPending(false)
     }
@@ -69,15 +81,15 @@ export function AiV3Checkpoints({ conversationId, revision, runActive, invoke, o
     setSelectedId(checkpointId)
     setInspection(undefined)
     setPending(true)
-    setNotice('')
+    setNotice(undefined)
     try {
       const reply = await invoke({ type: 'checkpoints.inspect', conversationId, checkpointId })
       if (current !== request.current || inspectedRevision !== currentRevision.current) return
       const value = reply?.checkpointInspection
       if (value && (!value.checkpointId || value.checkpointId === checkpointId)) setInspection(value)
-      else setNotice('无法检查此检查点，请重试')
+      else setNotice('cpInspectError')
     } catch {
-      if (current === request.current) setNotice('无法检查此检查点，请重试')
+      if (current === request.current) setNotice('cpInspectError')
     } finally {
       if (current === request.current) setPending(false)
     }
@@ -89,17 +101,17 @@ export function AiV3Checkpoints({ conversationId, revision, runActive, invoke, o
     if (!canRestore || !selectedId || !inspection?.currentFingerprint) return
     const current = ++request.current
     setPending(true)
-    setNotice('')
+    setNotice(undefined)
     try {
       const reply = await invoke({ type: 'checkpoints.restore', conversationId,
         checkpointId: selectedId, expectedFingerprintHash: inspection.currentFingerprint })
       if (current !== request.current) return
       setInspection(undefined)
-      setNotice(reply ? (reply.notice ?? '检查点恢复完成') : '恢复未完成，请重新检查文档状态')
+      setNotice(reply?.notice ? { message: reply.notice } : reply ? 'cpDone' : 'cpFailed')
     } catch {
       if (current === request.current) {
         setInspection(undefined)
-        setNotice('恢复未完成，请重新检查文档状态')
+        setNotice('cpFailed')
       }
     } finally {
       if (current === request.current) setPending(false)
@@ -107,29 +119,37 @@ export function AiV3Checkpoints({ conversationId, revision, runActive, invoke, o
   }
 
   return (
-    <dialog ref={dialog} className="ai-v3-legacy-dialog" aria-label="文档检查点"
+    <dialog ref={dialog} className="ai-v3-legacy-dialog" aria-label={label('agentCheckpoints')}
       onCancel={(event) => { event.preventDefault(); onClose() }}>
       <header className="ai-v3-legacy-header">
-        <h3>文档检查点</h3>
-        <button type="button" className="ai-v3-icon-btn" onClick={onClose}>关闭</button>
+        <h3>{label('agentCheckpoints')}</h3>
+        <button type="button" className="ai-v3-icon-btn" onClick={onClose}>{label('cpClose')}</button>
       </header>
-      <p>选择检查点并检查当前文档，符合条件后可恢复其内容。</p>
-      <button type="button" className="ai-v3-icon-btn" disabled={pending} onClick={() => void load()}>刷新列表</button>
-      {!pending && !items.length && !notice && <p>当前会话暂无检查点</p>}
+      <p>{label('cpHint')}</p>
+      <button type="button" className="ai-v3-icon-btn" disabled={pending} onClick={() => void load()}>{label('cpRefresh')}</button>
+      {!pending && !items.length && !notice && <p>{label('cpEmpty')}</p>}
       <div className="ai-v3-checkpoint-list">
         {items.map((item) => (
           <article key={item.checkpointId} className="ai-v3-checkpoint-item">
-            <div><time>{item.createdAt}</time><div>版本 {item.previousRevision} → {item.revision}</div></div>
+            <div>
+              <time dateTime={item.createdAt}>
+                {Number.isFinite(Date.parse(item.createdAt)) ? format.format(new Date(item.createdAt)) : item.createdAt}
+              </time>
+              <details>
+                <summary>{label('cpVersion')} {shortRevision(item.previousRevision)} → {shortRevision(item.revision)}</summary>
+                <code>{item.previousRevision} → {item.revision}</code>
+              </details>
+            </div>
             <button type="button" className="ai-v3-icon-btn" disabled={pending}
-              aria-pressed={selectedId === item.checkpointId} onClick={() => void inspect(item.checkpointId)}>检查</button>
+              aria-pressed={selectedId === item.checkpointId} onClick={() => void inspect(item.checkpointId)}>{label('cpCheck')}</button>
           </article>
         ))}
       </div>
-      {pending && <p role="status">正在处理检查点</p>}
-      {inspection && <p role="status">{inspectionText[inspection.status]}</p>}
-      {runActive && <p>任务运行期间无法恢复检查点</p>}
-      {notice && <p role="status">{notice}</p>}
-      <button type="button" className="ai-v3-icon-btn primary" disabled={!canRestore} onClick={() => void restore()}>恢复所选检查点</button>
+      {pending && <p role="status">{label('cpBusy')}</p>}
+      {inspection && <p role="status">{label(inspectionText[inspection.status])}</p>}
+      {runActive && <p>{label('cpActive')}</p>}
+      {notice && <p role="status">{typeof notice === 'string' ? label(notice) : notice.message}</p>}
+      <button type="button" className="ai-v3-icon-btn primary" disabled={!canRestore} onClick={() => void restore()}>{label('cpRestore')}</button>
     </dialog>
   )
 }

@@ -269,7 +269,7 @@ function NoteDraftCard({
   return (
     <div
       ref={setEl}
-      className="pdf-note-card pdf-note-card-active"
+      className="pdf-note-card pdf-note-card-active pdf-note-card-draft"
       style={{ top, borderTopColor: cssRgb(color) }}
     >
       <div className="pdf-note-card-head">

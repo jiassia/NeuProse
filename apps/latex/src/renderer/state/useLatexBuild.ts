@@ -6,9 +6,17 @@ import type { LatexPreviewDocument, LatexPreviewSyncTarget } from '../LatexPrevi
 
 export type DiagnosticSource = { doc: Text } | { revision: string }
 export function useLatexBuild() {
-  const [compilerStatus, setCompilerStatus] = useState<LatexCompilerStatus | null>(null)
+  const [compilerStatus, renderCompilerStatus] = useState<LatexCompilerStatus | null>(null)
   const compilerStatusRef = useRef<LatexCompilerStatus | null>(null)
-  compilerStatusRef.current = compilerStatus
+  const compilerWaiters = useRef(new Set<() => void>())
+  const setCompilerStatus = (status: LatexCompilerStatus) => {
+    compilerStatusRef.current = status
+    renderCompilerStatus(status)
+    if (status.state !== 'preparing' && status.state !== 'ready-to-prepare') {
+      for (const wake of compilerWaiters.current) wake()
+      compilerWaiters.current.clear()
+    }
+  }
   const [compilerSetup, setCompilerSetup] = useState(false)
   const compilerSetupRef = useRef(false)
   const [autoCompile, setAutoCompile] = useState(() => autoCompilePreference(localStorage.getItem('latex.autoCompile')))
@@ -46,7 +54,7 @@ export function useLatexBuild() {
     setPdfSyncTarget(null)
     setPreviewOutdated(false)
   }
-  return { compilerStatus, setCompilerStatus, compilerStatusRef, compilerSetup, setCompilerSetup,
+  return { compilerStatus, setCompilerStatus, compilerStatusRef, compilerWaiters, compilerSetup, setCompilerSetup,
     compilerSetupRef, autoCompile, setAutoCompile, compiling, setCompiling, compileSnapshotRef, compileResult,
     setCompileResult, previewDocument, setPreviewDocument, previewDocumentRef, displayedBuildId, displayedBuild,
     setDisplayedBuild, pdfSyncTarget, setPdfSyncTarget, syncRequest, previewOutdated, setPreviewOutdated,

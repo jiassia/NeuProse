@@ -10,7 +10,17 @@ export interface ConversationScope {
 }
 export interface ResolvedScope extends ConversationScope { documentKind: DocumentKind; sessionId?: string; segmentId: string; admissionAllowed?:boolean }
 export type EntryChannel = 'sidebar' | 'menu' | 'shortcut' | 'cli' | 'mcp' | 'workflow'
-export interface RuntimeRunOptions { presentationMode?: 'auto' | 'image-guided' | 'native'; skillIds?: string[];   budgetGroupId?: string;   focusToken?:string; taskModel?: 'writing' | 'planning' }
+export interface RuntimeResearchPresentation {
+  sourcePaths: string[]
+  sourceDirectories?: string[]
+  mainManuscript?: string
+  templatePath?: string
+  templateSha256?: string
+  /** Optional metadata retained for previously saved requests. */
+  scenario?: 'lab-meeting' | 'thesis-defense' | 'conference' | 'proposal' | 'grant'
+  language: 'auto' | 'zh' | 'en'
+}
+export interface RuntimeRunOptions { presentationMode?: 'auto' | 'image-guided' | 'native'; skillIds?: string[];   budgetGroupId?: string;   focusToken?:string; taskModel?: 'writing' | 'planning'; researchPresentation?: RuntimeResearchPresentation }
 export type RunStatus = 'queued' | 'running' | 'waiting_tool' | 'waiting_user' | 'verifying' | 'completed' | 'partial' | 'cancelling' | 'cancelled' | 'interrupted' | 'failed' | 'unknown'
 export interface RuntimeRun {
   runId: string; scope: ConversationScope; requestId: string; requestDigest: string;

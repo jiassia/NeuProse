@@ -66,6 +66,7 @@ export function createInlineCompletionController(options: InlineCompletionOption
     try { void Promise.resolve(options.api.cancel(id)).catch(() => {}) } catch { /* Already invalidated locally. */ }
   })
   let epoch = 0
+  let scopeVersion = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   let wanted: InlineCompletionSnapshot | null = null
   let candidate: Candidate | null = null
@@ -89,6 +90,7 @@ export function createInlineCompletionController(options: InlineCompletionOption
     lifecycle.cancel()
   }
   const invalidate = () => {
+    scopeVersion++
     stop()
     clear()
     configKey = ''
@@ -108,53 +110,65 @@ export function createInlineCompletionController(options: InlineCompletionOption
     if (typeof result !== 'string') return ''
     result = options.allowMultiline ? result : (result.split('\n', 1)[0] ?? '')
     if (result.length > (options.allowMultiline ? 4000 : 240)) return ''
+    // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
     result = result.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
     return result.trim() ? result : ''
   }
   const run = async (snapshot: InlineCompletionSnapshot, generation: number) => {
+    if (generation !== epoch) return
     timer = undefined
-    if (!valid(snapshot) || priority()) return
     try {
+      if (!valid(snapshot) || priority()) return
       const status = await options.api.getStatus()
       if (generation !== epoch || !valid(snapshot) || priority() || !status.enabled || !status.configKey) return
       configKey = status.configKey
       const cacheKey = keyOf(snapshot, configKey)
       if (cacheKey === suppressed) return
       const cached = lifecycle.get(cacheKey)
-      if (cached !== undefined) { wanted = null; show(snapshot, cached, configKey, status.acceptKey ?? 'Tab'); return }
+      if (cached !== undefined) {
+        // Structural checks can depend on text outside the bounded request window.
+        show(snapshot, normalize(cached, snapshot), configKey, status.acceptKey ?? 'Tab')
+        return
+      }
       const id = `${options.mode}-${Date.now().toString(36)}-${(++requestSequence).toString(36)}`
       const ticket = lifecycle.begin(id)
       const response = await options.api.request({ requestId: id, prefix: snapshot.prefix, suffix: snapshot.suffix,
         context: snapshot.context, mode: options.mode })
-      if (!lifecycle.matches(ticket) || generation !== epoch || !valid(snapshot)) return
-      const fresh = await options.api.getStatus()
-      if (!lifecycle.finish(ticket) || generation !== epoch || !valid(snapshot) || priority() ||
-          !fresh.enabled || fresh.configKey !== status.configKey ||
+      if (!lifecycle.finish(ticket) || generation !== epoch || !valid(snapshot) || !response.text ||
           (response.configKey !== undefined && response.configKey !== status.configKey)) return
-      wanted = null
+      // Electron checks the config again before returning a signed configKey.
+      const fresh = response.configKey && options.api.onSettingsChanged ? status : await options.api.getStatus()
+      if (generation !== epoch || !valid(snapshot) || priority() || !fresh.enabled || fresh.configKey !== status.configKey) return
       const text = normalize(response.text, snapshot)
       if (!text) return
-      lifecycle.remember(cacheKey, text)
+      if (response.text.length <= 24_000) lifecycle.remember(cacheKey, response.text)
       show(snapshot, text, status.configKey, fresh.acceptKey ?? 'Tab')
     } catch {
       // Completion is optional; a failed request does not change editor input.
+    } finally {
+      if (generation === epoch) {
+        wanted = null
+        if (lifecycle.pending) lifecycle.cancel()
+      }
     }
   }
-  const typed = (previous?: Candidate | null, inserted?: string | null) => {
+  const typed = (previous?: Candidate | null, inserted?: string | null, settledMs = 0) => {
+    const existing = wanted ?? candidate?.snapshot
+    if (existing && valid(existing) && !priority()) return
     stop()
     clear()
     const snapshot = host.capture()
     if (!snapshot || !valid(snapshot) || priority()) return
     if (previous && inserted && previous.configKey === configKey && previous.text.startsWith(inserted) &&
         snapshot.documentKey === previous.snapshot.documentKey && snapshot.pos === previous.snapshot.pos + inserted.length &&
-        snapshot.prefix === previous.snapshot.prefix + inserted && snapshot.suffix === previous.snapshot.suffix) {
+        snapshot.prefix === (previous.snapshot.prefix + inserted).slice(-4000) && snapshot.suffix === previous.snapshot.suffix) {
       const remaining = previous.text.slice(inserted.length)
       if (remaining) show(snapshot, remaining, previous.configKey, previous.acceptKey)
       return
     }
     wanted = snapshot
     const generation = epoch
-    timer = setTimeout(() => void run(snapshot, generation), Math.max(0, options.debounceMs ?? 350))
+    timer = setTimeout(() => void run(snapshot, generation), Math.max(0, (options.debounceMs ?? 200) - settledMs))
   }
   const accept = () => {
     const selected = candidate
@@ -167,7 +181,10 @@ export function createInlineCompletionController(options: InlineCompletionOption
     try { return host.insert(selected.text, selected.snapshot) } catch { return false }
   }
   const dismiss = () => {
-    if (!candidate) return false
+    if (!candidate) {
+      if (wanted) stop()
+      return false
+    }
     suppressed = keyOf(candidate.snapshot, candidate.configKey)
     stop()
     clear()
@@ -180,6 +197,7 @@ export function createInlineCompletionController(options: InlineCompletionOption
   const settingsUnsubscribe = options.api.onSettingsChanged?.(invalidate)
   return {
     typed, accept, dismiss, check, invalidate,
+    get scopeVersion() { return scopeVersion },
     interrupt() { stop(); clear() },
     candidate: () => candidate,
     destroy() {

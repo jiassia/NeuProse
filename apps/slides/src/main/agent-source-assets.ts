@@ -50,6 +50,26 @@ const frame = (offset: { x: number; y: number; cx: number; cy: number }) => ({
   width: pt(offset.cx),
   height: pt(offset.cy),
 })
+
+export function researchPictureAsset(input: { data: Uint8Array; resourceId: string; documentKind: 'pdf' | 'docs' | 'image';
+  documentId: string; revision: string; label: string; widthPt?: number; heightPt?: number }) {
+  const info = inspectSourceImage(input.data)
+  return freezeSourceAsset({
+    resourceId: input.resourceId, sha256: digest(input.data), byteLength: input.data.length,
+    bytesBase64: Buffer.from(input.data).toString('base64'), ...info,
+    semanticSource: { documentKind: input.documentKind, documentId: input.documentId, revision: input.revision,
+      usage: 'picture', kind: 'source-figure', label: input.label.slice(0, 1024) },
+    cropSource: { fit: 'preserve', framePt: { x: 0, y: 0, width: input.widthPt ?? info.width * 0.75,
+      height: input.heightPt ?? info.height * 0.75 }, rotationDegrees: 0, flipH: false, flipV: false },
+  }, { maxBytes: 30 * 1024 * 1024, maxPixels: 40_000_000 })
+}
+
+export function paperCropAsset(crop: ReturnType<typeof import('../../../../packages/pdf2docx/src/paper-region').cropPaperRegion>,
+  sourcePath: string, label: string) {
+  return researchPictureAsset({ data: crop.data, resourceId: crop.assetId, documentKind: 'pdf', documentId: sourcePath,
+    revision: crop.sourceSha256, label: label || 'p.' + (crop.pageIndex + 1),
+    widthPt: crop.pixelWidth * 72 / crop.dpi, heightPt: crop.pixelHeight * 72 / crop.dpi })
+}
 function alignment(value: string): NonNullable<SourceAssetCrop['tile']>['alignment'] {
   if (!['tl', 't', 'tr', 'l', 'ctr', 'r', 'bl', 'b', 'br'].includes(value))
     throw new Error('SOURCE_CROP_INVALID: unsupported tile alignment')

@@ -14,6 +14,7 @@ import { AiHighlight } from './aiHighlight'
 import { AiQueueAnchors } from './aiQueueAnchors'
 import { InactiveSelection } from './inactiveSelection'
 import { Highlight } from './highlight'
+import { HtmlComment } from './htmlComment'
 import { SearchHighlight } from './searchHighlight'
 import { buildMathExtensions } from './math'
 import { Redaction } from './Redaction'
@@ -134,6 +135,7 @@ export function buildExtensions(options: BuildExtensionsOptions): AnyExtension[]
     ...buildMathExtensions(),
 
     Highlight,
+    HtmlComment,
 
     Redaction,
     LocalImage,

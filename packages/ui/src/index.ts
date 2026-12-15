@@ -1,3 +1,4 @@
+export { applyChromeTheme } from './chrome-theme'
 export { AiPanelSideButton } from './AiPanelSideButton'
 export { openAuthoredCitation, preserveAuthoredCitationSelection } from './open-authored-citation'
 export { AiComposer } from './AiComposer'
@@ -69,6 +70,7 @@ export {
   type PopoverDismissOptions,
 } from './popover-dismiss'
 export {
+  ComboBox,
   Dropdown,
   filterOptions,
   nextEnabledIndex,

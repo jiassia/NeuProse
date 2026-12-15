@@ -2,12 +2,13 @@ import { cancelledStart, waitForRuntime } from '../../../../packages/agent-runti
 import { randomUUID } from 'node:crypto'
 import { basename, normalize, resolve } from 'node:path'
 import type { WebContents } from 'electron'
-import { ConversationIndex, INITIAL_DOCUMENT_CONVERSATION, type DocumentIdentity } from '@neuprose/project-store'
+import { canonicalPathKey, ConversationIndex, INITIAL_DOCUMENT_CONVERSATION, type DocumentIdentity } from '@neuprose/project-store'
 import {
   parseAgentUiCommand,
   parseProjectCitation,
   workspaceFactSourceKey,
   prepareAgentSelectionQuote,
+  type AgentAttachmentFile,
   type AgentUiCommand,
   type AgentToolPaletteEntry,
   type AgentUiReply,
@@ -29,6 +30,7 @@ import {
   type AgentReviewDecisionProjection,
 } from '../../../../packages/agent-runtime/src/ui-contracts'
 import {
+  RuntimeError,
   scopeKey,
   type ConversationScope,
   type DocumentKind,
@@ -47,11 +49,14 @@ import { HOME_KNOWLEDGE_WORKSPACE_KEY } from './home-agent-workspace'
 import { isInsideRoot } from './folder-tree'
 import { wordTemplateDraftContextMarker } from '../../../docs/src/shared/word-templates'
 import { formatTaskDisplayPrompt } from '../../../docs/src/shared/format-task'
+import type { SlideEvidenceStatus } from '../../../slides/src/shared/ipc'
+import { readResearchLocation } from '../../../../packages/pipelines/src/slides/slide-evidence'
 
 export interface RuntimeDocumentDescriptor {
   kind: DocumentKind
   title: string
   filePath?: string
+  nativeOpenEpoch?: number
   projectDirectory?: string
   stableCreationKey?: string
 }
@@ -121,6 +126,8 @@ export interface AgentRuntimeServiceHost {
   describe(wc: WebContents): RuntimeDocumentDescriptor | undefined
   isForeground?(wc: WebContents): boolean
   prewarmHost?(): void
+  canPrewarm?(): boolean
+  retireIdleWorkers?(): Promise<void>
   prepareDocument?(wc: WebContents): Promise<void>
   bind(wc: WebContents, document: DocumentIdentity, hostEpoch: number): void
   shareAuthority?(first: WebContents, second: WebContents): boolean
@@ -138,7 +145,7 @@ export interface AgentRuntimeServiceHost {
   }): { resourceId: string; contentHash: string; version: string }
   continuationHistory?(scope: ConversationScope): AgentMessageProjection[]
   continuationCitation?(scope: ConversationScope, key: string): { name: string; version: string; anchor: string } | undefined
-  openProjectSource?(path: string, version: string, anchor: string, directory: string, origin?: WebContents): Promise<void>
+  openProjectSource?(path: string, version: string, anchor: string, directory: string, origin?: WebContents, checkScope?: () => boolean): Promise<void>
   decideProjectReview?(scope: ConversationScope, command: Extract<AgentUiCommand, { type: 'workspace.review' }>): Promise<void>
   pickSourcePaths?(wc: WebContents, directory: string): Promise<string[]>
   pickWorkspaceDirectory?(wc: WebContents): Promise<string | undefined>
@@ -149,6 +156,15 @@ export interface AgentRuntimeServiceHost {
     scope: ConversationScope,
     selection?: 'files' | 'directory',
   ): Promise<{ attached: number; notices: string[] }>
+  importResources?(
+    wc: WebContents,
+    scope: ConversationScope,
+    files: AgentAttachmentFile[],
+  ): Promise<{ attached: number; notices: string[] }>
+  openResource?(
+    scope: ConversationScope,
+    referenceId: string,
+  ): Promise<Extract<AgentUiReply, { ok: true }>['resourcePreview']>
   previewResource?(
     scope: ConversationScope,
     referenceId: string,
@@ -228,6 +244,9 @@ export function stripReviewDecisionPromptSuffix(text: string): string {
 interface ClientBinding {
   wc: WebContents
   document: DocumentIdentity
+  nativeOpenEpoch?: number
+  firstSavedPath?: string
+  pendingCopyPath?: string
   path?: string
   projectDirectory?: string
   stableCreationKey?: string
@@ -257,7 +276,7 @@ const ACCOUNT = 'local'
 const savedProjectFiles = new Set([
   'folder_export_slide_sources',
   'folder_create_format_copy',
-  'folder_merge_word_reviews', 'folder_create_text', 'folder_create_interview_notes', 'folder_create_workflow',
+  'folder_merge_word_reviews', 'folder_create_text', 'folder_create_pptx', 'folder_create_interview_notes', 'folder_create_workflow',
   'folder_save_workflow_step', 'folder_save_evidence_list', 'folder_create_source_basket', 'folder_save_excerpt', 'folder_reuse_excerpt', 'folder_create_table_report',
   'folder_create_periodic_table_report',
   'folder_create_delivery', 'folder_create_presentation_variant', 'folder_save_outline_options', 'files_commit', 'pdf_extract_pages',
@@ -274,6 +293,28 @@ const multipleProjectSources = new Set([
   'folder_create_periodic_table_report',
 ])
 const terminal = new Set(['completed', 'partial', 'cancelled', 'interrupted', 'failed'])
+function runtimePhase(run: RuntimeRun, events: RuntimeEvent[]): AgentTaskProjection['runtimePhase'] {
+  if (run.status === 'queued') return 'preparing'
+  if (run.status !== 'running') return
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]!
+    if (event.runId !== run.runId) continue
+    const body = event.payload as { sessionId?: string; event?: { type?: string } } | undefined
+    if (body?.sessionId && run.sessionId && body.sessionId !== run.sessionId) continue
+    if (event.kind === 'delta' || event.kind === 'tool-arguments') return 'generating'
+    switch (body?.event?.type) {
+      case 'turn/end': return 'verifying'
+      case 'llm/retry':
+      case 'llm/retry-started': return 'retrying'
+      case 'tool/call': return
+      case 'tool/result':
+      case 'step/start':
+      case 'request/header': return 'waiting'
+    }
+  }
+  return 'preparing'
+}
+
 function projectedRunStatus(status: string): AgentTaskProjection['status'] | undefined {
   if (status === 'cancelling') return 'fencing'
   if (status === 'cancelled') return 'stopped'
@@ -348,6 +389,7 @@ interface PendingShellStart {
 export class AgentRuntimeService {
   private readonly pendingStarts = new Set<PendingShellStart>()
   private readonly clients = new Map<number, ClientBinding>()
+  private readonly pendingWorkflowBindings = new WeakMap<WebContents, Promise<void>>()
   private readonly observedContents = new WeakSet<WebContents>()
   private commandModeWriteTail: Promise<void> = Promise.resolve()
   private homeWorkspaceDocumentId?: string
@@ -447,6 +489,9 @@ export class AgentRuntimeService {
     if (signal?.aborted) throw cancelledStart()
     if (this.closing || wc.isDestroyed()) throw new Error('HOST_UNAVAILABLE: editor is closing')
     await this.host.prepareDocument?.(wc)
+    // Activation or preload can enter client() before the target handoff reserves this view.
+    const workflowBinding = this.pendingWorkflowBindings.get(wc)
+    if (workflowBinding) await workflowBinding
     if (signal?.aborted) throw cancelledStart()
     if (this.closing || wc.isDestroyed())
       throw new Error('DOCUMENT_CLOSED: editor closed before becoming ready')
@@ -459,6 +504,16 @@ export class AgentRuntimeService {
     )
       throw new Error('CAPABILITY_DENIED: invalid knowledge workspace identity')
     const previous = this.clients.get(wc.id)
+    // Docs commits its native identity synchronously, before the deferred open
+    // notification. Bootstrap can observe either side of that transition.
+    const openingSavedCopy = previous?.pendingCopyPath && previous.pendingCopyPath === descriptor.filePath
+    if (previous && descriptor.nativeOpenEpoch !== previous.nativeOpenEpoch && !openingSavedCopy) {
+      await this.fenceWorkspaceClient(previous)
+      const next = await this.client(wc, bindExisting, signal, copySource)
+      if (previous.document.documentId !== next.document.documentId)
+        next.replacesDocumentId = previous.document.documentId
+      return next
+    }
     if (
       previous &&
       this.runtimeDocumentKind(previous.document) === descriptor.kind &&
@@ -485,7 +540,10 @@ export class AgentRuntimeService {
         location: descriptor.filePath,
         title: descriptor.title,
       })
+      previous.firstSavedPath = descriptor.filePath
       previous.path = descriptor.filePath
+      previous.nativeOpenEpoch = descriptor.nativeOpenEpoch
+      delete previous.pendingCopyPath
       previous.stableCreationKey = descriptor.stableCreationKey
       this.joinProjectOnFirstSave(previous)
       return previous
@@ -496,6 +554,14 @@ export class AgentRuntimeService {
       else await this.closeClient(previous)
       // 等待围栏期间可能再次切换工作区，或由另一个调用完成绑定。
       return this.client(wc, bindExisting, signal, copySource)
+    }
+    if (descriptor.kind === 'docs' && descriptor.filePath) {
+      const location = canonicalPathKey(descriptor.filePath)
+      for (const peer of this.clients.values()) {
+        if (peer.document.kind === 'docs' && peer.path && !peer.wc.isDestroyed() &&
+            canonicalPathKey(peer.path) === location && !this.host.shareAuthority?.(wc, peer.wc))
+          throw new Error('DOCUMENT_LOCATION_CONFLICT')
+      }
     }
     const hostEpoch = ++this.epoch
     const document = this.host.index.openDocument({
@@ -511,6 +577,7 @@ export class AgentRuntimeService {
     const client: ClientBinding = {
       wc,
       document,
+      nativeOpenEpoch: descriptor.nativeOpenEpoch,
       path: descriptor.filePath,
       projectDirectory: descriptor.projectDirectory,
       stableCreationKey: descriptor.stableCreationKey,
@@ -569,8 +636,16 @@ export class AgentRuntimeService {
     this.observedContents.add(wc)
     wc.once('destroyed', () => {
       const client = this.clients.get(wc.id)
-      if (client) void (client.workspaceFence ?? this.closeClient(client)).catch(() => {})
+      const closed = client ? client.workspaceFence ?? this.closeClient(client) : Promise.resolve()
+      void closed.then(() => {
+        // A new view may have attached while the old run was being fenced.
+        if (!this.closing && !this.clients.size) this.releaseIdleWorkers()
+      }).catch(() => {})
     })
+  }
+
+  private releaseIdleWorkers(): void {
+    void this.host.retireIdleWorkers?.().catch(error => console.warn('回收空闲工具进程失败', error))
   }
 
   private scope(client: ClientBinding, conversationId: string): ConversationScope {
@@ -761,9 +836,49 @@ export class AgentRuntimeService {
     }
   }
 
-  async openVerifiedSource(path:string,version:string,anchor:string,directory:string):Promise<void> {
-    if(!this.host.openProjectSource)throw new Error('This source cannot be located in the editor.')
-    await this.host.openProjectSource(path,version,anchor,directory)
+  async openVerifiedSource(deckPath: string, source: unknown, sender: WebContents): Promise<SlideEvidenceStatus> {
+    const location = readResearchLocation(source)
+    if (!location || !this.host.openProjectSource) return 'unavailable'
+    const index = this.host.index
+    const boundId = this.clients.get(sender.id)?.projectWorkspaceId
+    const workspaces = index.listWorkspaces(ACCOUNT).filter(workspace =>
+      index.directoryAvailable(workspace) && isInsideRoot(workspace.directory, deckPath))
+    const activeId = index.activeWorkspace(ACCOUNT)?.projectWorkspaceId
+    const workspace = workspaces.find(item => item.projectWorkspaceId === (boundId ?? activeId)) ??
+      (!boundId && workspaces.length === 1 ? workspaces[0] : undefined)
+    if (!workspace) return 'unbound'
+
+    const directory = workspace.directory
+    const path = resolve(directory, location.sourcePath)
+    const checkScope = () => {
+      if (sender.isDestroyed()) return false
+      const origin = this.host.describe(sender)
+      if (!origin?.filePath || origin.kind !== 'slides' || resolve(origin.filePath) !== resolve(deckPath)) return false
+      const currentBinding = this.clients.get(sender.id)?.projectWorkspaceId
+      if (currentBinding && currentBinding !== workspace.projectWorkspaceId) return false
+      try {
+        return index.taskDirectory(ACCOUNT, workspace.projectWorkspaceId, workspace.locationVersion) === directory &&
+          isInsideRoot(directory, deckPath)
+      } catch { return false }
+    }
+    if (!checkScope()) return 'unbound'
+    if (!isInsideRoot(directory, path)) return 'outside-project'
+    try {
+      await this.host.openProjectSource(path, 'bytes:' + location.sha256, location.anchor, directory, undefined, checkScope)
+      return 'opened'
+    } catch (error) {
+      if (!checkScope()) return 'unbound'
+      if (error instanceof RuntimeError) {
+        switch (error.code) {
+          case 'CAPABILITY_DENIED': return 'outside-project'
+          case 'REVISION_CONFLICT': return 'changed'
+          case 'RESOURCE_UNAVAILABLE': return 'missing'
+          case 'CAPABILITY_UNSUPPORTED': return 'position-unavailable'
+        }
+      }
+      if ((error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return 'missing'
+      return 'unavailable'
+    }
   }
 
   private readonly pendingNavigationPrewarms = new WeakSet<WebContents>()
@@ -771,8 +886,12 @@ export class AgentRuntimeService {
   notifyActiveView(wc: WebContents): void {
     if (this.closing || wc.isDestroyed()) return
     if (this.host.isForeground && !this.host.isForeground(wc)) return
-    if (this.host.runtimeAvailability().state === 'ready') {
-      this.host.prewarmHost?.()
+    // A bound view warms its own session below. Spawning an extra spare on
+    // every return to a warm tab would leave an unused process beside it.
+    if (!this.clients.has(wc.id) && this.host.prewarmHost &&
+        this.host.canPrewarm?.() !== false && this.host.runtimeAvailability().state === 'ready') {
+      this.observeClientContents(wc)
+      this.host.prewarmHost()
     }
 
     if (typeof wc.getURL === 'function' && !wc.getURL()) {
@@ -787,6 +906,8 @@ export class AgentRuntimeService {
     }
     void (async () => {
       try {
+        // Do not allocate an untitled identity just to prewarm a loading tab.
+        if (!this.clients.has(wc.id) && this.host.describe(wc)?.nativeOpenEpoch === 0) return
         const client = await this.client(wc, true)
         if (
           this.closing ||
@@ -796,7 +917,7 @@ export class AgentRuntimeService {
         )
           return
         if (this.host.isForeground && !this.host.isForeground(wc)) return
-        this.schedulePrewarm(client, true)
+        this.schedulePrewarm(client)
       } catch {
 
       }
@@ -823,11 +944,23 @@ export class AgentRuntimeService {
     // 即使重新打开同一目录，编辑器的运行态项目和源文件令牌也会更新。
     await this.fenceWorkspaceClient(previous)
     const client = await this.client(wc)
+    await this.refreshOpenedClient(wc, previous, client)
+  }
+
+  async notifyOpened(wc: WebContents, path: string): Promise<void> {
+    const previous = this.clients.get(wc.id)
+    if (!previous || this.closing || wc.isDestroyed() || this.host.describe(wc)?.filePath !== path) return
+    const client = await this.client(wc)
+    if (client.path !== path) return
+    await this.refreshOpenedClient(wc, previous, client)
+  }
+
+  private async refreshOpenedClient(wc: WebContents, previous: ClientBinding, client: ClientBinding): Promise<void> {
     if (this.closing || wc.isDestroyed() || this.clients.get(wc.id) !== client || client.workspaceInvalidated)
       return
     if (client.document.documentId !== previous.document.documentId)
       client.replacesDocumentId = previous.document.documentId
-    if (client !== previous && client.selectedConversationId) {
+    if ((client !== previous || !client.unsubscribe) && client.selectedConversationId) {
       this.watch(client, client.selectedConversationId)
       if (!this.host.isForeground || this.host.isForeground(wc)) this.schedulePrewarm(client)
     }
@@ -841,12 +974,16 @@ export class AgentRuntimeService {
   ): Promise<void> {
     const previous = this.clients.get(wc.id)
     if (!previous || previous.workspaceInvalidated) return
+    const descriptor = this.host.describe(wc)
+    if (previous.nativeOpenEpoch !== undefined) {
+      if (descriptor?.filePath !== path) return
+      if (descriptor.nativeOpenEpoch !== previous.nativeOpenEpoch) return this.notifyOpened(wc, path)
+    }
     const moved = Boolean(previous.path && previous.path !== path)
     const source = previous.path !== path && options.preserveConversation && previous.selectedConversationId
       ? this.scope(previous, previous.selectedConversationId)
       : undefined
     if (!moved) {
-      const descriptor = this.host.describe(wc)
       const nextTitle = descriptor?.title ?? previous.document.title
       const firstSave = previous.path === undefined
       const unchanged = previous.path === path && previous.document.title === nextTitle
@@ -860,6 +997,7 @@ export class AgentRuntimeService {
         })
         previous.path = path
         if (firstSave) {
+          previous.firstSavedPath = path
           if (descriptor?.filePath === path) previous.stableCreationKey = descriptor.stableCreationKey
           this.joinProjectOnFirstSave(previous)
         }
@@ -898,11 +1036,12 @@ export class AgentRuntimeService {
     this.host.index.selectConversation(this.scope(target, source.conversationId))
   }
 
-  async linkSavedCopy(sourceWc: WebContents, targetWc: WebContents): Promise<void> {
+  async linkSavedCopy(sourceWc: WebContents, targetWc: WebContents, path: string): Promise<void> {
     const previous = this.clients.get(sourceWc.id)
     if (!previous?.selectedConversationId) return
     const source = this.scope(previous, previous.selectedConversationId)
     const target = await this.client(targetWc, true, undefined, source)
+    if (!target.path) target.pendingCopyPath = path
     const replaced = target.selectedConversationId
     if (replaced !== source.conversationId) {
       this.continueInCopy(source, target)
@@ -913,6 +1052,18 @@ export class AgentRuntimeService {
   }
 
   async bindWorkflowTarget(wc: WebContents, scope: ConversationScope): Promise<void> {
+    if (this.pendingWorkflowBindings.has(wc))
+      throw new Error('FENCE_PENDING: workflow target binding is already in progress')
+    const binding = Promise.resolve().then(() => this.installWorkflowTarget(wc, scope))
+    this.pendingWorkflowBindings.set(wc, binding)
+    try {
+      await binding
+    } finally {
+      this.pendingWorkflowBindings.delete(wc)
+    }
+  }
+
+  private async installWorkflowTarget(wc: WebContents, scope: ConversationScope): Promise<void> {
     await this.host.prepareDocument?.(wc)
     if (this.closing || wc.isDestroyed())
       throw new Error('DOCUMENT_CLOSED: workflow target closed before becoming ready')
@@ -944,10 +1095,12 @@ export class AgentRuntimeService {
     const client: ClientBinding = {
       wc,
       document: bound,
+      nativeOpenEpoch: descriptor.nativeOpenEpoch,
       path: descriptor.filePath,
       stableCreationKey: descriptor.stableCreationKey,
       epoch: ++this.epoch,
       selectedConversationId: scope.conversationId,
+      projectWorkspaceId: scope.projectWorkspaceId,
       pendingEvents: [],
       refreshing: false,
       refreshPending: false,
@@ -956,7 +1109,11 @@ export class AgentRuntimeService {
     }
     this.host.bind(wc, bound, client.epoch)
     this.clients.set(wc.id, client)
-    this.host.index.selectConversation(scope)
+    this.host.index.selectConversation({
+      accountScope: scope.accountScope,
+      documentId: scope.documentId,
+      conversationId: scope.conversationId,
+    })
     this.watch(client, scope.conversationId)
     this.observeClientContents(wc)
   }
@@ -1028,7 +1185,9 @@ export class AgentRuntimeService {
         (purpose === 'fence' || !c.workspaceInvalidated) &&
         c.document.documentId === scope.documentId &&
         c.document.workspaceId === scope.workspaceId &&
-        (scope.editTargetPath === undefined || scope.editTargetPath === (c.path ?? null)),
+        (scope.editTargetPath === undefined || scope.editTargetPath === (c.path ?? null) ||
+          // An untitled run may follow its own first save on this binding only.
+          (scope.editTargetPath === null && !scope.projectWorkspaceId && c.path === c.firstSavedPath)),
     )
     if (!candidates.length) throw new Error('DOCUMENT_CLOSED: no live target')
     if (
@@ -1229,10 +1388,14 @@ export class AgentRuntimeService {
         client.wc.isDestroyed() ||
         this.clients.get(client.wc.id) !== client ||
         !client.selectedConversationId ||
-        (this.host.isForeground && !this.host.isForeground(client.wc)) ||
-        this.host.runtimeAvailability().state !== 'ready'
+        (this.host.isForeground && !this.host.isForeground(client.wc))
       )
         return
+      if (this.host.canPrewarm?.() === false) {
+        this.releaseIdleWorkers()
+        return
+      }
+      if (this.host.runtimeAvailability().state !== 'ready') return
       let scope: ConversationScope
       let status: string
       try {
@@ -1254,7 +1417,7 @@ export class AgentRuntimeService {
     client.prewarmTimer = setTimeout(() => {
       client.prewarmTimer = undefined
       runPrewarm()
-    }, 0)
+    }, 150)
     client.prewarmTimer.unref?.()
   }
 
@@ -1377,6 +1540,7 @@ export class AgentRuntimeService {
       return '无法验证运行进程，任务未发送至模型，请重试。'
     }
     let transportError: string | undefined
+    let lastAttempt: string | undefined
     for (const event of events) {
       if (event.runId !== run.runId) continue
       if (event.kind === 'message') {
@@ -1387,16 +1551,16 @@ export class AgentRuntimeService {
             transportError = reason.error.message.trim()
           }
         } else if (msgEvent?.type === 'assistant/attempt') {
+          lastAttempt = undefined
           const stream = msgEvent.data?.stream
           if (Array.isArray(stream)) {
             for (const chunk of stream) {
               const failureMsg = chunk?.chunk?.reason?.failure?.message
-              if (typeof failureMsg === 'string' && failureMsg.trim()) transportError = failureMsg.trim()
+              if (typeof failureMsg === 'string' && failureMsg.trim()) lastAttempt = failureMsg.trim()
             }
           }
         }
       } else if (event.kind === 'error') {
-
         const payload = event.payload as { code?: unknown; message?: unknown } | undefined
         const code = typeof payload?.code === 'string' ? payload.code.trim() : ''
         const message = typeof payload?.message === 'string' ? payload.message.trim() : ''
@@ -1405,7 +1569,11 @@ export class AgentRuntimeService {
       }
     }
 
-    const signal = transportError ?? ''
+    // DSH terminates a failed request with a generic SERVER event. Keep the
+    // concrete status for classification, without displaying raw provider text.
+    const terminal = transportError || runErr || ''
+    const genericServerError = /Runtime finished with error \(SERVER\)/.test(terminal)
+    const signal = !terminal || genericServerError ? lastAttempt || terminal : terminal
     const accountSignal = `${signal} ${runErr ?? ''}`
     if (/ACCOUNT_SIGN_IN_REQUIRED|ACCOUNT_TOKEN_INVALID|请在模型供应商设置中登录 DeepSeek 账号/.test(accountSignal))
       return '请在模型供应商设置中登录 DeepSeek 账号。'
@@ -1414,6 +1582,11 @@ export class AgentRuntimeService {
     if (/bad port/i.test(signal)) {
       return '模型本地连接端口异常，请重试发送；若仍失败请重启应用。'
     }
+    if (/initialize timed out.*dsh profile|DSH host\.initialize did not reply/i.test(accountSignal))
+      return '本地 Agent 启动超时，尚未向模型发送请求。请稍后重试。'
+    const status = signal.match(/\b(500|502|503|504)\b/)?.[1]
+    if (status)
+      return `模型服务暂时不可用（HTTP ${status}），请稍后重试或切换模型。`
     if (/Connection error|fetch failed|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|ECONNRESET|TRANSPORT|STREAM_CLOSED|TIMEOUT/i.test(signal)) {
       return '连接模型服务失败，请检查模型端点、网络或代理设置后重试。'
     }
@@ -1423,7 +1596,8 @@ export class AgentRuntimeService {
     if (/\b429\b|rate limit|quota/i.test(signal)) {
       return '模型请求频率受限或额度不足，请稍后重试。'
     }
-    return runErr || transportError ? '任务运行失败，请重试。' : undefined
+    if (genericServerError) return '模型服务暂时不可用，请稍后重试或切换模型。'
+    return signal ? '任务运行失败，请重试。' : undefined
   }
 
   private displayFolderPrompts(scope: ConversationScope, messages: AgentMessageProjection[], runs: RuntimeRun[]) {
@@ -1455,10 +1629,10 @@ export class AgentRuntimeService {
         detail = '运行中断或结果尚待核对。'
       } else if (run.status === 'queued') {
         detail = '\u6b63\u5728\u542f\u52a8 AI \u8fd0\u884c\u73af\u5883\u3002'
-      } else if (run.status === 'running') {
-        detail = '已连接模型，正在深度思考与规划…'
       }
+      const phase = !run.error && run.dispatch !== 'unknown' ? runtimePhase(run, events) : undefined
       return {
+        ...(phase ? { runtimePhase: phase } : {}),
         taskId: run.runId,
         runId: run.runId,
         title: '文档任务',
@@ -2483,7 +2657,7 @@ export class AgentRuntimeService {
           this.schedulePrewarm(client, true)
           break
         }
-        case 'conversations.select':
+        case 'conversations.select': {
           const selection = required()
           if (client.conversationView === 'workspace' && client.projectWorkspaceId) {
             this.host.index.selectConversation({ ...selection, projectWorkspaceId: client.projectWorkspaceId })
@@ -2499,6 +2673,7 @@ export class AgentRuntimeService {
           this.syncFolderTabs(client)
           this.schedulePrewarm(client, true)
           break
+        }
         case 'conversations.rename':
           this.host.index.renameConversation(required(), command.title)
           break
@@ -2901,14 +3076,24 @@ export class AgentRuntimeService {
           }
           break
         }
-        case 'resources.pick': {
-          if (this.host.index.getConversation(required()).sourceSelection)
+        case 'resources.pick':
+        case 'resources.import': {
+          const target = required()
+          if (this.host.index.getConversation(target).sourceSelection)
             throw new Error('CAPABILITY_DENIED: 请在会话菜单选择资料并建立新的限定问答。')
-          if (!this.host.pickResources)
+          const result = command.type === 'resources.pick'
+            ? await this.host.pickResources?.(client.wc, target, command.selection)
+            : await this.host.importResources?.(client.wc, target, command.files)
+          if (!result)
             throw new Error('CAPABILITY_UNSUPPORTED: resource selection is unavailable')
-          const result = await this.host.pickResources(client.wc, required(), command.selection)
           notice = result.notices.join('\n') || undefined
           break
+        }
+        case 'resources.open': {
+          if (!this.host.openResource)
+            throw new Error('CAPABILITY_UNSUPPORTED: attachment opening is unavailable')
+          const preview = await this.host.openResource(required(), command.referenceId)
+          return preview ? { ok: true, resourcePreview: preview } : { ok: true }
         }
         case 'resources.preview': {
           if (!this.host.previewResource)
@@ -2953,7 +3138,13 @@ export class AgentRuntimeService {
           break
         }
         case 'references.revoke': {
-          this.host.index.revokeReference(required(), command.referenceId)
+          const target = required()
+          const ref = this.host.index.listReferences(target).find(item => item.referenceId === command.referenceId)
+          const attachment = ref && this.host.attachmentPresentation?.(target, ref)
+          this.host.index.revokeReference(target, command.referenceId)
+          // A staged file has never been available to a model. Removing it must not
+          // interrupt an unrelated turn or display the history revocation notice.
+          if (attachment && !attachment.runId) break
           const runs = this.host
             .runtime()
             .replay(required())

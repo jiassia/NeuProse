@@ -113,6 +113,7 @@ export type ControlErrorReason =
   | 'target_not_found'
   | 'out_of_range'
   | 'sheet_not_found'
+  | 'source_changed'
   | 'invalid_argument'
   | 'unsupported'
   | 'file_not_found'
@@ -129,7 +130,11 @@ export interface ControlError {
 export type ControlReply =
   { ok: true; result: Record<string, unknown> } | { ok: false; error: ControlError }
 
-export type RendererControlRequest = { cmd: 'goto'; target: ControlTarget | { kind: 'quote'; quote: string } } | { cmd: 'selection' }
+export type RendererControlRequest =
+  | { cmd: 'goto'; target: ControlTarget | { kind: 'quote'; quote: string }
+    | { kind: 'source-block'; block: number }
+    | { kind: 'line'; line: number; sourceName?: string; sourceSha256?: string } }
+  | { cmd: 'selection' }
 
 export type RendererControlReply =
   | { status: 'ok'; result: Record<string, unknown> }

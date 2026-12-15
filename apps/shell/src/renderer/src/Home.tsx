@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type {
   CSSProperties,
@@ -7,34 +7,30 @@ import type {
   PointerEvent as ReactPointerEvent,
   ReactElement,
   ReactNode,
-  RefObject,
 } from 'react'
 import {
   ArrowDown,
   ArrowUp,
   ChevronRight,
   Clock,
-  FileCode2,
-  FileSearch2,
   FileText,
   Folder,
   FolderOpen,
   FolderPlus,
   FolderTree,
+  ListFilter,
   MoreHorizontal,
   Plus,
-  Presentation,
   Search,
   Settings,
-  Sigma,
   Sparkles,
   Star,
-  Table2,
   Tag,
   Upload,
   X,
 } from 'lucide-react'
 import appIcon from './assets/app-icon.png'
+import { HomeLauncher } from './HomeLauncher'
 import { ProjectDeliveryDialog } from './ProjectDeliveryDialog'
 import { FormatCopyDialog } from './FormatCopyDialog'
 import { continuationLabels, ProjectContinuityDialog, type ContinuityDialogMode } from './ProjectContinuityDialog'
@@ -42,23 +38,21 @@ import { markdownOrganizerLabels, MarkdownOrganizerDialog } from './MarkdownOrga
 import type { ContinuityImportResult } from '../../shared/project-continuity'
 import { KbAskPanel } from './KbAskPanel'
 import {
-  CreateTiles,
+  HomeMenuButton,
   LibraryTabs,
   StudioComposer,
-  WorkspaceShelf,
   WorkspaceSwitcher,
-  WS_TITLE_TRANSITION,
   clipName,
   workspaceMenuItems,
-  flyPrompt,
-  settledComposerRect,
   shortParent,
+  useHomeDocks,
+  useSlidingIndicator,
   withViewTransition,
   type CreateItem,
 } from './HomeStudio'
 import { useHomeAgentScope, type HomeWorkspace } from './home-agent-scope'
 import { tHome } from './i18n/strings-home-studio'
-import { FileBadge, moduleOfExt, type HomeModule } from './file-badge'
+import { FileBadge, moduleOfExt } from './file-badge'
 import type {
   FolderEntry,
   FolderListing,
@@ -176,30 +170,6 @@ function StudioIconGlyph({ name, size = 16, className }: { name: StudioEmptyIcon
   }
 }
 
-function StudioModuleGlyph({
-  moduleId,
-  size = 20,
-}: {
-  moduleId: HomeModule
-  size?: number
-}) {
-  const props = { size, strokeWidth: 1.75, 'aria-hidden': true as const }
-  switch (moduleId) {
-    case 'docs':
-      return <FileText {...props} />
-    case 'sheets':
-      return <Table2 {...props} />
-    case 'slides':
-      return <Presentation {...props} />
-    case 'markdown':
-      return <FileCode2 {...props} />
-    case 'latex':
-      return <Sigma {...props} />
-    case 'pdf':
-      return <FileSearch2 {...props} />
-  }
-}
-
 function formatModified(mtimeMs: number, i18n: I18n): string {
   const date = new Date(mtimeMs)
   const now = new Date()
@@ -248,6 +218,12 @@ function baseName(entry: RecentEntry): string {
   return entry.ext ? entry.name.slice(0, -(entry.ext.length + 1)) : entry.name
 }
 
+// A registered root has its own top-level branch. Rendering it again under an
+// ancestor would mount two autoFocused create fields sharing one blur handler.
+function treeChildren(listing: FolderListing | undefined, roots: readonly FolderRoot[]) {
+  return listing?.folders.filter(child => !roots.some(root => root.path === child.path)) ?? []
+}
+
 function rootOf(path: string, roots: readonly FolderRoot[]): FolderRoot | null {
   let best: FolderRoot | null = null
   for (const root of roots) {
@@ -256,12 +232,29 @@ function rootOf(path: string, roots: readonly FolderRoot[]): FolderRoot | null {
   return best
 }
 
-/** Folder identity for display matching only (Windows paths are case-insensitive; separators vary). */
-function samePath(a: string, b: string): boolean {
-  const norm = (value: string) => value.replace(/[\\/]+/g, '/').replace(/\/$/, '')
-  const x = norm(a)
-  const y = norm(b)
-  return /^[a-z]:\//i.test(x) ? x.toLowerCase() === y.toLowerCase() : x === y
+/** Show the shortest distinguishing folder suffix for files with the same name. */
+function distinctLocations(entries: readonly RecentEntry[]): Map<string, string> {
+  const groups = new Map<string, string[]>()
+  const labels = new Map<string, string>()
+  for (const { name, path } of entries) {
+    const key = name.toLowerCase()
+    const group = groups.get(key)
+    if (group) group.push(path)
+    else groups.set(key, [path])
+  }
+  for (const paths of groups.values()) {
+    if (paths.length < 2) continue
+    const dirs = paths.map(path => splitPath(dirOf(path)))
+    const maxDepth = Math.max(...dirs.map(parts => parts.length))
+    for (let depth = 1; depth <= maxDepth; depth++) {
+      const suffixes = dirs.map(parts => parts.slice(-depth).join(' / '))
+      if (new Set(suffixes).size === paths.length || depth === maxDepth) {
+        paths.forEach((path, i) => labels.set(path, suffixes[i]!))
+        break
+      }
+    }
+  }
+  return labels
 }
 
 /** True when `child` is `parent` or lies inside it (separator- and, on Windows, case-insensitive). */
@@ -487,7 +480,7 @@ function FolderPicker({
   const renderNode = (entry: { path: string; name: string }, depth: number): ReactElement => {
     const listing = listings.get(entry.path)
     const isOpen = expanded.has(entry.path)
-    const children = listing?.folders ?? []
+    const children = treeChildren(listing, roots)
     const disabled = disabledDir(entry.path)
     const isCurrent = currentDirs.has(entry.path)
     return (
@@ -901,6 +894,11 @@ function DropToOpenOverlay(): ReactElement | null {
     const hasFiles = (ev: DragEvent): boolean => ev.dataTransfer?.types.includes('Files') ?? false
     const onDragEnter = (ev: DragEvent) => {
       if (!hasFiles(ev)) return
+      if (ev.target instanceof Element && ev.target.closest('.folder-panel, .asp-panel')) {
+        depth = 0
+        setVisible(false)
+        return
+      }
       depth += 1
       setVisible(true)
     }
@@ -915,12 +913,12 @@ function DropToOpenOverlay(): ReactElement | null {
     }
     window.addEventListener('dragenter', onDragEnter)
     window.addEventListener('dragleave', onDragLeave)
-    window.addEventListener('drop', onHide)
+    window.addEventListener('drop', onHide, true)
     window.addEventListener('blur', onHide)
     return () => {
       window.removeEventListener('dragenter', onDragEnter)
       window.removeEventListener('dragleave', onDragLeave)
-      window.removeEventListener('drop', onHide)
+      window.removeEventListener('drop', onHide, true)
       window.removeEventListener('blur', onHide)
     }
   }, [])
@@ -937,39 +935,6 @@ function DropToOpenOverlay(): ReactElement | null {
       </div>
     </div>
   )
-}
-
-function useSlidingIndicator(
-  containerRef: RefObject<HTMLElement | null>,
-  itemSelector: string,
-  prefix: '--seg' | '--pill',
-  activeKey: string | null,
-  layoutKey: string,
-) {
-  useLayoutEffect(() => {
-    const container = containerRef.current
-    if (!container) return
-    const measure = () => {
-      const active = container.querySelector<HTMLElement>(`${itemSelector}.active`)
-      if (!active || active.offsetWidth === 0) {
-        delete container.dataset.indicatorReady
-        return
-      }
-      container.style.setProperty(`${prefix}-x`, `${active.offsetLeft}px`)
-      container.style.setProperty(`${prefix}-w`, `${active.offsetWidth}px`)
-      if (prefix === '--pill') {
-        container.style.setProperty(`${prefix}-y`, `${active.offsetTop}px`)
-        container.style.setProperty(`${prefix}-h`, `${active.offsetHeight}px`)
-      }
-      container.dataset.indicatorReady = 'true'
-    }
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(measure)
-    observer.observe(container)
-    container.querySelectorAll(itemSelector).forEach((item) => observer.observe(item))
-    return () => observer.disconnect()
-  }, [containerRef, itemSelector, prefix, activeKey, layoutKey])
 }
 
 function FilterPills({ label, activeKey, layoutKey, children }: {
@@ -992,6 +957,7 @@ export function Home() {
   const i18n = useI18n()
   const { t, lang } = i18n
   const [entries, setEntries] = useState<RecentEntry[]>([])
+  const distinctPaths = useMemo(() => distinctLocations(entries), [entries])
   const [listTotal, setListTotal] = useState(0)
   const [navCounts, setNavCounts] = useState({ recent: 0, starred: 0 })
   const [loadingMore, setLoadingMore] = useState(false)
@@ -1002,10 +968,13 @@ export function Home() {
   const [companionResizing, setCompanionResizing] = useState(false)
   const companionDockRef = useRef<HTMLDivElement>(null)
   const sidebarRef = useRef<HTMLElement>(null)
-  const initialStageAnimated = useRef(false)
-  const [view, setView] = useState<'recent' | 'starred'>('recent')
-  const [folderDrawerOpen, setFolderDrawerOpen] = useState(false)
-  const [companionOpen, setCompanionOpen] = useState(false)
+  const agentOrigin = useRef<HTMLElement | null>(null)
+  const agentToggle = useRef<HTMLButtonElement>(null)
+  const launchRef = useRef<HTMLElement>(null)
+  const [searchRequested, setSearchRequested] = useState(false)
+  const [tab, setTab] = useState<'home' | 'recent' | 'starred'>('home')
+  const view = tab === 'home' ? 'recent' : tab
+  const { folderDrawerOpen, companionOpen, setDock } = useHomeDocks()
   const {
     scope: agentScope,
     latest: latestAgentScope,
@@ -1013,7 +982,8 @@ export function Home() {
     refreshAvailability,
   } = useHomeAgentScope()
   const [pendingWorkspaceId, setPendingWorkspaceId] = useState<string | null>(null)
-  const [handoff, setHandoff] = useState<{ text: string; nonce: number } | null>(null)
+  const panelDraftTarget = useRef<string | undefined>(undefined)
+  const [handoff, setHandoff] = useState<{ text: string; nonce: number; autoRun: boolean } | null>(null)
   const [scopeMenuAnchor, setScopeMenuAnchor] = useState<HTMLElement | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTarget, setSettingsTarget] = useState<SettingsTarget | null>(null)
@@ -1054,13 +1024,6 @@ export function Home() {
   )
   const appUpdater = useAppUpdater()
   const updatePrompt = useUpdatePrompt(appUpdater, tourOpen || tourPending)
-  useEffect(() => {
-    // Long enough for the whole entrance stagger (≈9 steps + one sheet duration) to finish.
-    const id = window.setTimeout(() => {
-      initialStageAnimated.current = true
-    }, 900)
-    return () => window.clearTimeout(id)
-  }, [])
   const [filter, setFilter] = useState('all')
   const [starredGroups, setStarredGroups] = useState<string[]>([])
   const [groupFilter, setGroupFilter] = useState<string | null>(null)
@@ -1229,29 +1192,26 @@ export function Home() {
     const ext = filter === 'all' ? undefined : filter
     const group = view === 'starred' && groupFilter ? groupFilter : undefined
     const limit = keepCount ? Math.max(entriesLen.current, PAGE_SIZE) : PAGE_SIZE
+    const updateCount = (key: 'recent' | 'starred', count: number) => {
+      setNavCounts((prev) => prev[key] === count ? prev : { ...prev, [key]: count })
+    }
     const primary = view === 'recent' ? window.aiOffice.recents : window.aiOffice.starred
     const secondary = view === 'recent' ? window.aiOffice.starred : window.aiOffice.recents
     void primary({ offset: 0, limit, ext, group }).then((page) => {
       if (seq !== requestSeq.current) return
       setEntries(page.entries)
       setListTotal(page.total)
-      setNavCounts((prev) =>
-        view === 'recent'
-          ? { ...prev, recent: visiblePageCount(page) }
-          : { ...prev, starred: visiblePageCount(page) },
-      )
+      updateCount(view, visiblePageCount(page))
     })
     void secondary({ offset: 0, limit: 0, ext }).then((page) => {
       if (seq !== requestSeq.current) return
-      setNavCounts((prev) =>
-        view === 'recent'
-          ? { ...prev, starred: visiblePageCount(page) }
-          : { ...prev, recent: visiblePageCount(page) },
-      )
+      updateCount(view === 'recent' ? 'starred' : 'recent', visiblePageCount(page))
     })
     void window.aiOffice.starredGroups().then((groups) => {
       if (seq !== requestSeq.current) return
-      setStarredGroups(groups)
+      setStarredGroups((prev) =>
+        prev.length === groups.length && prev.every((name, i) => name === groups[i]) ? prev : groups,
+      )
       setGroupFilter((cur) => (cur && !groups.includes(cur) ? null : cur))
     })
   }
@@ -1292,13 +1252,22 @@ export function Home() {
       })
     }
     timer = window.setTimeout(run, 150)
-    return () => window.clearTimeout(timer)
+    return () => {
+      // Invalidate in-flight results before the next debounced search can start.
+      searchSeq.current++
+      window.clearTimeout(timer)
+    }
   }, [q, filter])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
       if (event.key !== 'f' && event.key !== 'p') return
+      if (event.defaultPrevented || event.isComposing || document.querySelector('[aria-modal="true"]')) return
+      // A fresh profile has no library chrome, but its default save folder can still be searched.
+      if (launchRef.current && !searchInputRef.current) {
+        flushSync(() => setSearchRequested(true))
+      }
       const input = searchInputRef.current
       if (!input) return
       event.preventDefault()
@@ -1308,6 +1277,22 @@ export function Home() {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
+
+  function openAgent(origin: HTMLElement | null) {
+    agentOrigin.current = origin ?? launchRef.current?.querySelector<HTMLElement>('[data-tour="create"]') ?? null
+    setDock('agent', true)
+    requestAnimationFrame(() => {
+      companionDockRef.current?.querySelector<HTMLTextAreaElement>('textarea.asp-input')?.focus({ preventScroll: true })
+    })
+  }
+
+  function closeAgent() {
+    setDock('agent', false)
+    const origin = agentOrigin.current
+    agentOrigin.current = null
+    const target = origin?.isConnected && !origin.closest('[hidden]') ? origin : agentToggle.current
+    target?.focus({ preventScroll: true })
+  }
 
   useEffect(() => {
     const onFocus = () => refreshRef.current()
@@ -1391,8 +1376,11 @@ export function Home() {
   const folderAllSelected =
     folderFiles.length > 0 && folderSelectedPaths.length === folderFiles.length
 
-  const changeView = (next: 'recent' | 'starred') => {
-    setView(next)
+  const changeView = (next: typeof tab) => {
+    setTab(next)
+    setSearchQuery('')
+    setSearchRequested(false)
+    launchRef.current?.parentElement?.scrollTo(0, 0)
     setSelectedFolder(null)
     setSelected(new Set())
     closeAllMenus()
@@ -1417,7 +1405,10 @@ export function Home() {
    * just bound the folder itself.
    */
   const selectFolder = (dir: string, follow = true) => {
+    setScopeMenuAnchor(null)
+    setSearchRequested(false)
     setSelectedFolder(dir)
+    setSearchQuery('')
     setSelected(new Set())
     closeAllMenus()
     if (!follow) return
@@ -1433,11 +1424,6 @@ export function Home() {
     }
   }
 
-  const clearTransitionNames = () =>
-    document
-      .querySelectorAll<HTMLElement>('.studio-ws-card-name')
-      .forEach((node) => node.style.removeProperty('view-transition-name'))
-
   const reportError = (error: unknown) =>
     setErrorAlert(error instanceof Error ? error.message : String(error))
 
@@ -1451,9 +1437,8 @@ export function Home() {
         if (inTree) {
           setExpanded((previous) => new Set(previous).add(directory))
           selectFolder(directory, false)
-          setFolderDrawerOpen(true)
+          setDock('tree', true)
         }
-        setCompanionOpen(true)
       }),
     )
   }
@@ -1475,7 +1460,6 @@ export function Home() {
       await runAgent({ type: 'workspace.select', projectWorkspaceId: workspace.id, view: 'workspace' })
       await showWorkspaceFolder(workspace.directory)
     } catch (error) {
-      clearTransitionNames()
       reportError(error)
     } finally {
       setPendingWorkspaceId(null)
@@ -1507,26 +1491,32 @@ export function Home() {
   }
 
   /** Back to the Home overview. The Agent keeps its current folder and conversation. */
-  const goHome = () => {
-    if (!selectedFolder) return
-    withViewTransition(() =>
-      flushSync(() => {
-        setSelectedFolder(null)
-        setSelected(new Set())
-        setSearchQuery('')
-        closeAllMenus()
-      }),
-    )
+  const goHome = () => withViewTransition(() => flushSync(() => changeView('home')))
+
+  const submitHomePrompt = (text: string) => {
+    setDock('agent', true)
+    setHandoff((previous) => ({ text, nonce: (previous?.nonce ?? 0) + 1, autoRun: true }))
   }
 
-  const submitHomePrompt = (text: string, source: HTMLTextAreaElement) => {
-    const from = source.getBoundingClientRect()
-    setCompanionOpen(true)
-    // The prompt is delivered when the flight lands (immediately under reduced motion), so the message
-    // appears in the transcript as a consequence of the animation rather than before it.
-    flyPrompt(text, from, () => settledComposerRect(companionDockRef.current), () =>
-      setHandoff((previous) => ({ text, nonce: (previous?.nonce ?? 0) + 1 })),
-    )
+  function pasteFolderFiles(data: DataTransfer, text: string) {
+    const scope = latestAgentScope()
+    const panel = companionDockRef.current?.querySelector<HTMLElement>('.asp-panel')
+    const input = panel?.querySelector<HTMLTextAreaElement>('textarea.asp-input')
+    if (!panel || !input || !window.agentRuntime || pendingWorkspaceId || !scope.current || scope.current.unavailable ||
+        !scope.draftTarget || scope.draftTarget !== agentScope.draftTarget || scope.draftTarget !== panelDraftTarget.current) {
+      setErrorAlert(tV3Panel(lang, 'agentAttachUnavailable'))
+      return false
+    }
+    // The mounted panel handles files synchronously. Text belongs to the folder draft, not a second native insertion.
+    const paste = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
+    if (panel.dispatchEvent(paste)) {
+      setErrorAlert(tV3Panel(lang, 'agentAttachReadError'))
+      return false
+    }
+    const draft = [input.value, text].filter(Boolean).join('\n')
+    setHandoff(previous => ({ text: draft, nonce: (previous?.nonce ?? 0) + 1, autoRun: false }))
+    openAgent(null)
+    return true
   }
 
   const workspaceMenuProps = {
@@ -1544,8 +1534,8 @@ export function Home() {
     setRoots(await window.aiOffice.folderRoots())
     setExpanded(previous => new Set(previous).add(workspace.directory))
     selectFolder(workspace.directory)
-    setFolderDrawerOpen(true)
-    setCompanionOpen(true)
+    setDock('tree', true)
+    setDock('agent', true)
     setContinuity(null)
   }
 
@@ -1981,48 +1971,44 @@ export function Home() {
   const cannotCreateInSelectedFolder = !!selectedFolder && rootOf(selectedFolder, roots)?.usable !== true
 
   const NEW_ITEMS: CreateItem[] = [
-    { ext: 'docx', moduleId: 'docs', title: t('newDoc'), sub: '.docx', action: () => window.aiOffice.newDoc(newFileOpts) },
-    { ext: 'pptx', moduleId: 'slides', title: t('newSlide'), sub: '.pptx', action: () => window.aiOffice.newSlide(newFileOpts) },
-    { ext: 'xlsx', moduleId: 'sheets', title: t('newSheet'), sub: '.xlsx', action: () => window.aiOffice.newSheet(newFileOpts) },
-    { ext: 'md', moduleId: 'markdown', title: t('newMarkdown'), sub: '.md', action: () => window.aiOffice.newMarkdown(newFileOpts) },
-    { ext: 'tex', moduleId: 'latex', title: t('newLatex'), sub: '.tex', action: () => window.aiOffice.newLatex(newFileOpts) },
-    { ext: 'pdf', moduleId: 'pdf', title: t('newPdf'), sub: '.pdf', action: () => window.aiOffice.newPdf(newFileOpts) },
+    { ext: 'docx', moduleId: 'docs', title: t('newDoc'), action: () => window.aiOffice.newDoc(newFileOpts) },
+    { ext: 'pptx', moduleId: 'slides', title: t('newSlide'), action: () => window.aiOffice.newSlide(newFileOpts) },
+    { ext: 'xlsx', moduleId: 'sheets', title: t('newSheet'), action: () => window.aiOffice.newSheet(newFileOpts) },
+    { ext: 'md', moduleId: 'markdown', title: t('newMarkdown'), action: () => window.aiOffice.newMarkdown(newFileOpts) },
+    { ext: 'tex', moduleId: 'latex', title: t('newLatex'), action: () => window.aiOffice.newLatex(newFileOpts) },
+    { ext: 'pdf', moduleId: 'pdf', title: t('newPdf'), action: () => window.aiOffice.newPdf(newFileOpts) },
   ]
 
-  function renderQuickCards(compact = false) {
-    if (compact) {
-      return (
-        <div className="studio-compact-creates">
-          {NEW_ITEMS.map((item) => (
-            <button
-              type="button"
-              key={item.ext}
-              className="studio-compact-chip"
-              data-module={item.moduleId}
-              data-tip={item.title}
-              disabled={cannotCreateInSelectedFolder}
-              onClick={() => void item.action()}
-            >
-              <span className="studio-chip-emblem" data-module={item.moduleId}>
-                <StudioModuleGlyph moduleId={item.moduleId} size={15} />
-              </span>
-              <span className="studio-chip-label">{item.title}</span>
-            </button>
-          ))}
+  function renderFolderCreates() {
+    return (
+      <div className="studio-compact-creates">
+        {NEW_ITEMS.map((item) => (
           <button
             type="button"
-            className="studio-compact-chip is-open-local"
-            onClick={() => void window.aiOffice.browse()}
-            data-tip={`${t('openLocal')} · ${OPEN_LOCAL_EXTENSIONS}`}
+            key={item.ext}
+            className="studio-compact-chip"
+            data-module={item.moduleId}
+            data-tip={item.title}
+            disabled={cannotCreateInSelectedFolder}
+            onClick={() => void item.action()}
           >
-            <FolderOpen size={15} strokeWidth={1.75} aria-hidden="true" />
-            <span className="studio-chip-label">{t('openLocal')}</span>
+            <span className="studio-chip-emblem" data-module={item.moduleId}>
+              <FileBadge ext={item.ext} size={15} />
+            </span>
+            <span className="studio-chip-label">{item.title}</span>
           </button>
-        </div>
-      )
-    }
-
-    return <CreateTiles lang={lang} items={NEW_ITEMS} />
+        ))}
+        <button
+          type="button"
+          className="studio-compact-chip is-open-local"
+          onClick={() => void window.aiOffice.browse()}
+          data-tip={`${t('openLocal')} · ${OPEN_LOCAL_EXTENSIONS}`}
+        >
+          <FolderOpen size={15} strokeWidth={1.75} aria-hidden="true" />
+          <span className="studio-chip-label">{t('openLocal')}</span>
+        </button>
+      </div>
+    )
   }
 
   const addFolderRoot = () => {
@@ -2134,7 +2120,7 @@ export function Home() {
     const unavailable = rootEntry !== undefined && !rootEntry.readable
     const readOnly = rootEntry?.readable && !rootEntry.usable
     const isOpen = expanded.has(entry.path) && !unavailable
-    const children = listings.get(entry.path)?.folders ?? []
+    const children = treeChildren(listings.get(entry.path), roots)
     const isActive = selectedFolder === entry.path
     const showChevron = !unavailable && (isRoot || entry.hasSubfolders || children.length > 0)
     return (
@@ -2287,6 +2273,7 @@ export function Home() {
       <li className="recent-row" key={entry.path}>
         <div
           className={`recent-item${entry.missing ? ' missing' : ''}`}
+          title={entry.path}
           role="button"
           tabIndex={0}
           draggable={!entry.missing}
@@ -2317,7 +2304,7 @@ export function Home() {
           </span>
           <span className="recent-name">{entry.name}</span>
           <span className="recent-path" title={dirOf(entry.path)}>
-            {locationLabel(entry.path, roots)}
+            {(context === 'global' && distinctPaths.get(entry.path)) || locationLabel(entry.path, roots)}
           </span>
           <span className="recent-time">
             {entry.missing ? '—' : formatModified(entry.mtimeMs, i18n)}
@@ -2478,6 +2465,7 @@ export function Home() {
         aria-label={t('searchFilesPlaceholder')}
         spellCheck={false}
         onChange={(e) => setSearchQuery(e.target.value)}
+        onBlur={() => setSearchRequested(false)}
         onCompositionStart={() => {
           composingRef.current = true
         }}
@@ -2486,8 +2474,11 @@ export function Home() {
           setSearchQuery(e.currentTarget.value)
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && searchQuery) {
+          if (e.nativeEvent.isComposing) return
+          if (e.key === 'Escape' && (searchQuery || searchRequested)) {
             e.stopPropagation()
+            e.preventDefault()
+            setSearchRequested(false)
             clearSearch()
           }
         }}
@@ -2586,7 +2577,6 @@ export function Home() {
     const crumbs = activeRoot && selectedFolder ? crumbsOf(activeRoot, selectedFolder) : []
     const folderWorkspace = selectedFolder ? owningWorkspace(selectedFolder, agentScope.workspaces) ?? null : null
     const isAgentFolder = !!folderWorkspace && agentScope.current?.id === folderWorkspace.id
-    const isWorkspaceRoot = !!folderWorkspace && !!selectedFolder && samePath(folderWorkspace.directory, selectedFolder)
     const folderTitle = crumbs[crumbs.length - 1]?.name ?? activeRoot?.name ?? ''
     const writable = activeRoot?.usable === true
     return (
@@ -2608,14 +2598,7 @@ export function Home() {
                 <FolderOpen size={20} strokeWidth={1.6} />
               </span>
               <div className="studio-folder-text">
-                <h1
-                  className="studio-folder-title"
-                  style={
-                    isAgentFolder && isWorkspaceRoot
-                      ? ({ viewTransitionName: WS_TITLE_TRANSITION } as CSSProperties)
-                      : undefined
-                  }
-                >
+                <h1 className="studio-folder-title">
                   {folderTitle}
                 </h1>
                 <div className="studio-folder-sub">
@@ -2663,6 +2646,7 @@ export function Home() {
                     disabled={!window.agentRuntime}
                     scopeMenuOpen={scopeMenuAnchor !== null}
                     onSubmit={submitHomePrompt}
+                    onPasteFiles={pasteFolderFiles}
                     onScopeClick={(anchor) => setScopeMenuAnchor(anchor)}
                   />
                 </div>
@@ -2682,7 +2666,7 @@ export function Home() {
                 </button>
               </div>
             ) : null}
-            {renderQuickCards(true)}
+            {renderFolderCreates()}
           </div>
         </section>
 
@@ -2795,225 +2779,160 @@ export function Home() {
   }
 
   function renderGlobalContent() {
-    const now = new Date()
-    const hour = now.getHours()
-    const greetKey =
-      hour < 6
-        ? 'greetEvening'
-        : hour < 12
-          ? 'greetMorning'
-          : hour < 18
-            ? 'greetAfternoon'
-            : 'greetEvening'
-    const cjk = lang !== 'en'
-    const greeting = `${t(greetKey)}${cjk ? '。' : '. '}`
-    const animateEntry = !initialStageAnimated.current
+    const empty = !navCounts.recent && !navCounts.starred && !entries.length &&
+      !searchActive && !searchRequested && filter === 'all' && !groupFilter && tab === 'home'
+    const filterItems: MenuEntry[] = FILTERS.map(f => ({
+      id: f.key, label: t(f.label), checked: filter === f.key, onSelect: () => changeFilter(f.key),
+    }))
+    const filterLabel = t(FILTERS.find(f => f.key === filter)!.label)
+    if (view === 'starred' && !searchActive && starredGroups.length) {
+      filterItems.push(
+        { type: 'separator', id: 'group-separator' },
+        { type: 'header', id: 'groups', label: t('groupFilterAria') },
+        ...[null, ...starredGroups].map((group, index) => ({
+          id: 'group-' + index, label: group ?? t('filterAll'), checked: group === groupFilter,
+          onSelect: () => changeGroupFilter(group),
+        })),
+      )
+    }
     return (
-      <main className={`content studio-stage studio-home${animateEntry ? ' is-entering' : ''}`}>
-        <section className="quick-start studio-hero-stage" aria-label={t('secQuickStart')}>
-          <div className="home-hero">
-            <div className="studio-hero-date">
-              {now.toLocaleDateString(i18n.dateLocale, { weekday: 'long', month: 'long', day: 'numeric' })}
-            </div>
-            <h1 className="hero-title">{greeting}</h1>
-            <p className="hero-ask">{tHome(lang, 'greetSub')}</p>
-          </div>
-          <StudioComposer
-            lang={lang}
-            scope={agentScope}
-            starredCount={navCounts.starred}
-            disabled={!window.agentRuntime}
-            scopeMenuOpen={scopeMenuAnchor !== null}
-            onSubmit={submitHomePrompt}
-            onScopeClick={(anchor) => setScopeMenuAnchor(anchor)}
-          />
-        </section>
-
-        <WorkspaceShelf
-          lang={lang}
-          scope={agentScope}
-          pendingId={pendingWorkspaceId}
-          onOpenFolder={workspaceMenuProps.onOpenFolder}
-          onSelect={workspaceMenuProps.onSelect}
-          onRelink={workspaceMenuProps.onRelink}
+      <main className={'content studio-stage studio-home' + (empty ? ' is-fresh' : '')} data-view={tab}>
+        <HomeLauncher
+          launchRef={launchRef}
+          view={tab}
+          workspace={workspaceMenuProps}
+          items={NEW_ITEMS}
+          onAgent={openAgent}
         />
 
-        {renderQuickCards()}
-
-        <section
-          className={`recents studio-library-card${entries.length === 0 && !searchActive ? ' is-empty' : ''}`}
-          aria-label={view === 'recent' ? t('secRecent') : t('secStarred')}
-        >
-          <div className="recents-toolbar">
-            {selectedPaths.length > 0 ? (
-              <div className="selection-bar">
-                <span className="selection-count">
-                  {t('selectedCount', { n: selectedPaths.length })}
-                </span>
-                {canMove && (
-                  <button
-                    type="button"
-                    className="selection-action"
-                    onClick={() => startMove(selectedPaths)}
-                  >
-                    {t('moveToFolder')}
-                  </button>
-                )}
-                {view === 'starred' ? (
-                  <button
-                    type="button"
-                    className="selection-action"
-                    onClick={() => unstarSelected(selectedPaths)}
-                  >
-                    {t('unstar')}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="selection-action"
-                    onClick={() => removeRecent(selectedPaths)}
-                  >
-                    {t('removeFromList')}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="selection-action danger"
-                  onClick={() => deleteFiles(selectedPaths)}
-                >
-                  {t('deleteFiles')}
-                </button>
-                <button
-                  type="button"
-                  className="selection-action"
-                  onClick={() => setSelected(new Set())}
-                >
-                  {t('cancel')}
-                </button>
-              </div>
-            ) : (
-              <div className="toolbar-filters">
-                <FilterPills label={t('filterAria')} activeKey={filter} layoutKey={lang}>
-                  {FILTERS.map((f) => (
+        {!empty && (
+          <section
+            className={`recents studio-library${entries.length === 0 && !searchActive ? ' is-empty' : ''}`}
+            aria-label={view === 'recent' ? t('secRecent') : t('secStarred')}
+          >
+            <div className="recents-toolbar">
+              {selectedPaths.length > 0 ? (
+                <div className="selection-bar">
+                  <span className="selection-count">
+                    {t('selectedCount', { n: selectedPaths.length })}
+                  </span>
+                  {canMove && (
                     <button
                       type="button"
-                      role="tab"
-                      aria-selected={filter === f.key}
-                      key={f.key}
-                      className={`filter-pill${filter === f.key ? ' active' : ''}`}
-                      onClick={() => changeFilter(f.key)}
+                      className="selection-action"
+                      onClick={() => startMove(selectedPaths)}
                     >
-                      {t(f.label)}
+                      {t('moveToFolder')}
                     </button>
-                  ))}
-                </FilterPills>
-                {view === 'starred' && starredGroups.length > 0 && (
-                  <FilterPills label={t('groupFilterAria')} activeKey={groupFilter} layoutKey={JSON.stringify([lang, starredGroups])}>
+                  )}
+                  {view === 'starred' ? (
                     <button
                       type="button"
-                      role="tab"
-                      aria-selected={groupFilter === null}
-                      className={`filter-pill${groupFilter === null ? ' active' : ''}`}
-                      onClick={() => changeGroupFilter(null)}
+                      className="selection-action"
+                      onClick={() => unstarSelected(selectedPaths)}
                     >
-                      {t('filterAll')}
+                      {t('unstar')}
                     </button>
-                    {starredGroups.map((g) => (
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={groupFilter === g}
-                        key={g}
-                        className={`filter-pill${groupFilter === g ? ' active' : ''}`}
-                        onClick={() => changeGroupFilter(g)}
-                      >
-                        {g}
-                      </button>
-                    ))}
-                  </FilterPills>
-                )}
-              </div>
-            )}
-            <div className="file-search-group">{renderSearchBox()}</div>
-            {searchActive ? (
-              renderSearchHeading()
-            ) : (
-              <div className="recents-heading">
-                <LibraryTabs
-                  view={view}
-                  labels={{
-                    recent: t('navRecent'),
-                    starred: t('navStarred'),
-                    aria: `${t('navRecent')} / ${t('navStarred')}`,
-                  }}
-                  counts={navCounts}
-                  onChange={changeView}
-                />
-              </div>
-            )}
-          </div>
-
-          {searchActive ? (
-            renderSearchResults()
-          ) : entries.length === 0 ? (
-            renderEmpty(
-              view === 'starred'
-                ? t('emptyStarred')
-                : navCounts.recent === 0 && filter === 'all'
-                  ? t('emptyRecent')
-                  : t('emptyFiltered'),
-              view === 'starred'
-                ? {
-                    icon: 'star',
-                    actionLabel: filter !== 'all' ? t('filterAll') : t('navRecent'),
-                    actionIcon: filter !== 'all' ? undefined : 'clock',
-                    onAction:
-                      filter !== 'all' ? () => changeFilter('all') : () => changeView('recent'),
-                  }
-                : filter !== 'all'
-                  ? {
-                      icon: 'file-text',
-                      actionLabel: t('filterAll'),
-                      onAction: () => changeFilter('all'),
-                    }
-                  : {
-                      icon: 'folder-open',
-                      actionLabel: t('openLocal'),
-                      actionIcon: 'folder-open',
-                      onAction: () => void window.aiOffice.browse(),
-                    },
-            )
-          ) : (
-            <div className={`recent-table${selectedPaths.length > 0 ? ' has-selection' : ''}`}>
-              <div className="recent-columns">
-                <span className="col-check">
-                  <input
-                    type="checkbox"
-                    checked={allSelected}
-                    onChange={toggleSelectAll}
-                    aria-label={t('selectAll')}
-                  />
-                </span>
-                <span className="col-name">{t('colName')}</span>
-                <span className="col-path">{t('colLocation')}</span>
-                {renderModifiedHeader()}
-                <span className="col-size">{t('colSize')}</span>
-                <span />
-                <span />
-              </div>
-              <ul className="recent-list">
-                {(fileSort === 'oldest' ? [...entries].reverse() : entries).map((entry) =>
-                  renderFileRow(entry, 'global'),
-                )}
-              </ul>
-              {hasMore && (
-                <div ref={sentinelRef} className="load-more" aria-hidden="true">
-                  <span className="load-more-spinner" />
+                  ) : (
+                    <button
+                      type="button"
+                      className="selection-action"
+                      onClick={() => removeRecent(selectedPaths)}
+                    >
+                      {t('removeFromList')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="selection-action danger"
+                    onClick={() => deleteFiles(selectedPaths)}
+                  >
+                    {t('deleteFiles')}
+                  </button>
+                  <button
+                    type="button"
+                    className="selection-action"
+                    onClick={() => setSelected(new Set())}
+                  >
+                    {t('cancel')}
+                  </button>
+                </div>
+              ) : (
+                <HomeMenuButton className={'studio-command studio-filter' + (filter !== 'all' || groupFilter ? ' is-active' : '')}
+                  testId="home-filter" label={t('filterAria')} items={filterItems}>
+                  <ListFilter size={17} strokeWidth={1.75} aria-hidden="true" />
+                  {filter !== 'all' && <span>{filterLabel}</span>}
+                  {!searchActive && groupFilter && <span>{groupFilter}</span>}
+                </HomeMenuButton>
+              )}
+              <div className="file-search-group">{renderSearchBox()}</div>
+              {searchActive ? (
+                renderSearchHeading()
+              ) : (
+                <div className="recents-heading">
+                  {tab === 'home' && t('secRecent')}
+                  <span className="file-count">{t(listTotal === 1 ? 'fileCountOne' : 'fileCount', { n: listTotal })}</span>
                 </div>
               )}
             </div>
-          )}
-        </section>
+
+            {searchActive ? (
+              renderSearchResults()
+            ) : entries.length === 0 ? (
+              renderEmpty(
+                view === 'starred'
+                  ? t('emptyStarred')
+                  : navCounts.recent === 0 && filter === 'all'
+                    ? t('emptyRecent')
+                    : t('emptyFiltered'),
+                view === 'starred'
+                  ? {
+                      icon: 'star',
+                      actionLabel: filter !== 'all' ? t('filterAll') : t('navRecent'),
+                      actionIcon: filter !== 'all' ? undefined : 'clock',
+                      onAction:
+                        filter !== 'all' ? () => changeFilter('all') : () => changeView('recent'),
+                    }
+                  : filter !== 'all'
+                    ? {
+                        icon: 'file-text',
+                        actionLabel: t('filterAll'),
+                        onAction: () => changeFilter('all'),
+                      }
+                    : { icon: 'folder-open' },
+              )
+            ) : (
+              <div className={`recent-table${selectedPaths.length > 0 ? ' has-selection' : ''}`}>
+                <div className="recent-columns">
+                  <span className="col-check">
+                    <input
+                      type="checkbox"
+                      checked={allSelected}
+                      onChange={toggleSelectAll}
+                      aria-label={t('selectAll')}
+                    />
+                  </span>
+                  <span className="col-name">{t('colName')}</span>
+                  <span className="col-path">{t('colLocation')}</span>
+                  {renderModifiedHeader()}
+                  <span className="col-size">{t('colSize')}</span>
+                  <span />
+                  <span />
+                </div>
+                <ul className="recent-list">
+                  {(fileSort === 'oldest' ? [...entries].reverse() : entries).map((entry) =>
+                    renderFileRow(entry, 'global'),
+                  )}
+                </ul>
+                {hasMore && (
+                  <div ref={sentinelRef} className="load-more" aria-hidden="true">
+                    <span className="load-more-spinner" />
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
       </main>
     )
   }
@@ -3027,8 +2946,8 @@ export function Home() {
 
 
   const onSidebarResizeStart = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
     const startX = e.clientX
-
     const startW = folderDockRef.current?.getBoundingClientRect().width ?? 248
     const sign = getComputedStyle(e.currentTarget).direction === 'rtl' ? -1 : 1
     const el = e.currentTarget
@@ -3040,12 +2959,14 @@ export function Home() {
         SIDEBAR_MAX_WIDTH,
         Math.max(SIDEBAR_MIN_WIDTH, startW + sign * (ev.clientX - startX)),
       )
-      setSidebarWidth(next)
+      folderDockRef.current?.style.setProperty('--studio-folder-w', next + 'px')
     }
     const finish = () => {
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerup', finish)
       el.removeEventListener('pointercancel', finish)
+      el.removeEventListener('lostpointercapture', finish)
+      setSidebarWidth(next)
       setSidebarResizing(false)
       try {
         localStorage.setItem(SIDEBAR_WIDTH_KEY, String(Math.round(next)))
@@ -3056,6 +2977,7 @@ export function Home() {
     el.addEventListener('pointermove', move)
     el.addEventListener('pointerup', finish)
     el.addEventListener('pointercancel', finish)
+    el.addEventListener('lostpointercapture', finish)
   }
 
   const onCompanionResizeStart = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -3073,12 +2995,14 @@ export function Home() {
         Math.min(COMPANION_MAX_WIDTH, Math.round(window.innerWidth * 0.6)),
       )
       next = Math.min(maxW, Math.max(COMPANION_MIN_WIDTH, startW + sign * (ev.clientX - startX)))
-      setCompanionWidth(next)
+      companionDockRef.current?.style.setProperty('--studio-agent-w', next + 'px')
     }
     const finish = () => {
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerup', finish)
       el.removeEventListener('pointercancel', finish)
+      el.removeEventListener('lostpointercapture', finish)
+      setCompanionWidth(next)
       setCompanionResizing(false)
       try {
         localStorage.setItem(COMPANION_WIDTH_KEY, String(Math.round(next)))
@@ -3089,6 +3013,7 @@ export function Home() {
     el.addEventListener('pointermove', move)
     el.addEventListener('pointerup', finish)
     el.addEventListener('pointercancel', finish)
+    el.addEventListener('lostpointercapture', finish)
   }
 
   const sortMenuItems: MenuEntry[] = [
@@ -3109,22 +3034,8 @@ export function Home() {
   return (
     <div className="home">
 
-      <header className="studio-topbar">
-        <button
-          type="button"
-          className="studio-brand"
-          aria-label={tHome(lang, 'backHome')}
-          onClick={goHome}
-        >
-          <img className="logo-lockup" src={appIcon} alt="" />
-          <span className="logo-name">Neuprose</span>
-        </button>
-
-        <WorkspaceSwitcher {...workspaceMenuProps} pending={pendingWorkspaceId !== null} />
-
-        <div className="studio-topbar-actions">
-          <UpdatePill lang={lang} updater={appUpdater} onOpen={updatePrompt.show} />
-
+      <header className={'studio-topbar' + (selectedFolder ? '' : ' is-launcher')}>
+        <div className="studio-topbar-leading">
           <button
             type="button"
             className={`studio-icon-btn studio-tree-toggle${folderDrawerOpen ? ' is-active' : ''}`}
@@ -3132,11 +3043,29 @@ export function Home() {
             aria-label={t('folders')}
             data-tip={tHome(lang, 'toggleTree')}
             data-testid="home-tree-toggle"
-            onClick={() => setFolderDrawerOpen((prev) => !prev)}
+            onClick={() => setDock('tree', !folderDrawerOpen)}
           >
             <FolderTree size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
 
+          <button type="button" className="studio-brand" aria-label={tHome(lang, 'backHome')}
+            disabled={!selectedFolder && tab === 'home'} onClick={goHome}>
+            <img className="logo-lockup" src={appIcon} alt="" />
+            <span className="logo-name">NeuProse</span>
+          </button>
+        </div>
+        {!selectedFolder && (
+          <LibraryTabs
+            view={tab}
+            labels={{ home: tHome(lang, 'homeTab'), recent: t('secRecent'), starred: t('secStarred') }}
+            onChange={changeView}
+          />
+        )}
+        {(selectedFolder || agentScope.current) && (
+          <WorkspaceSwitcher {...workspaceMenuProps} pending={pendingWorkspaceId !== null} />
+        )}
+        <div className="studio-topbar-actions">
+          <UpdatePill lang={lang} updater={appUpdater} onOpen={updatePrompt.show} />
           <button
             type="button"
             className={`studio-agent-toggle${companionOpen ? ' is-active' : ''}`}
@@ -3144,7 +3073,8 @@ export function Home() {
             aria-label="Agent"
             data-testid="home-agent-toggle"
             data-tour="agent"
-            onClick={() => setCompanionOpen((prev) => !prev)}
+            ref={agentToggle}
+            onClick={event => companionOpen ? closeAgent() : openAgent(event.currentTarget)}
           >
             <Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />
             <span>Agent</span>
@@ -3200,7 +3130,7 @@ export function Home() {
             aria-valuemax={COMPANION_MAX_WIDTH}
             aria-valuenow={Math.round(companionWidth ?? 388)}
             tabIndex={0}
-            title="拖动调整 Agent 面板宽度，双击恢复默认"
+            title={tHome(lang, 'resizeAgent')}
             onPointerDown={onCompanionResizeStart}
             onKeyDown={(e) => {
               const cur = companionWidth ?? 388
@@ -3235,6 +3165,13 @@ export function Home() {
 
         <div
             ref={companionDockRef}
+            onKeyDown={event => {
+              if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return
+              if (!(event.target instanceof HTMLTextAreaElement)) return
+              if (event.currentTarget.querySelector('[role="dialog"], [role="listbox"], [role="menu"]')) return
+              event.preventDefault()
+              closeAgent()
+            }}
             className={`home-agent-companion-dock${companionOpen ? '' : ' collapsed'}${companionResizing ? ' is-resizing' : ''}`}
             style={
               companionWidth === null
@@ -3246,7 +3183,9 @@ export function Home() {
           >
             <aside className="home-agent-companion" aria-label={t('navAsk')}>
               <KbAskPanel
+                onCollapse={closeAgent}
                 handoff={handoff}
+                onDraftTarget={target => { panelDraftTarget.current = target }}
                 onOpenPath={(path) => void window.aiOffice.openPath(path)}
                 onOpenModelSettings={() => openSettings({ section: 'aiModel' })}
               />

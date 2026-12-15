@@ -181,8 +181,27 @@ export interface SelectionScope {
   to?: number
 }
 
+// Ctrl+Shift+Up/Down can include a paragraph boundary without selecting
+// any text in the adjacent paragraph. Pin the visible single-block range
+// for both the chat quote and the edit. Leave actual multi-block ranges alone.
+export function wordSelectionBounds(editor: Editor): { from: number; to: number } {
+  const { from, to, $from, $to } = editor.state.selection
+  if ($from.depth === 1 && $to.depth === 1 && !$from.sameParent($to) &&
+      $from.parent.isTextblock && $to.parent.isTextblock) {
+    const start = $from.parentOffset === $from.parent.content.size ? $from.after(1) + 1 : from
+    const end = $to.parentOffset === 0 ? $to.before(1) - 1 : to
+    if (start < end) {
+      const first = editor.state.doc.resolve(start)
+      if (first.depth === 1 && first.parent.isTextblock && first.sameParent(editor.state.doc.resolve(end)))
+        return { from: start, to: end }
+    }
+  }
+  return { from, to }
+}
+
 export function getSelectionScope(editor: Editor): SelectionScope {
-  const { from, to, empty } = editor.state.selection
+  const { from, to } = wordSelectionBounds(editor)
+  const { empty } = editor.state.selection
   const doc = editor.state.doc
   let startIndex = -1
   let endIndex = -1
@@ -203,6 +222,11 @@ export function getSelectionScope(editor: Editor): SelectionScope {
     startIndex = doc.childCount - 1
     endIndex = doc.childCount - 1
   }
+  // Ctrl+A includes the outer node boundaries. For one nonempty text block
+  // the editable range is its content, just like selecting it with the mouse.
+  if (from === 0 && to === doc.content.size && doc.childCount === 1 &&
+      doc.firstChild?.isTextblock && doc.firstChild.content.size > 0)
+    return { startIndex, endIndex, isRange: true, from: 1, to: to - 1 }
   return { startIndex, endIndex, isRange: !empty, from, to }
 }
 
@@ -517,8 +541,10 @@ export function serializeRangeToHtml(
   image?: ImageSrcMapper,
 ): string {
 
-  const json = redactNode(editor.getJSON() as RedactableNode) as PmNode
-  const children = (json.content ?? []).slice(startIndex, endIndex + 1)
+  // Redaction is recursive within each block. Never materialize unrelated blocks
+  // for a range read, and keep original block indices for image references.
+  const doc = editor.state.doc
+  const children = doc.content.content.slice(startIndex, endIndex + 1)
   const parts: string[] = []
   let listBuffer: { kind: string; items: string[] } | null = null
 
@@ -530,7 +556,7 @@ export function serializeRangeToHtml(
   }
   const inlineSel = (i: number): InlineSelection | undefined => {
     if (!sel) return undefined
-    const pmNode = editor.state.doc.child(startIndex + i)
+    const pmNode = children[i]!
     const start = blockRangePositions(editor, startIndex + i, startIndex + i).from + 1
     const from = Math.max(sel.from, start) - start
     const to = Math.min(sel.to, start + pmNode.content.size) - start
@@ -538,12 +564,13 @@ export function serializeRangeToHtml(
   }
 
   for (let i = 0; i < children.length; i++) {
-    const node = children[i]
-    if (isTrackedDeleted(editor.state.doc.child(startIndex + i))) {
+    const child = children[i]!
+    if (isTrackedDeleted(child)) {
 
       flushList()
       continue
     }
+    const node = redactNode(child.toJSON() as RedactableNode) as PmNode
     const refs: ImageRefs | undefined = image ? undefined : { block: startIndex + i, next: 0 }
     if (node.type === 'docHeading') {
       flushList()

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { V2Icon } from '@neuprose/ui'
 import { attachSourceInlineCompletion } from '@neuprose/ui/inline-completion'
 import { useI18n } from '../i18n/locale'
+import { MdStreamHud } from '../ai/MdStreamHud'
 import { describeMarkdownCompletion, markdownCompletionContext, normalizeMarkdownCompletion } from '../markdown/inlineCompletion'
 
 interface Props {
@@ -66,6 +67,7 @@ export function SourcePane({ value, onChange, onFocusChange, onSelectionChange, 
   return (
     <div className="source-pane">
       <div className="source-card">
+        <MdStreamHud />
         <div className="source-head">
           <span className="source-title">
             <V2Icon name="file-code" size={16} />

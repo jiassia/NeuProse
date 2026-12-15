@@ -1,58 +1,55 @@
 import { useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
+import { X } from 'lucide-react'
+import type { Lang } from '@neuprose/i18n'
+import type { AgentUiReply } from '../../../agent-runtime/src/ui-contracts'
+import { ImageViewer } from '../image-viewer'
+import '../image-viewer.css'
+import { tV3Panel } from './i18n/strings-panel'
 
-export function AiV3ResourcePreview({
-  title,
-  dataUrl,
-  onClose,
-}: {
-  title: string
-  dataUrl: string
+type Preview = NonNullable<Extract<AgentUiReply, { ok: true }>['resourcePreview']>
+
+export function AiV3ResourcePreview({ preview, lang, onClose }: {
+  preview: Preview
+  lang: Lang
   onClose(): void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const node = dialog.current
     if (!node) return
-    const opener = document.activeElement
-    if (typeof node.showModal === 'function') node.showModal()
-    else node.setAttribute('open', '')
-    return () => {
-      if (node.open) node.close()
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
-    }
-  }, [])
-  const supported = /^data:image\/(?:png|jpeg|gif|webp);base64,/.test(dataUrl)
+    node.showModal()
+    return () => node.close()
+  }, [preview])
+  const close = tV3Panel(lang, 'attachmentClose')
+  if (preview.dataUrl && /^data:image\/(?:png|jpeg|gif|webp);base64,/.test(preview.dataUrl)) {
+    return createPortal(
+      <ImageViewer src={preview.dataUrl} alt={preview.title} lang={lang} onClose={onClose}
+        ariaLabel={tV3Panel(lang, 'attachmentImagePreview')}
+        labels={{
+          zoomIn: tV3Panel(lang, 'attachmentZoomIn'),
+          zoomOut: tV3Panel(lang, 'attachmentZoomOut'),
+          actualSize: tV3Panel(lang, 'attachmentActual'),
+          fitToWindow: tV3Panel(lang, 'attachmentFit'),
+          save: tV3Panel(lang, 'attachmentSave'),
+          close,
+        }} />,
+      document.body,
+    )
+  }
   return (
-    <dialog
-      ref={dialog}
-      className="ai-v3-legacy-dialog"
-      aria-label="引用图片预览"
-      onClick={event => {
-        if (event.target !== event.currentTarget) return
-        const bounds = event.currentTarget.getBoundingClientRect()
-        if (event.clientX < bounds.left || event.clientX > bounds.right ||
-            event.clientY < bounds.top || event.clientY > bounds.bottom) onClose()
-      }}
-      onCancel={(event) => {
-        event.preventDefault()
-        onClose()
-      }}
-    >
+    <dialog ref={dialog} className="ai-v3-legacy-dialog agent-text-preview"
+      aria-label={preview.title} onCancel={onClose}>
       <header className="ai-v3-legacy-header">
-        <h3>{title}</h3>
-        <button type="button" className="ai-v3-icon-btn" onClick={onClose}>
-          关闭
+        <h3>{preview.title}</h3>
+        <button type="button" className="ai-v3-icon-btn" aria-label={close} onClick={onClose}>
+          <X size={16} />
         </button>
       </header>
-      {supported ? (
-        <img
-          src={dataUrl}
-          alt={title}
-          style={{ display: 'block', maxWidth: '100%', maxHeight: '65vh', objectFit: 'contain' }}
-        />
-      ) : (
-        <p role="alert">此图片格式无法预览</p>
-      )}
+      {'text' in preview && preview.text ? <>
+        <pre>{preview.text}</pre>
+        {preview.truncated && <small>{tV3Panel(lang, 'attachmentTruncated')}</small>}
+      </> : <p>{tV3Panel(lang, 'attachmentNoPreview')}</p>}
     </dialog>
   )
 }

@@ -117,7 +117,6 @@ export function createSlidesPresentationRuntime(options: SlidesPresentationRunti
 } {
   const contexts = new Map<string, Map<string, PresentationContext>>()
   const stopped = new Set<string>()
-  const attempted = new Set<string>()
   const host = createNativePresentationHost(options)
   const lifecycle = new PresentationLifecycle({
     ...host,
@@ -175,8 +174,6 @@ export function createSlidesPresentationRuntime(options: SlidesPresentationRunti
     authorize(context, tool, _input, runtime) {
       if (runtime.signal.aborted || stopped.has(runtime.runId))
         throw new Error('WRITE_EPOCH_REVOKED: presentation task stopped')
-      if (runtime.actor === 'root-coordinator' && (tool.startsWith('ppt_') || tool === 'office_save'))
-        attempted.add(context.runId)
       host.authorize(context, tool)
     },
     callbacks: options.callbacks,
@@ -296,8 +293,7 @@ export function createSlidesPresentationRuntime(options: SlidesPresentationRunti
       const drafts = options.store
         .list<PresentationDraft>('drafts')
         .filter((draft) => draft.rootTaskId === runId)
-      if (attempted.has(runId) && !drafts.length)
-        return { status: 'partial', detail: 'PPT 任务尚未形成可验证的原生草稿。' }
+      // Reads and plan exploration do not create a draft or an obligation to publish one.
       for (const draft of drafts) {
         if (
           draft.state !== 'ready' ||

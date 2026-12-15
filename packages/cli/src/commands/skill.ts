@@ -3,7 +3,11 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import {
   agentIds,
+  agentLabel,
+  agentPresent,
   agentTarget,
+  ACADEMIC_SKILL_NAME,
+  SKILL_NAME,
   bundledSkillFrom,
   currentSkillInstalled,
   detectAgents,
@@ -16,6 +20,7 @@ import {
   type AgentId,
   type AgentTarget,
   type BundledSkill,
+  type BundledSkillName,
   type LegacySkillCopy,
   type SkillInstallState,
   type SkillLedger,
@@ -30,10 +35,11 @@ import { didYouMean } from '../suggest'
 export const skillCommand: CommandDef = {
   name: 'skill',
   summary:
-    'List the coding agents found on this machine and install or update the bundled neuprose skill for them.',
-  usage: 'skill list | skill install <agent|all> [--dir <path>] [--force] | skill path',
+    'List coding agents and install the bundled neuprose or neuprose-ppt skill.',
+  usage: 'skill list [--skill <name>] | skill install <agent|all> [--skill <name>] [--dir <path>] [--force] | skill path [--skill <name>]',
   options: [
     { name: 'list', description: 'same as `skill list`' },
+    { name: 'skill', value: 'name', description: 'select neuprose (default) or neuprose-ppt' },
     {
       name: 'dir',
       value: 'path',
@@ -47,15 +53,20 @@ export const skillCommand: CommandDef = {
   ],
   async run(args, ctx) {
     const sub = flagBool(args, 'list') ? 'list' : (args.positionals[0] ?? 'list')
+    const name = flagString(args, 'skill') ?? SKILL_NAME
+    if (name !== SKILL_NAME && name !== ACADEMIC_SKILL_NAME)
+      throw new CliError(EXIT.usage, 'Unknown bundled skill: ' + name, { supported: [SKILL_NAME, ACADEMIC_SKILL_NAME] }, {
+        reason: 'invalid_argument',
+      })
     switch (sub) {
       case 'list':
-        return list(ctx)
+        return list(ctx, name)
       case 'path': {
-        const path = skillFile()
-        return { summary: path, detail: { path, version: bundled().version } }
+        const path = skillFile(name)
+        return { summary: path, detail: { path, version: bundled(name).version } }
       }
       case 'install':
-        return install(args.positionals[1], flagString(args, 'dir'), flagBool(args, 'force'), ctx)
+        return install(args.positionals[1], flagString(args, 'dir'), flagBool(args, 'force'), ctx, name)
       default:
         throw new CliError(
           EXIT.usage,
@@ -102,8 +113,8 @@ function legacyRow(copy: LegacySkillCopy): LegacyRow {
   }
 }
 
-function list(ctx: CommandContext) {
-  const skill = bundled()
+function list(ctx: CommandContext, name: BundledSkillName) {
+  const skill = bundled(name)
   const ledger = readLedger(ctx.env)
   const detected = new Set(detectAgents(ctx.env, home(ctx.env)).map((a) => a.id))
   const agents: AgentRow[] = agentIds().map((id) => {
@@ -112,7 +123,7 @@ function list(ctx: CommandContext) {
   })
   const current = agents.filter((a) => a.detected && a.up_to_date).length
   const found = agents.filter((a) => a.detected)
-  const legacy = findLegacySkillCopies(ledger, ctx.env, home(ctx.env)).map(legacyRow)
+  const legacy = name === SKILL_NAME ? findLegacySkillCopies(ledger, ctx.env, home(ctx.env)).map(legacyRow) : []
   return {
     summary: [
       found.length
@@ -124,7 +135,7 @@ function list(ctx: CommandContext) {
     ]
       .filter(Boolean)
       .join('; '),
-    detail: { bundled_version: skill.version, skill_path: skillFile(), agents, legacy },
+    detail: { bundled_version: skill.version, skill_path: skillFile(name), agents, legacy },
   }
 }
 
@@ -133,7 +144,10 @@ function install(
   dir: string | undefined,
   force: boolean,
   ctx: CommandContext,
+  skillName: BundledSkillName,
 ) {
+  const academic = skillName === ACADEMIC_SKILL_NAME
+  const supported = academic ? [...agentIds(), 'codex', 'cursor'] : agentIds()
   if (!name && !dir) {
     throw new CliError(
       EXIT.usage,
@@ -141,11 +155,11 @@ function install(
       undefined,
       {
         reason: 'missing_argument',
-        suggestion: `agents: ${agentIds().join(', ')}`,
+        suggestion: `agents: ${supported.join(', ')}`,
       },
     )
   }
-  const skill = bundled()
+  const skill = bundled(skillName)
   const ledger = readLedger(ctx.env)
   const detected = new Set(detectAgents(ctx.env, home(ctx.env)).map((a) => a.id))
   const targets: Array<{ target: AgentTarget | null; skillsDir: string; detected: boolean }> = []
@@ -164,22 +178,27 @@ function install(
       })
     }
   } else {
-    const t = agentTarget(name as AgentId, ctx.env, home(ctx.env))
+    // Codex and Cursor discover the same user-level .agents/skills directory.
+    const alias = academic && (name === 'codex' || name === 'cursor') ? name : undefined
+    const shared = alias ? agentTarget('agents', ctx.env, home(ctx.env)) : undefined
+    const t: AgentTarget | null = alias && shared ? { ...shared, id: alias, label: agentLabel(alias) }
+      : agentTarget(name as AgentId, ctx.env, home(ctx.env))
     if (!t) {
-      const guess = didYouMean(name!, agentIds())
+      const guess = didYouMean(name!, supported)
       throw new CliError(
         EXIT.usage,
         `unknown agent: ${name}`,
-        { supported: [...agentIds(), 'all'] },
+        { supported: [...supported, 'all'] },
         {
           reason: 'unsupported',
           suggestion: guess
             ? `did you mean \`${guess}\`?`
-            : `agents: ${agentIds().join(', ')}, or all`,
+            : `agents: ${supported.join(', ')}, or all`,
         },
       )
     }
-    if (!detected.has(t.id) && !force) {
+    const isDetected = alias ? agentPresent(alias, ctx.env, home(ctx.env)) : detected.has(t.id)
+    if (!isDetected && !force) {
       throw new CliError(
         EXIT.usage,
         `${t.label} is not installed on this machine (${t.skillsDir} would be created)`,
@@ -187,12 +206,12 @@ function install(
         { reason: 'unsupported', suggestion: 'repeat with --force to create the folder anyway' },
       )
     }
-    targets.push({ target: t, skillsDir: t.skillsDir, detected: detected.has(t.id) })
+    targets.push({ target: t, skillsDir: t.skillsDir, detected: isDetected })
   }
 
   for (const t of targets) {
     const before = readInstallState(t.skillsDir, skill, ledger)
-    const blocked = refusal(before, force)
+    const blocked = refusal(before, force, skillName)
     if (blocked) {
       throw new CliError(
         EXIT.file,
@@ -226,7 +245,7 @@ function install(
     })
   }
 
-  const sweep = currentSkillInstalled(ledger, ctx.env, home(ctx.env))
+  const sweep = skillName === SKILL_NAME && currentSkillInstalled(ledger, ctx.env, home(ctx.env))
     ? sweepLegacySkillCopies(ledger, ctx.env, home(ctx.env))
     : { removed: [], kept: [] }
   for (const c of sweep.removed) {
@@ -251,12 +270,14 @@ function install(
     detail: { bundled_version: skill.version, agents: rows },
   }
 }
-function refusal(state: SkillInstallState, force: boolean): string | null {
-  if (state.status === 'occupied') return 'the neuprose folder there holds something else'
+function refusal(state: SkillInstallState, force: boolean, name: BundledSkillName): string | null {
+  if (state.status === 'occupied') return `the ${name} folder there holds something else`
   if (force) return null
   if (state.status === 'newer')
     return `a newer skill ${state.installedVersion} is installed; not downgrading`
   if (state.status === 'modified') return 'the installed skill was edited by hand; not overwriting'
+  if (state.status === 'foreign' && name === ACADEMIC_SKILL_NAME)
+    return 'a separately installed academic skill is present'
   return null
 }
 
@@ -270,7 +291,7 @@ function row(target: AgentTarget | null, detected: boolean, state: SkillInstallS
     agent: target?.id ?? null,
     label: target?.label ?? state.path,
     detected,
-    skills_dir: target?.skillsDir ?? state.path.replace(/[\\/]neuprose[\\/]SKILL\.md$/, ''),
+    skills_dir: target?.skillsDir ?? dirname(dirname(state.path)),
     status: state.status,
     installed_version: state.installedVersion ?? null,
     up_to_date: state.status === 'installed' || state.status === 'newer',
@@ -281,15 +302,18 @@ function home(env: NodeJS.ProcessEnv): string {
   return env.NEUPROSE_HOME || homedir()
 }
 
-function skillFile(): string {
-  const path = bundledSkillPath()
+function skillFile(name: BundledSkillName): string {
+  const path = bundledSkillPath(name)
   if (!path)
-    throw new CliError(EXIT.app, 'the bundled skill (skills/neuprose/SKILL.md) was not found')
+    throw new CliError(EXIT.app, `the bundled skill (skills/${name}/SKILL.md) was not found`)
   return path
 }
 
-function bundled(): BundledSkill {
-  return bundledSkillFrom(readFileSync(skillFile()))
+function bundled(name: BundledSkillName): BundledSkill {
+  const skill = bundledSkillFrom(readFileSync(skillFile(name)))
+  if (name === ACADEMIC_SKILL_NAME && skill.name !== name)
+    throw new CliError(EXIT.app, 'The bundled academic Skill has invalid frontmatter.')
+  return skill
 }
 
 function settingsPath(env: NodeJS.ProcessEnv): string {

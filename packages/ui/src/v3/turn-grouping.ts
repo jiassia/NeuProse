@@ -89,8 +89,17 @@ export function groupConversationTurns(messages: readonly AiV3Message[]): Conver
         workGroupAcc.push(...msg.tools)
       }
 
-      if (msg.text.trim()) {
-
+      // A successful tool step may echo the final answer. Preserve distinct
+      // explanations, and never collapse separate chat replies or failed steps.
+      const answer = index === pendingAssistant.length - 2 ? pendingAssistant[index + 1] : undefined
+      const answeredStep =
+        answer?.role === 'assistant' && !answer.streaming && !answer.tools?.length &&
+        !answer.isError && !answer.undelivered && answer.text.trim() === msg.text.trim() &&
+        msg.role === 'assistant' && !msg.streaming && msg.runId && answer.runId === msg.runId &&
+        messageCounts.get(msg.id) === 1 && messageCounts.get(answer.id) === 1 &&
+        msg.tools?.length && msg.tools.every((tool) =>
+          tool.resultRunId === msg.runId && tool.phase === 'done')
+      if (msg.text.trim() && !answeredStep) {
         flushWorkGroup()
         textParts.push(msg.text)
         blocks.push({

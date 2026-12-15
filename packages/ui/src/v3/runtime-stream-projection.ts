@@ -34,6 +34,52 @@ function terminalRuns(snapshot: AgentRuntimeSnapshot): Set<string> {
   return new Set([...seen].filter(([, anyActive]) => !anyActive).map(([runId]) => runId))
 }
 
+function plainReply(message: AgentMessageProjection | undefined): message is AgentMessageProjection {
+  return message?.role === 'assistant' && !message.isError && !message.streamingMessageId &&
+    !message.toolCallId && !message.toolCalls?.length
+}
+
+// A history page and a live snapshot may both contain the same assistant
+// message. Prefer the committed record, including its tool calls, regardless
+// of which page arrived first. An unrelated message in the same run is valid.
+function historyWithLiveMessages(snapshot: AgentRuntimeSnapshot): AgentMessageProjection[] {
+  const committed = new Map<string, number>()
+  const aliases = new Map<string, string>()
+  for (const [index, message] of snapshot.messages.entries()) {
+    if (message.role !== 'assistant' || !message.completed) continue
+    committed.set(message.messageId, index)
+    if (message.streamingMessageId) aliases.set(message.streamingMessageId, message.messageId)
+  }
+  for (const entry of snapshot.settledStreams ?? []) {
+    if (entry.committedMessageId) aliases.set(entry.streamMessageId, entry.committedMessageId)
+  }
+  const messages = snapshot.messages.filter((message, index) => {
+    if (message.role !== 'assistant') return true
+    const id = message.streamingMessageId ?? message.messageId
+    const winner = committed.get(aliases.get(id) ?? message.messageId)
+    if (winner === undefined || winner === index) return true
+    const runId = snapshot.messages[winner]!.runId
+    return Boolean(runId && message.runId && runId !== message.runId)
+  })
+
+  // On stop, DSH can persist the partial answer without a run ID before
+  // the host retires its sequenced tail. No stream-settled alias is sent.
+  const live = messages.at(-1)
+  const saved = messages.at(-2)
+  if (
+    plainReply(live) && live.runId && Number.isSafeInteger(live.streamChunkSeq) &&
+    plainReply(saved) && saved.completed && !saved.runId && saved.streamChunkSeq === undefined &&
+    live.text && saved.text === live.text &&
+    !snapshot.settledStreams?.some((entry) => entry.streamMessageId === live.messageId) &&
+    snapshot.tasks.some((t) => !t.parentTaskId && t.runId === live.runId &&
+      (t.status === 'fencing' || t.status === 'stopped')) &&
+    messages.findLast((message) => message.role === 'user')?.runId === live.runId
+  ) {
+    messages.splice(-2, 2, { ...saved, runId: live.runId, streamingMessageId: live.messageId })
+  }
+  return messages
+}
+
 export class RuntimeStreamProjection {
   static readonly maxStreams = 64
   static readonly maxTextUnits = 512 * 1024
@@ -66,20 +112,23 @@ export class RuntimeStreamProjection {
   }
 
   reconcile(snapshot: AgentRuntimeSnapshot): void {
-    const present = new Set(
-      snapshot.messages.map((message) => message.streamingMessageId ?? message.messageId),
-    )
+    const messages = historyWithLiveMessages(snapshot)
+    const present = new Set(messages.map((message) => message.streamingMessageId ?? message.messageId))
     for (const [id, stream] of this.streams)
       if (!present.has(id) && !stream.received) this.streams.delete(id)
     for (const entry of snapshot.settledStreams ?? []) {
       this.streams.delete(entry.streamMessageId)
       this.settled.add(entry.streamMessageId)
     }
-    for (const message of snapshot.messages as Message[]) {
+    for (const message of messages) {
       const id = message.streamingMessageId ?? message.messageId
       if (message.completed) {
         this.streams.delete(id)
         this.settled.add(id)
+        if (id !== message.messageId) {
+          this.streams.delete(message.messageId)
+          this.settled.add(message.messageId)
+        }
         continue
       }
       if (!Number.isSafeInteger(message.streamChunkSeq) || message.streamChunkSeq! < 0) continue
@@ -310,9 +359,10 @@ export class RuntimeStreamProjection {
   messages(snapshot: AgentRuntimeSnapshot): AgentMessageProjection[] {
     const represented = new Set<string>()
     const ended = terminalRuns(snapshot)
-    const messages = snapshot.messages.map((message) => {
+    const messages = historyWithLiveMessages(snapshot).map((message) => {
       const id = message.streamingMessageId ?? message.messageId
       represented.add(id)
+      represented.add(message.messageId)
       const stream = this.streams.get(id)
       if (message.completed) return message
       const text = stream ? this.text(stream) : message.text

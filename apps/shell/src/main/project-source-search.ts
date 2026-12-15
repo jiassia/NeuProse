@@ -17,7 +17,7 @@ export function projectSourceSearch(deps: {
 }): RuntimeToolDefinition {
   return {
     name: 'folder_search', effect: 'read',
-    description: 'Search project files recursively for a literal phrase (case-insensitive). Choose name, content, or both. Name-only hits do not read the file. Content hits include the real version, offset and excerpt. Each page scans a bounded batch of entries. Continue with nextOffset and listingVersion even if the current page has no hits. Inspect issues and any scan limit before concluding a source is absent. Narrow large searches with a relative subdirectory.',
+    description: 'Search project files recursively for a literal phrase (case-insensitive). Defaults to filenames only, without reading files. Choose content or both only for requested text searches. Content hits include the real version, offset and excerpt. Each page scans a bounded batch of entries. Continue with nextOffset and listingVersion even if the current page has no hits. Inspect issues and any scan limit before concluding a source is absent. Narrow large searches with a relative subdirectory.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['query'], properties: {
       query: { type: 'string', minLength: 1, maxLength: 240 }, path: { type: 'string', maxLength: 4096 },
       mode: { type: 'string', enum: ['name', 'content', 'both'] }, limit: { type: 'integer', minimum: 1, maximum: 40 },
@@ -26,8 +26,8 @@ export function projectSourceSearch(deps: {
     async execute(input, context) {
       const { scope, signal } = context
       const query = typeof input.query === 'string' ? input.query.trim() : ''
-      const mode = input.mode ?? 'both', limit = input.limit ?? 24, offset = input.offset ?? 0
-      if (!query || query.length > 240 || !['name', 'content', 'both'].includes(String(mode)) ||
+      const mode = input.mode ?? 'name', limit = input.limit ?? 24, offset = input.offset ?? 0
+      if (!query || query.length > 240 || typeof mode !== 'string' || !['name', 'content', 'both'].includes(mode) ||
           typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 40 ||
           typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0 || offset > ENTRY_CAP ||
           (offset > 0 && typeof input.listingVersion !== 'string'))

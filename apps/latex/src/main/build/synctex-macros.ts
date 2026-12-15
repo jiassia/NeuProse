@@ -47,6 +47,7 @@ function uncomment(line: string): string {
 function definition(line: string): { name: string; start: number; end: number } | null {
   const match = /^\s*\\(newcommand|def)(\*)?\s*(?:\{\s*\\([A-Za-z]+)\s*\}|\\([A-Za-z]+))\s*(?:\[0\]\s*)?\{([^{}\\%$#&_^~]*)\}\s*$/u.exec(line)
   if (!match || (match[1] === 'def' && (match[2] || match[3] || /\[0\]/.test(line))) || !match[5].trim()) return null
+  // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
   if (match[5].length > 1024 || /[\x00-\x1f\x7f]/u.test(match[5])) return null
   const start = line.lastIndexOf('{') + 1
   return { name: match[3] ?? match[4], start: start + 1, end: start + match[5].length + 1 }

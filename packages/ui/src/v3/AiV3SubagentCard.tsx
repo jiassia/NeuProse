@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
+import { useAgentClock } from './useAgentClock'
 import type { Lang } from '@neuprose/i18n'
 import { ActivityRing, PanelIcon } from './panel-icons'
 import { AiV3ToolCallRow, childToolItemToActivity } from './AiV3ToolCallRow'
@@ -52,6 +53,19 @@ export function SubagentStatusIndicator({
 
 const STEP_PREVIEW_LIMIT = 5
 
+// Show a page number only for a recognizable slide ID. Never expose tool JSON as UI text.
+function pageLabel(steps: NonNullable<SubagentTask['toolCalls']>, lang: Lang) {
+  const call = steps.findLast(step => step.toolName === 'ppt_stage_scene_page' && step.argsSummary)
+  if (!call?.argsSummary) return
+  try {
+    const { slideId } = JSON.parse(call.argsSummary)
+    const page = typeof slideId === 'string' && /^(?:slide[-_]?|page[-_]?)?(\d{1,5})$/i.exec(slideId)?.[1]
+    if (page) return tV3Panel(lang, 'subagentPage', { page })
+  } catch {
+    // Streaming arguments may be incomplete.
+  }
+}
+
 export interface AiV3SubagentCardProps {
   readonly subagent: SubagentTask
   readonly lang?: Lang | undefined
@@ -82,45 +96,43 @@ export function AiV3SubagentCard({
   const open = expanded ?? localOpen
   const toggle = onToggleExpanded ?? (() => setLocalOpen((v) => !v))
   const [showAllSteps, setShowAllSteps] = useState(false)
+  const row = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const card = row.current
+    const list = card?.closest<HTMLElement>('.asp-agent-list')
+    if (!open || !card || !list) return
+    // Reveal the detail without scrolling the conversation or hiding the card header.
+    const top = card.getBoundingClientRect().top - list.getBoundingClientRect().top
+    list.scrollTop += Math.min(top, Math.max(0, top + card.offsetHeight - list.clientHeight))
+  }, [open])
   const bucket = subagentBucket(subagent)
   const isActive = subagent.status === 'running' || subagent.status === 'stopping'
-  const [nowMs, setNowMs] = useState(() => Date.now())
-
-  useEffect(() => {
-    if (!isActive || !subagent.startedAt) return
-    setNowMs(Date.now())
-    const timer = window.setInterval(() => setNowMs(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [isActive, subagent.startedAt])
+  const nowMs = useAgentClock(isActive && Boolean(subagent.startedAt))
 
   const name = subagentDisplayName(subagent)
   const tokensText = formatSubagentTokens(subagent.tokenUsage) ?? subagent.budgetUsed
   const elapsedMs = computeSubagentElapsedMs(subagent, nowMs)
   const durationText = elapsedMs !== undefined ? formatSubagentDuration(elapsedMs) : undefined
   const steps = subagent.toolCalls ?? []
-  const latestStep = [...steps].reverse().find((s) => s.phase === 'running' || s.phase === 'preparing')
-  const firstLine = (text?: string) => text?.split('\n').find((l) => l.trim())?.trim()
-  const stateLine =
-    subagent.status === 'stopping' || subagent.stopPending
-      ? tV3Panel(lang, 'subagentStopping')
-      : bucket === 'running'
-        ? `正在运行${latestStep ? ` · ${childToolItemToActivity(latestStep).label ?? latestStep.toolName}` : subagent.progressText ? ` · ${subagent.progressText}` : ''}`
-        : bucket === 'completed'
-          ? `已完成${firstLine(subagent.finalSummary) ? ` · ${firstLine(subagent.finalSummary)}` : ''}`
-          : bucket === 'failed'
-            ? `失败${firstLine(subagent.stopError || subagent.error) ? ` · ${firstLine(subagent.stopError || subagent.error)}` : ''}`
-            : bucket === 'stopped'
-              ? tV3Panel(lang, 'subagentStopped')
-              : '准备中'
+  const latestStep = steps.findLast(s => s.phase === 'running' || s.phase === 'preparing')
+  const statusKey = subagent.status === 'stopping' || subagent.stopPending ? 'subagentStopping'
+    : bucket === 'running' ? 'subagentActive' : bucket === 'completed' ? 'subagentDone'
+    : bucket === 'failed' ? 'toolErrorBadge' : bucket === 'stopped' ? 'subagentStopped' : 'subagentReady'
+  const activity = latestStep && childToolItemToActivity(latestStep, lang).label
+  const stopError = subagent.status === 'running' && !subagent.stopPending && subagent.stopError
+  const result = bucket === 'failed' ? subagent.error || subagent.stopError : subagent.finalSummary
+  const detail = bucket === 'failed' || bucket === 'completed' ? result
+    : stopError || activity || subagent.progressText || (subagent.goal !== name ? subagent.goal : undefined)
+  const stateLine = [pageLabel(steps, lang), tV3Panel(lang, statusKey), detail?.trim().split('\n', 1)[0]].filter(Boolean).join(' · ')
   const canStop =
     Boolean(onStopSubtask) && subagent.status === 'running' && Boolean(subagent.cancellable) && !subagent.stopPending
   const stopping = subagent.status === 'stopping' || Boolean(subagent.stopPending)
   const visibleSteps = showAllSteps ? steps : steps.slice(-STEP_PREVIEW_LIMIT)
   const detailId = `subagent-${subagent.id}-detail`
-  const result = bucket === 'failed' ? subagent.stopError || subagent.error : subagent.finalSummary
 
   return (
     <div
+      ref={row}
       className={`ai-v3-subagent-card asp-agent-row status-${subagent.status}${open ? ' is-open' : ''}`}
       data-testid={`subagent-card-${subagent.id}`}
       data-subagent-status={subagent.status}
@@ -172,14 +184,14 @@ export function AiV3SubagentCard({
             <div className="ai-v3-subagent-tools-list asp-agent-steps">
               {steps.length > STEP_PREVIEW_LIMIT && !showAllSteps && (
                 <button type="button" className="asp-text-btn" onClick={() => setShowAllSteps(true)}>
-                  显示全部 {steps.length} 步
+                  {tV3Panel(lang, 'subagentSteps', { count: steps.length })}
                 </button>
               )}
-              {visibleSteps.map((tool, idx) => (
+              {visibleSteps.map(tool => (
                 <AiV3ToolCallRow
-                  key={`sub-${subagent.id}-${tool.toolCallId}-${idx}`}
-                  rowKey={`sub-${subagent.id}-${tool.toolCallId}-${idx}`}
-                  tool={childToolItemToActivity(tool)}
+                  key={tool.toolCallId}
+                  rowKey={`sub-${subagent.id}-${tool.toolCallId}`}
+                  tool={childToolItemToActivity(tool, lang)}
                   expandedToolId={expandedToolId}
                   onToggleTool={onToggleTool}
                   onCopy={onCopy}
@@ -195,6 +207,7 @@ export function AiV3SubagentCard({
               {result}
             </div>
           )}
+          {stopError && <div className="asp-agent-result is-error" role="alert">{stopError}</div>}
           <div className="asp-agent-actions">
             {onOpenTranscript && subagent.childSessionId && (
               <button
@@ -207,7 +220,7 @@ export function AiV3SubagentCard({
             )}
             {onCopy && result && !isActive && (
               <button type="button" className="asp-text-btn" onClick={() => onCopy(result)}>
-                拷贝结果
+                {tV3Panel(lang, 'subagentCopy')}
               </button>
             )}
             {(canStop || stopping) && (

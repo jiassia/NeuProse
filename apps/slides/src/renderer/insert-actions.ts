@@ -212,7 +212,8 @@ export async function insertSmartArt(ctx: ActionCtx, def: SmartArtDef): Promise<
 export async function insertWordArt(ctx: ActionCtx, preset: WordArtPreset): Promise<void> {
   const { slide, current } = ctx
   if (!slide) return
-  const spec = wordArtInsertSpec(slide)
+  const placeholder = t('appWordArtPlaceholder')
+  const spec = wordArtInsertSpec(slide, placeholder, preset.bold, preset.italic)
   const r = await window.slidesApi.addElement({
     slideIndex: current,
     kind: 'textbox',
@@ -227,7 +228,7 @@ export async function insertWordArt(ctx: ActionCtx, preset: WordArtPreset): Prom
         align: 'center',
         runs: [
           {
-            text: t('appWordArtPlaceholder'),
+            text: placeholder,
             fontSize: WORDART_FONT_PT,
             bold: preset.bold,
             italic: preset.italic,

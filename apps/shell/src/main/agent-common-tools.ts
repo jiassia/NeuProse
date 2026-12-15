@@ -23,6 +23,8 @@ import {
   type RuntimeToolContext,
   type RuntimeToolDefinition,
 } from '../../../../packages/agent-runtime/src/types'
+import { lookupLiterature, normalizeLiteratureDoi } from './literature-lookup'
+import { normalizeSourceText, publicHttpsSourceUrl, readPublic } from './public-source-text'
 import type { AttachedResourceMetadata } from './agent-context-resources'
 
 interface CommonToolLedger {
@@ -58,6 +60,9 @@ export interface AgentCommonToolsOptions {
   maxSearchRequests?: number
 
   generateImage?: typeof generateImageWithProvider
+  literatureNetworkEnabled?(): boolean
+  findLiterature?: typeof lookupLiterature
+  readPublicSource?: typeof readPublic
   searchWeb?: typeof webSearch
   searchImages?: typeof imageSearch
 }
@@ -67,6 +72,7 @@ const scopeKey = (scope: RuntimeToolContext['scope']) =>
 function fail(code: string, message: string): never {
   throw new RuntimeError(code, message)
 }
+const publicSourceUrl = (url: unknown): url is string => publicHttpsSourceUrl(url) && !new URL(url).search
 function exact(input: Record<string, unknown>, keys: string[]) {
   if (
     !input ||
@@ -294,6 +300,116 @@ export function createAgentCommonTools(options: AgentCommonToolsOptions) {
     })
     return [
       searchTool('web'),
+      {
+        name: 'literature_lookup',
+        effect: 'read',
+        description:
+          'Find bibliographic candidates from Crossref with a short title/author query, or look up one DOI. Send only bibliographic identifiers, never manuscript passages or private data. Results are metadata only: verify title and authors against the intended reference, and use independent source-reading tools to check content. A Crossref miss does not invalidate a DOI.',
+        inputSchema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            doi: { type: 'string', minLength: 1, maxLength: 300 },
+            query: { type: 'string', minLength: 1, maxLength: 350 },
+            maxResults: { type: 'integer', minimum: 1, maximum: 8 },
+          },
+          oneOf: [{ required: ['doi'], not: { anyOf: [{ required: ['query'] }, { required: ['maxResults'] }] } }, { required: ['query'], not: { required: ['doi'] } }],
+        },
+        async execute(input, context) {
+          exact(input, ['doi', 'query', 'maxResults'])
+          authorized(context, target)
+          if (options.literatureNetworkEnabled?.() === false)
+            fail('CAPABILITY_DENIED', 'Network search is disabled.')
+          const raw = input.doi
+          const query = typeof input.query === 'string' ? input.query.trim() : ''
+          const limit = input.maxResults ?? 5
+          let request: Parameters<typeof lookupLiterature>[0]
+          if (raw !== undefined) {
+            const doi = typeof raw === 'string' && raw.length <= 300 ? normalizeLiteratureDoi(raw) : undefined
+            if (!doi || input.query !== undefined || input.maxResults !== undefined)
+              return fail('INVALID_ARGUMENT', 'Supply a DOI without query or result count.')
+            request = { doi }
+          } else {
+            if (!query || query.length > 350 || typeof limit !== 'number' ||
+              !Number.isSafeInteger(limit) || limit < 1 || limit > 8)
+              return fail('INVALID_ARGUMENT', 'Supply a short bibliographic query and 1 to 8 results.')
+            request = { query, limit }
+          }
+          return once(context, target, 'literature', request, () => reserve(context, 'search', maxSearch),
+            async () => (options.findLiterature ?? lookupLiterature)(request, context.signal),
+          )
+        },
+      },
+
+      {
+        name: 'public_source_read',
+        effect: 'read',
+        description:
+          'Read a public HTTPS PDF, HTML or plain-text source URL supplied by the user or found in search. Never send credentials or use private or signed URLs. Return a short excerpt and physical PDF page or HTML section when available. With an optional exact phrase, return matching locations rather than inferring whether a claim is supported. HTML can be a landing page or abstract, not necessarily full text. For attached or already opened local PDFs use the existing local document tools.',
+        inputSchema: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['url'],
+          properties: {
+            url: { type: 'string', minLength: 1, maxLength: 1000 },
+            phrase: { type: 'string', minLength: 1, maxLength: 300 },
+            segment: { type: 'integer', minimum: 1, maximum: 500 },
+          },
+        },
+        async execute(input, context) {
+          exact(input, ['url', 'phrase', 'segment'])
+          authorized(context, target)
+          if (options.literatureNetworkEnabled?.() === false)
+            fail('CAPABILITY_DENIED', 'Network search is disabled.')
+          if (!publicSourceUrl(input.url))
+            return fail('INVALID_ARGUMENT', 'Use a public HTTPS URL without query parameters or credentials.')
+          const url = new URL(input.url)
+          url.hash = ''
+          const segment = input.segment ?? 1
+          const phrase = typeof input.phrase === 'string' ? normalizeSourceText(input.phrase) : ''
+          if (typeof segment !== 'number' || !Number.isSafeInteger(segment) || segment < 1 || segment > 500 ||
+            (input.phrase !== undefined && (!phrase || phrase.length > 300 || input.segment !== undefined)))
+            return fail('INVALID_ARGUMENT', 'Supply either a segment number or an exact phrase.')
+          return once(context, target, 'public-source', [url.href, segment, phrase], () => reserve(context, 'search', maxSearch),
+            async () => {
+              const source = await (options.readPublicSource ?? readPublic)(url.href, context.signal, { allowUrl: publicSourceUrl, maxPdfCharacters: 400_000 })
+              if (!publicSourceUrl(source.url) || !source.representation)
+                return fail('SOURCE_UNAVAILABLE', 'The public source could not be identified.')
+              const parts = source.segments?.length ? source.segments : [{ text: source.text }]
+              const locate = (index: number, offset: number) => {
+                const part = parts[index]!
+                const start = Math.max(0, offset - 150)
+                return {
+                  segment: index + 1,
+                  offsetInExtract: offset,
+                  ...('page' in part ? { page: part.page } : {}),
+                  ...('location' in part ? { section: part.location } : {}),
+                  excerpt: part.text.slice(start, start + 1_600),
+                }
+              }
+              const matches = []
+              for (const [index, part] of parts.entries()) {
+                if (!phrase || matches.length >= 8) break
+                let offset = part.text.indexOf(phrase)
+                while (offset >= 0 && matches.length < 8) {
+                  matches.push(locate(index, offset))
+                  offset = part.text.indexOf(phrase, offset + phrase.length)
+                }
+              }
+              return {
+                title: source.title,
+                url: source.url,
+                representation: source.representation,
+                extractId: sha(JSON.stringify([source.url, source.representation, parts])),
+                segmentsRead: parts.length,
+                coverage: 'bounded_extract',
+                ...(phrase ? { matches } : { segment: parts[segment - 1] ? locate(segment - 1, 0) : null }),
+              }
+            },
+          )
+        },
+      },
+
       searchTool('image'),
       {
         name: 'generate_image',

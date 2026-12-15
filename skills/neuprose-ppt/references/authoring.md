@@ -2,9 +2,27 @@
 
 ## 1. 从真实材料建立任务
 
-先读取 `office_get_context` 与 `models_capabilities` 返回的文档身份、快照、revision、选择范围、`pipelineState`、`recommendedStyleDirections` 与允许资源。文档转 PPT 时，当前 Word 文档是 source，隔离 PPT 是 target；两者身份不能混用。没有选区时读取大纲和相关全文；有选区时以它为重点，并读取解释术语、表格和结论所需的上下文。读取有 continuation 或 `complete=false` 时继续，不能把第一段返回内容当作全文。
+核对文档身份、快照、revision、选择范围、`pipelineState`、`recommendedStyleDirections` 与允许资源。同一轮内只复用身份、授权范围和版本均匹配的结果。缺少必要信息或状态变化时用 `office_get_context` 补查。仅在下一步依赖尚未确认的模型能力时查询 `models_capabilities`。文档转 PPT 时，当前 Word 文档是 source，隔离 PPT 是 target；两者身份不能混用。没有选区时读取大纲和相关全文；有选区时以它为重点，并读取解释术语、表格和结论所需的上下文。读取有 continuation 或 `complete=false` 时继续，不能把第一段返回内容当作全文。
 
-Brief 至少确定用途、听众、语言、页数、时长、材料范围、尺寸、模板和必须保留项。已有条件不重复问。仅在页数与必须内容无法兼容、来源含义无法确定等实质歧义处询问；非关键风格先给出 **2–3 套风格方向**（含 1 套首推），明确后继续。
+Brief 至少确定用途、听众、语言、页数、时长、材料范围、尺寸、模板和必须保留项。已有条件不重复问。仅在页数与必须内容无法兼容、来源含义无法确定等实质歧义处询问。非关键风格沿用模板或匹配的推荐方向，先展示实际样张再征求风格意见，保留必要的审批。
+
+### 科研素材与出处
+
+资料角色或来源标识不全时，用 `folder_index_research_sources` 核对授权资料。只有用户指定的主稿可用于归纳作者贡献。其他结论按原文出处表述。为每页记录来源版本、定位和已核对原文。Word 使用标题或正文块，PDF 使用物理页和图表标签，Excel 使用工作表和单元格范围，TeX/Markdown 使用行号。
+
+用 `folder_inspect_word_sources` 查找 Word 图表、题注与 OMML。用 `ppt_import_word_figure` 登记原图片字节，用 `ppt_import_word_table` 绑定可核对的表格单元格，用 `ppt_bind_research_excerpt` 绑定正文摘录及原始公式。独立实验图通过 `ppt_import_research_image` 登记。对二进制 .doc 报告转换警告或缺失对象。
+
+用 `ppt_crop_pdf_region` 在 220–600 DPI 裁取原图和复杂表格。提供零基物理 `pageIndex` 与以左上角为原点的 `normalizedBBox`，或填写 PDF 编辑器「提取与复核」中为同一文件版本保存的精确 `regionLabel`。同名标签跨页出现时同时提供 `pageIndex`。计划引用工具返回的 `assetId`。
+
+对可读 PDF 表格，先在「表格复核」中逐格比对源页，再导出 XLSX 或 CSV，并登记原始页码与标签、导出文件版本及选定范围。使用 `ppt_import_research_table` 绑定精确工作表和范围。Word 图表需要实际内嵌工作簿及对应的正文块、图表索引、工作表和范围。图表显示缓存只能作为展示线索。
+
+### 实验室 PPTX 模板
+
+新建原生演示时，将用户选定的项目内 `.pptx` 相对路径作为 `templatePath` 传给 `ppt_register_plan`。使用返回的 `template.canvas` 设置 Scene 尺寸。`ppt_prepare_native_sample` 会在当前编辑器中套用选中样张页的模板，并返回该页的安全区。若模板在计划登记后才确定，且已登记画布与模板尺寸一致，可在首次 `ppt_create_draft` 时提供 `templatePath`。需要样张审批时，应重新准备和确认已套用模板的样张。尺寸有差异时，带模板重新登记计划再建稿。同一次运行沿用已固定的模板文件。
+
+按计划的稳定 slide ID 顺序读取对应的 `template.pages`。页面按顺序使用模板样例版式，样例用完后沿用最后一页。以该页按 pt 计的 `safeArea` 排布所有新增对象，并查看 `protectedAreas` 中保留的 Logo、页脚等固定内容。结合该页的模板背景检查文字和图表对比度。`geometryStatus` 为 `partial` 时，仍按已测安全区排布，并在逐页渲染中核对几何未确认的模板对象。
+
+收到 `TEMPLATE_CONTENT_OUT_OF_BOUNDS` 时，按错误中的页和元素 ID 调整 Scene 或 Scene Patch 的位置和尺寸，使整个对象（含图片旋转或描边后的范围）进入该页安全区。保留模板母版、版式、Logo 和页脚，重测受影响页面后再编译和渲染。
 
 ## 2. 内容账本先于样张
 
@@ -48,7 +66,7 @@ N 包含封面、目录、章节过渡和结尾。先列出 N 个稳定 slide ID
 2. **1:1 回读核验**：来源、素材说明与图表口径绑定稳定 slide ID，最终写进目标 deck 的备注。写完后必须在 `notes`（及 `publish-save` 保存后）调用 `ppt_read_notes` 回读，验证每页 `slideId` 与讲稿 1:1 完整对应。
 3. **继续编辑已有稿**：先回读最新 native 对象、指纹和 notes；Scene 投影过时须失效/重新建立，不能当权威。只更新请求范围及真实依赖项，保留其余原生对象、未支持的旧对象和用户手工编辑。
 
-提取结果先作为提案经 `draft_put_json` / `ppt_register_plan` 交宿主核验和固定。提交前调用 `ppt_get_contract`，分别以 `kind: "plan-proposal"` 和 `kind: "scene"` 读取实际结构；按需复用本任务已读取版本。
+按阶段用 `ppt_get_contract` 查询结构，复用本任务中仍有效的契约。编写计划时只需 `kind: "plan-proposal"`，提取结果经 `draft_put_json` / `ppt_register_plan` 交宿主核验和固定。创建草稿后，准备编写完整 Scene 时再读取 `kind: "scene"`。
 
 计划提案根字段仅允许 `title`、`slides`、`claims`、`designSpec`、`datasetIds`、`assetIds`、`canvas`。其中 `title/slides/claims` 必填；每页仅含 `id/title/purpose/claimIds` 及可选 `datasetIds/assetIds/pageType/layoutVariant/visualIntent`；每条事实仅含 `id/text/sourceId`（表格行可用 `tableRow`）。提交 `draft_put_json(kind="scene")` 前须先有通过 `ppt_create_draft` 建立的活动草稿（多草稿时显式传入 `draftId`），宿主会自动注入该草稿关联已校验计划的根部 `ledgerRef`、`sources`、`claims` 和 `datasets`（模型可省略这四个根字段，若填写也会被宿主替换），页面与元素中的引用和文本仍受严格校验。
 

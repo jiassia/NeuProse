@@ -129,6 +129,7 @@ export const en = {
   aiSumCreateDocument: 'Create new document',
   aiSumCreatedDocument: 'Created {name}',
   aiSumReplaceContent: 'Replace content',
+  aiSelectionUpdated: 'Updated the selected text.',
   aiSumReplaceSelection: 'Replace selected text',
   aiSumReplacedBlocks: 'Replaced blocks {start}-{end}',
   aiSumInsertChart: 'Insert chart',

@@ -1,0 +1,27 @@
+import type { zh } from './zh'
+
+export const zhTW = {
+  title: '圖層預覽',
+  count: '{n} 層',
+  expand: '展開圖層',
+  collapse: '合攏圖層',
+  close: '關閉預覽',
+  select: '選取',
+  previous: '上一個可編輯物件',
+  next: '下一個可編輯物件',
+  browse: '查看第 {n} 層的物件',
+  keys: '方向鍵瀏覽物件，Enter 選取，空白鍵展開或合攏，Esc 關閉。',
+  singleImage: '本頁只有一張圖片，無法單獨選取圖中內容。',
+  single: '本頁只有一個物件，無需分層。',
+  empty: '本頁沒有可編輯物件。',
+  limited: '本頁過大，已暫停繪製圖層。仍可瀏覽和選取可編輯物件。',
+  background: '背景',
+  mixed: '混合',
+  'placeholder-chip': '預留位置',
+  text: '文字',
+  picture: '圖片',
+  shape: '圖案',
+  chart: '圖表',
+  table: '表格',
+  group: '群組',
+} satisfies Record<keyof typeof zh, string>

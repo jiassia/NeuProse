@@ -337,7 +337,7 @@ export function createLiveAuthorityHandler(
       return authority.fence(request)
     }
     if (request.method === 'receipt') return authority.receipt(request.params.operationId ?? '')
-    let before = revision()
+    const before = revision()
     if (request.method === 'snapshot') {
       for (let attempt = 0; attempt < 3; attempt++) {
         const snapRevision = attempt === 0 ? before : revision()

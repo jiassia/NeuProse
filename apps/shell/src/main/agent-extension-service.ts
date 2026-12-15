@@ -386,10 +386,11 @@ export function installAgentExtensionIpc(options: AgentExtensionServiceOptions) 
           value = {
             offline,
             items: items.map((entry) => {
-              const { id, kind, name, description, publisher, official, version } = entry
+              const { id, kind, name, description, localizations, publisher, official, version } = entry
               const localId = marketplaceLocalId(id)
               return {
                 id, kind, name, description, publisher, official, version,
+                ...(localizations ? { localizations } : {}),
                 revision: marketplaceRevision(entry),
                 installed: kind === 'mcp' ? saved.has(localId) : isKnownSkillPath(join(root, localId, 'SKILL.md'), root),
                 ...(entry.kind === 'mcp' ? { endpoint: entry.endpoint, requiresToken: entry.requiresToken } : {}),

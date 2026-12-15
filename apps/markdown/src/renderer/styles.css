@@ -208,8 +208,7 @@ button {
   cursor: pointer;
   transition:
     background var(--as-motion-fast) var(--as-ease-exit),
-    border-color var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+    border-color var(--as-motion-fast) var(--as-ease-exit);
 }
 
 .disk-notice button:hover {
@@ -218,7 +217,7 @@ button {
 }
 
 .disk-notice button:active {
-  transform: scale(0.97);
+  background-color: var(--pressed);
 }
 
 .ribbon.markdown-ribbon:not([data-ribbon-body]) {
@@ -287,17 +286,18 @@ html.markdown-graph-open .ribbon-tabs {
   padding: 0 10px;
   gap: 6px;
   border: 1px solid transparent;
-  border-radius: var(--as-radius-capsule);
+  border-radius: var(--as-radius-field);
   background: transparent;
   color: var(--as-text);
   font-size: var(--as-text-compact);
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition:
-    background var(--as-motion-fast) var(--as-ease-exit),
-    color var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+}
+
+.ribbon.markdown-ribbon .md-ribbon-quick-actions .qa-save {
+  background: var(--np-brand-wash);
+  color: var(--np-brand-ink);
 }
 
 .ribbon.markdown-ribbon .md-ribbon-quick-actions .qa-undo,
@@ -318,7 +318,7 @@ html.markdown-graph-open .ribbon-tabs {
 }
 
 .ribbon.markdown-ribbon .md-ribbon-quick-actions .qa-btn:active:not(:disabled) {
-  transform: scale(0.96);
+  background-color: var(--pressed);
 }
 
 .ribbon.markdown-ribbon .md-ribbon-quick-actions .qa-btn:disabled {
@@ -343,22 +343,25 @@ html.markdown-graph-open .ribbon-tabs {
   height: 30px;
   padding: 0;
   border: none;
-  border-radius: var(--as-radius-capsule);
+  border-radius: var(--as-radius-field);
   color: var(--as-text);
   background: transparent;
   cursor: pointer;
-  transition:
-    background var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+  transition: background-color var(--np-tool-fade), color var(--np-tool-fade);
 }
 
-.ribbon.markdown-ribbon .md-ribbon-quick-trigger:hover,
+.ribbon.markdown-ribbon .md-ribbon-quick-trigger:hover {
+  background: var(--as-ribbon-tab-active);
+  color: var(--as-action-text);
+}
+
 .ribbon.markdown-ribbon .md-ribbon-quick-trigger[aria-expanded='true'] {
-  background: var(--as-ribbon-btn-hover);
+  background: var(--as-selection);
+  color: var(--as-selection-text);
 }
 
 .ribbon.markdown-ribbon .md-ribbon-quick-trigger:active {
-  transform: scale(0.96);
+  background-color: var(--pressed);
 }
 
 .ribbon.markdown-ribbon .ribbon-tabs:has(.md-ribbon-quick-trigger[aria-expanded='true']) {
@@ -380,13 +383,12 @@ html.markdown-graph-open .ribbon-tabs {
   min-width: 196px;
   max-width: calc(100vw - 16px);
   padding: var(--as-menu-padding);
-  border: 1px solid var(--as-glass-border);
-  border-radius: var(--as-radius-smallCard);
-  background: var(--as-glass-card);
-  backdrop-filter: var(--as-glass-blur-popover);
-  -webkit-backdrop-filter: var(--as-glass-blur-popover);
-  box-shadow: var(--as-shadow-popover);
-  animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
+  border: 1px solid var(--as-glass-edge);
+  border-radius: var(--as-radius-dialog);
+  background: var(--as-glass-fill);
+  box-shadow: var(--as-glass-shadow);
+  transform-origin: top center;
+  animation: as-pop-in var(--as-motion-medium) var(--as-ease-out);
 }
 
 .ribbon.markdown-ribbon[data-compact='true'] .md-ribbon-quick-panel .qa-btn {
@@ -419,20 +421,16 @@ html.markdown-graph-open .ribbon-tabs {
   height: 30px;
   padding: 0 10px 0 7px;
   margin-left: 2px;
-  border-radius: var(--as-radius-capsule);
-  background: var(--as-ribbon-tab-bg);
+  border-radius: var(--as-radius-field);
+  background: transparent;
   cursor: pointer;
   user-select: none;
   flex-shrink: 0;
-  transition: background var(--as-motion-fast) var(--as-ease-exit);
+  transition: background-color var(--np-tool-fade);
 }
 
 .autosave-toggle:hover {
-  background: var(--as-ribbon-btn-hover);
-}
-
-.autosave-toggle.on {
-  background: var(--as-selection);
+  background: var(--as-ribbon-tab-active);
 }
 
 .autosave-toggle input {
@@ -464,7 +462,7 @@ html.markdown-graph-open .ribbon-tabs {
   border-radius: 50%;
   background: var(--as-switch-thumb);
   box-shadow: var(--as-shadow-island);
-  transition: transform var(--as-motion-fast) var(--as-spring-snappy);
+  transition: transform var(--as-motion-fast) var(--as-spring-ease);
 }
 
 .autosave-toggle.on .autosave-knob {
@@ -502,7 +500,6 @@ html.markdown-graph-open .ribbon-tabs {
   min-width: 28px;
   margin: 0;
   padding: 0;
-  border-radius: var(--as-radius-capsule);
   flex-shrink: 0;
 }
 
@@ -515,7 +512,7 @@ html.markdown-graph-open .ribbon-tabs {
   padding: var(--np-ribbon-deck-padding);
   gap: 6px;
   align-items: stretch;
-  border-radius: var(--as-radius-card);
+  border-radius: var(--np-deck-radius);
   overflow: visible;
 }
 
@@ -534,27 +531,10 @@ html.markdown-graph-open .ribbon-tabs {
   align-items: center;
   justify-content: space-between;
   padding: 4px 7px 3px;
-  border: none;
-  border-radius: var(--as-radius-smallCard);
-  background: var(--as-ribbon-island);
-  box-shadow: none;
-  flex-shrink: 0;
-  transition: background-color var(--as-motion-fast) var(--as-ease-exit);
 }
 
 .ribbon.markdown-ribbon .ribbon-group + .ribbon-group::before {
-  content: '';
-  position: absolute;
   left: -3px;
-  top: 16%;
-  bottom: 18%;
-  width: 1px;
-  background: var(--as-ribbon-divider);
-  pointer-events: none;
-}
-
-.ribbon.markdown-ribbon .ribbon-group:hover {
-  background: var(--as-ribbon-island-hover);
 }
 
 .ribbon.markdown-ribbon .md-ribbon-group-label {
@@ -612,8 +592,7 @@ html.markdown-graph-open .ribbon-tabs {
   cursor: pointer;
   transition:
     background var(--as-motion-fast) var(--as-ease-exit),
-    color var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+    color var(--as-motion-fast) var(--as-ease-exit);
 }
 
 .ribbon.markdown-ribbon .rb-btn.md-ribbon-prominent {
@@ -625,7 +604,7 @@ html.markdown-graph-open .ribbon-tabs {
 }
 
 .ribbon.markdown-ribbon .rb-btn:active:not(:disabled) {
-  transform: scale(0.96);
+  background-color: var(--pressed);
 }
 
 .ribbon.markdown-ribbon .rb-btn:disabled {
@@ -727,13 +706,12 @@ html.markdown-graph-open .ribbon-tabs {
   align-items: center;
   gap: 6px;
   padding: 8px;
-  background: var(--as-glass-card);
-  backdrop-filter: var(--as-glass-blur-popover);
-  -webkit-backdrop-filter: var(--as-glass-blur-popover);
+  background: var(--as-surface);
   border: 1px solid var(--as-glass-border);
   border-radius: var(--as-radius-smallCard);
-  box-shadow: var(--as-shadow-popover);
-  animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
+  box-shadow: var(--as-shadow-card);
+  transform-origin: top center;
+  animation: as-pop-in var(--as-motion-medium) var(--as-ease-out);
 }
 
 .rb-link-pop input {
@@ -769,9 +747,7 @@ html.markdown-graph-open .ribbon-tabs {
   font-size: var(--as-text-compact);
   font-weight: 500;
   cursor: pointer;
-  transition:
-    background var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+  transition: background var(--as-motion-fast) var(--as-ease-exit);
 }
 
 .rb-link-pop button:hover:not(:disabled) {
@@ -780,7 +756,6 @@ html.markdown-graph-open .ribbon-tabs {
 
 .rb-link-pop button:active:not(:disabled) {
   background: var(--as-action-pressed);
-  transform: scale(0.97);
 }
 
 .rb-link-pop button:disabled {
@@ -808,20 +783,23 @@ html.markdown-graph-open .ribbon-tabs {
   padding: 2px 8px;
   border: none;
   border-radius: var(--as-radius-field);
-  background: transparent;
+  background: var(--as-ribbon-island-hover);
   color: var(--as-text);
   font-family: var(--as-font-ui);
   font-size: var(--as-text-caption);
   font-weight: 500;
   cursor: pointer;
-  transition:
-    background var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+  transition: background-color var(--np-tool-fade), color var(--np-tool-fade), scale var(--np-tool-ease);
 }
 
-.ribbon.markdown-ribbon .md-ribbon-group-trigger:hover,
+.ribbon.markdown-ribbon .md-ribbon-group-trigger:hover {
+  background: var(--np-tool-hover);
+  color: var(--as-action-text);
+}
+
 .ribbon.markdown-ribbon .md-ribbon-group-trigger[aria-expanded='true'] {
-  background: var(--as-ribbon-btn-hover);
+  background: var(--as-selection);
+  color: var(--as-selection-text);
 }
 
 .ribbon.markdown-ribbon .md-ribbon-group-icon {
@@ -877,13 +855,20 @@ html.markdown-graph-open .ribbon-tabs {
   padding: var(--as-menu-padding);
   overflow-x: hidden;
   overflow-y: auto;
-  border: 1px solid var(--as-glass-border);
-  border-radius: var(--as-radius-smallCard);
-  background: var(--as-glass-card);
-  backdrop-filter: var(--as-glass-blur-popover);
-  -webkit-backdrop-filter: var(--as-glass-blur-popover);
-  box-shadow: var(--as-shadow-popover);
-  animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
+  border: 1px solid var(--as-glass-edge);
+  border-radius: var(--as-radius-dialog);
+  background: var(--as-glass-fill);
+  box-shadow: var(--as-glass-shadow);
+  transform-origin: top center;
+  animation: as-pop-in var(--as-motion-medium) var(--as-ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ribbon.markdown-ribbon[data-compact='true'] .md-ribbon-quick-panel:not([hidden]),
+  .ribbon.markdown-ribbon .ribbon-group[data-collapsed='true'] .ribbon-group-items:not([hidden]),
+  .rb-link-pop {
+    animation: none;
+  }
 }
 
 .ribbon.markdown-ribbon .ribbon-group[data-collapsed='true'] .rb-btn {
@@ -1134,6 +1119,20 @@ html[data-doc-theme='light'] .doc-page {
 .doc-editor ul[data-type='taskList'] li[data-checked='true'] > div {
   color: var(--text-muted);
   text-decoration: line-through;
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  .doc-editor[contenteditable='true'] ul[data-type='taskList'] > li > label input[type='checkbox'] {
+    transition: filter var(--as-motion-fast) var(--as-ease-out);
+  }
+
+  .doc-editor[contenteditable='true'] ul[data-type='taskList'] > li > label input[type='checkbox']:active {
+    filter: brightness(0.8);
+  }
+
+  .doc-editor[contenteditable='true'] ul[data-type='taskList'] > li > div {
+    transition: color var(--as-motion-fast) var(--as-ease-out);
+  }
 }
 
 .doc-editor .tableWrapper {
@@ -1554,12 +1553,11 @@ div.tiptap-mathematics-render {
   align-items: center;
   gap: 2px;
   padding: var(--as-menu-padding);
-  background: var(--as-glass-card);
-  backdrop-filter: var(--as-glass-blur-popover);
-  -webkit-backdrop-filter: var(--as-glass-blur-popover);
-  border: 1px solid var(--as-glass-border);
-  border-radius: var(--as-radius-smallCard);
-  box-shadow: var(--as-shadow-popover);
+  background: var(--as-glass-fill);
+  backdrop-filter: var(--as-glass-filter);
+  border: 1px solid var(--as-glass-edge);
+  border-radius: var(--as-radius-inspector);
+  box-shadow: var(--as-glass-shadow);
   animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
 }
 
@@ -1578,8 +1576,7 @@ div.tiptap-mathematics-render {
   cursor: pointer;
   transition:
     background var(--as-motion-fast) var(--as-ease-exit),
-    color var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+    color var(--as-motion-fast) var(--as-ease-exit);
 }
 
 .tm-btn:hover {
@@ -1588,7 +1585,6 @@ div.tiptap-mathematics-render {
 
 .tm-btn:active {
   background: var(--pressed);
-  transform: scale(0.95);
 }
 
 .tm-btn.active {
@@ -1621,12 +1617,10 @@ div.tiptap-mathematics-render {
   gap: 10px;
   width: min(400px, calc(100vw - 16px));
   padding: 12px;
-  background: var(--as-glass-card);
-  backdrop-filter: var(--as-glass-blur-popover);
-  -webkit-backdrop-filter: var(--as-glass-blur-popover);
+  background: var(--as-surface);
   border: 1px solid var(--as-glass-border);
   border-radius: var(--as-radius-smallCard);
-  box-shadow: var(--as-shadow-popover);
+  box-shadow: var(--as-shadow-card);
   animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
 }
 
@@ -1725,6 +1719,7 @@ div.tiptap-mathematics-render {
 }
 
 .source-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -1735,8 +1730,27 @@ div.tiptap-mathematics-render {
   background: var(--as-surface);
   border: 1px solid var(--as-separator);
   border-radius: var(--as-radius-card);
-  box-shadow: var(--as-shadow-card);
+  box-shadow: var(--as-shadow-island);
   overflow: hidden;
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  .editor-scroll:not(.source-off),
+  .md-outline,
+  .md-backlinks,
+  .source-card {
+    opacity: 1;
+    transition: opacity var(--as-motion-fast) var(--as-ease-out);
+  }
+
+  @starting-style {
+    .editor-scroll:not(.source-off),
+    .md-outline,
+    .md-backlinks,
+    .source-card {
+      opacity: 0.86;
+    }
+  }
 }
 
 .source-head {
@@ -1801,7 +1815,7 @@ div.tiptap-mathematics-render {
   margin: 6px 12px 12px;
   border: 1px solid var(--as-separator);
   border-radius: var(--as-radius-card);
-  box-shadow: var(--as-shadow-card);
+  box-shadow: var(--as-shadow-island);
   overflow: hidden;
   background: var(--as-surface);
 }
@@ -1834,7 +1848,7 @@ div.tiptap-mathematics-render {
   background: var(--as-surface);
   border: 1px solid var(--as-separator);
   border-radius: var(--as-radius-card);
-  box-shadow: var(--as-shadow-card);
+  box-shadow: var(--as-shadow-island);
   overflow: hidden;
 }
 
@@ -1881,8 +1895,7 @@ div.tiptap-mathematics-render {
   flex-shrink: 0;
   transition:
     background var(--as-motion-fast) var(--as-ease-exit),
-    color var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+    color var(--as-motion-fast) var(--as-ease-exit);
 }
 
 .md-backlinks-refresh:hover {
@@ -1892,7 +1905,6 @@ div.tiptap-mathematics-render {
 
 .md-backlinks-refresh:active {
   background: var(--pressed);
-  transform: scale(0.95);
 }
 
 .md-outline-list,
@@ -1930,8 +1942,7 @@ div.tiptap-mathematics-render {
   cursor: pointer;
   transition:
     background var(--as-motion-fast) var(--as-ease-exit),
-    color var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+    color var(--as-motion-fast) var(--as-ease-exit);
 }
 
 .md-outline-item {
@@ -1948,7 +1959,6 @@ div.tiptap-mathematics-render {
 .md-outline-item:active,
 .md-backlinks-item:active {
   background: var(--pressed);
-  transform: scale(0.98);
 }
 
 .md-backlinks-name {
@@ -2036,8 +2046,6 @@ div.tiptap-mathematics-render {
   justify-content: center;
   padding: var(--as-space-xxl);
   background: var(--as-scrim);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
   border-radius: 0;
   animation: as-v2-backdrop-in var(--as-motion-medium) var(--as-ease-exit) both;
 }
@@ -2054,7 +2062,7 @@ div.tiptap-mathematics-render {
   border-radius: var(--as-radius-dialog);
   box-shadow: var(--as-shadow-dialog);
   overflow: hidden;
-  animation: as-pop-in var(--as-motion-sheet) var(--as-spring-sheet) both;
+  animation: as-pop-in var(--as-motion-sheet) var(--as-spring-ease) both;
 }
 
 .graph-head {
@@ -2244,26 +2252,22 @@ div.tiptap-mathematics-render {
   padding: 0 12px;
   border: 1px solid var(--as-glass-border);
   border-radius: var(--as-radius-capsule);
-  background: var(--as-glass-card);
-  backdrop-filter: var(--as-glass-blur-popover);
-  -webkit-backdrop-filter: var(--as-glass-blur-popover);
+  background: var(--as-surface);
   color: var(--as-action-text);
   font-size: var(--as-text-compact);
   font-weight: 600;
   box-shadow: var(--as-shadow-popover);
   cursor: pointer;
   animation: as-pop-in var(--as-motion-fast) var(--as-spring-ease) both;
-  transition:
-    background var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+  transition: background var(--as-motion-fast) var(--as-ease-exit);
 }
 
 .ai-ask-trigger:hover {
-  background: var(--as-surface);
+  background: color-mix(in srgb, var(--as-action) 8%, var(--as-surface));
 }
 
 .ai-ask-trigger:active {
-  transform: scale(0.96);
+  background-color: color-mix(in srgb, var(--as-action) 14%, var(--as-surface));
 }
 
 .ai-ask-pop {
@@ -2275,10 +2279,8 @@ div.tiptap-mathematics-render {
   padding: 14px;
   border: 1px solid var(--as-glass-border);
   border-radius: var(--as-radius-smallCard);
-  background: var(--as-glass-card);
-  backdrop-filter: var(--as-glass-blur-popover);
-  -webkit-backdrop-filter: var(--as-glass-blur-popover);
-  box-shadow: var(--as-shadow-popover);
+  background: var(--as-surface);
+  box-shadow: var(--as-shadow-card);
   animation: as-pop-in var(--as-motion-medium) var(--as-spring-ease) both;
 }
 
@@ -2383,9 +2385,7 @@ div.tiptap-mathematics-render {
   font-size: var(--as-text-compact);
   font-weight: 500;
   cursor: pointer;
-  transition:
-    background var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+  transition: background var(--as-motion-fast) var(--as-ease-exit);
 }
 
 .ai-ask-cancel {
@@ -2581,6 +2581,16 @@ div.tiptap-mathematics-render {
   display: block;
   margin: 0;
   padding: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.doc-editor > .ai-stream-draft-widget:first-child > :first-child {
+  margin-top: 0;
+}
+
+.doc-editor:has(> .ai-stream-draft-widget) p.is-editor-empty:first-child::before {
+  content: none;
 }
 
 .ai-stream-fallback-pre {
@@ -2591,24 +2601,41 @@ div.tiptap-mathematics-render {
   font-size: inherit;
 }
 
-.ai-stream-delta {
-  display: inline;
-  animation: aiStreamMdInkReveal var(--as-motion-medium) var(--as-spring-ease) both;
+/* Rebuilt preview spans stay legible. Only the new range gets an ink line. */
+@media screen {
+  .ai-stream-draft-widget .ai-new-text,
+  .ai-stream-draft-widget .ai-stream-caret::before,
+  .ai-stream-draft-widget .ai-stream-caret::after {
+    animation: none;
+  }
+  .ai-stream-draft-widget .ai-stream-caret::before {
+    content: none;
+  }
+  .ai-stream-draft-widget .ai-stream-caret::after {
+    width: 0.55em;
+    height: 2px;
+    box-shadow: none;
+  }
+  :root:not([data-ai-review-highlight='off']) .doc-editor :is(.ai-stream-replacing-inline, .ai-stream-replacing-block) {
+    text-decoration-style: dashed;
+  }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  .doc-editor .ai-new-text:not(.is-settling, .ai-stream-draft-widget *),
+  .ai-new-text .ai-stream-delta {
+    animation: aiStreamMdInkReveal var(--as-motion-medium) var(--as-ease-out);
+  }
 }
 
 @keyframes aiStreamMdInkReveal {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+  from { box-shadow: inset 0 -2px color-mix(in srgb, var(--accent) 42%, transparent); }
 }
 
 @keyframes as-md-hud-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.96);
+    transform: translateY(3px);
   }
   to {
     opacity: 1;
@@ -2628,13 +2655,11 @@ div.tiptap-mathematics-render {
   padding: 12px 14px;
   border-radius: var(--as-radius-card);
   border: 1px solid var(--as-chrome-rim);
-  background: var(--as-chrome-tint);
-  backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
-  -webkit-backdrop-filter: blur(var(--as-chrome-blur)) saturate(var(--as-chrome-saturate));
-  box-shadow: var(--as-shadow-chrome);
+  background: var(--as-surface);
+  box-shadow: var(--as-shadow-card);
   pointer-events: none;
   font-size: var(--as-text-control);
-  animation: as-md-hud-in var(--as-motion-medium) var(--as-spring-snappy);
+  animation: as-md-hud-in var(--as-motion-medium) var(--as-spring-ease);
 }
 
 .md-stream-hud-header {
@@ -2652,19 +2677,6 @@ div.tiptap-mathematics-render {
   border-radius: 50%;
   background: var(--as-action);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-action) 18%, transparent);
-  animation: mdStreamDotPulse var(--as-motion-shimmer) ease-in-out infinite;
-}
-
-@keyframes mdStreamDotPulse {
-  0%,
-  100% {
-    opacity: 0.95;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.45;
-    transform: scale(0.84);
-  }
 }
 
 .md-stream-body {
@@ -2679,6 +2691,7 @@ div.tiptap-mathematics-render {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .autosave-knob::after { transition: none; }
   .ai-stream-delta,
   .md-stream-hud,
   .md-stream-dot {
@@ -2690,7 +2703,7 @@ div.tiptap-mathematics-render {
   position: fixed;
   top: 64px;
   left: 50%;
-  transform: translate(-50%, -8px);
+  transform: translate(-50%, -3px);
   z-index: 2000;
   display: inline-flex;
   align-items: center;

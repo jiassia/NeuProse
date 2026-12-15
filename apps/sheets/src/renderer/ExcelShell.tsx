@@ -24,7 +24,10 @@ import {
   RibbonCheckbox,
   SHAPE_GALLERY_GROUPS,
   ShapePreview,
+  observeRibbonLayout,
+  syncRibbonSelection,
   useDismissablePopover,
+  useEscapeToClose,
   useRibbonCollapse,
   aiPanelInitiallyOpen,
   rememberAiPanelOpen,
@@ -70,6 +73,8 @@ import {
 } from './paste-special'
 import { COLOR_SCHEMES, FONT_SCHEMES, THEME_PRESETS } from './themes'
 import { useI18n, type StringKey } from './i18n/locale'
+import { useSyncExternalStore } from 'react'
+import { pendingSheetsChangeCount, subscribeSheetsStreamOps } from './ai/SheetsStreamOverlay'
 import { NameManagerDialog, type DefinedNameAction, type DefinedNameRow } from './NameManagerDialog'
 import {
   NUMBER_FORMAT_LABEL,
@@ -238,6 +243,13 @@ function ToolSymbol({ symbol }: { readonly symbol: string }): React.JSX.Element 
   )
 }
 
+function AgentChangeStatus({ receipt }: { receipt: string }) {
+  const { t } = useI18n()
+  const count = useSyncExternalStore(subscribeSheetsStreamOps, pendingSheetsChangeCount)
+  const label = count ? t('appAgentPendingOps', { count }) : receipt
+  return label ? <span title={label}>{label}</span> : null
+}
+
 interface ExcelShellProps {
   readonly openingWorkbook: boolean
   readonly onInsertSelectionIntoChat: () => Promise<boolean>
@@ -256,6 +268,7 @@ interface ExcelShellProps {
   readonly onIsCellEditing: () => boolean
 
   readonly statusMessage: string
+  readonly agentEditMessage: string
   readonly emptyCsvNotice: boolean
   readonly onOpenWorkbook: () => void
   readonly onDismissEmptyCsvNotice: () => void
@@ -487,6 +500,7 @@ export function ExcelShell({
   onIsCellEditing,
   openingWorkbook,
   statusMessage,
+  agentEditMessage,
   emptyCsvNotice,
   onOpenWorkbook,
   onDismissEmptyCsvNotice,
@@ -720,7 +734,7 @@ export function ExcelShell({
   useEffect(() => {
 
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (openingWorkbookRef.current) return
+      if (openingWorkbookRef.current || event.isComposing || event.keyCode === 229) return
       const action = resolveGlobalShortcut(event, {
         isMac: IS_MAC,
         modalOpen: isModalOpen(),
@@ -743,7 +757,7 @@ export function ExcelShell({
 
   useEffect(() => {
     const onKeyDownCapture = (event: KeyboardEvent): void => {
-      if (openingWorkbookRef.current) return
+      if (openingWorkbookRef.current || event.isComposing || event.keyCode === 229) return
       if (shouldInterceptRedoRepeat(event, onIsCellEditingRef.current(), isModalOpen())) {
         event.preventDefault()
         event.stopImmediatePropagation()
@@ -828,16 +842,14 @@ export function ExcelShell({
   useLayoutEffect(() => {
     const nav = ribbonTabsRef.current
     if (!nav) return
-    const measure = (): void => {
+    const measure = (width: number): void => {
       nav.classList.remove('sheet-tabs-adaptive', 'sheet-quick-compact', 'sheet-tabs-wrapped')
-      const needsPicker = nav.scrollWidth > nav.clientWidth + 1
+      const needsPicker = nav.scrollWidth > width + 1
       nav.classList.toggle('sheet-tabs-adaptive', needsPicker)
-      const needsQuickMenu = nav.scrollWidth > nav.clientWidth + 1
+      const needsQuickMenu = needsPicker && nav.scrollWidth > width + 1
       nav.classList.toggle('sheet-quick-compact', needsQuickMenu)
-      const needsWrap = nav.scrollWidth > nav.clientWidth + 1
-      nav.classList.toggle('sheet-tabs-adaptive', tabsCompactRef.current)
-      nav.classList.toggle('sheet-quick-compact', quickCompactRef.current)
-      nav.classList.toggle('sheet-tabs-wrapped', tabsWrappedRef.current)
+      const needsWrap = needsQuickMenu && nav.scrollWidth > width + 1
+      nav.classList.toggle('sheet-tabs-wrapped', needsWrap)
       if (needsPicker !== tabsCompactRef.current) {
         tabsCompactRef.current = needsPicker
         setTabsCompact(needsPicker)
@@ -850,15 +862,9 @@ export function ExcelShell({
         tabsWrappedRef.current = needsWrap
         setTabsWrapped(needsWrap)
       }
+      syncRibbonSelection(nav)
     }
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(nav)
-    document.fonts?.addEventListener('loadingdone', measure)
-    return () => {
-      observer.disconnect()
-      document.fonts?.removeEventListener('loadingdone', measure)
-    }
+    return observeRibbonLayout(nav, nav, measure)
   }, [activeTab, collapse.collapsed, lang, visibleTabs.length])
   const saveAsTitle = `${t('appSaveAs')} (${platformShortcuts('⇧⌘S')})`
 
@@ -1141,6 +1147,9 @@ export function ExcelShell({
                 </span>
               )}
               <span className="status-msg">{statusMessage}</span>
+              <span className="sheet-agent-edit-location" role="status">
+                <AgentChangeStatus receipt={agentEditMessage} />
+              </span>
             </div>
             <div className="status-right">
               {/* One-of-N view switcher, so it is a radiogroup rather than a
@@ -1647,9 +1656,9 @@ function TableNameInput({
       onChange={(event) => setValue(event.target.value)}
       onBlur={commit}
       onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return
         if (event.key === 'Enter') {
           event.preventDefault()
-          commit()
           event.currentTarget.blur()
         } else if (event.key === 'Escape') {
           cancelledRef.current = true
@@ -1798,6 +1807,7 @@ function TableRangeDialog({
             spellCheck={false}
             onChange={(event) => setRange(event.target.value)}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return
               if (event.key === 'Enter') submit()
             }}
           />
@@ -1862,6 +1872,7 @@ function ChartTextDialog({
               maxLength={255}
               onChange={(event) => setValue(event.target.value)}
               onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return
                 if (event.key === 'Enter') apply()
               }}
             />
@@ -1918,6 +1929,7 @@ function AxisSizeDialog({
               value={value}
               onChange={(event) => setValue(event.target.value)}
               onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return
                 if (event.key === 'Enter') apply()
               }}
             />
@@ -1970,6 +1982,7 @@ function LinkDialog({
               placeholder={t('appLinkPlaceholder')}
               onChange={(event) => setValue(event.target.value)}
               onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return
                 if (event.key === 'Enter') apply()
               }}
             />
@@ -2000,7 +2013,7 @@ function Ribbon({
   activeTab,
   selectionFormat,
   formatPainterActive,
-  sheetHasContent,
+
   sheetProtected,
   workbookProtected,
   passwordProtected,
@@ -2349,7 +2362,7 @@ function Ribbon({
         {selectedShape && (
           <RibbonGroup label={t('appGroupShapeStyles')} icon="shape-style">
             <ColorDropdown
-              label="Shape fill"
+              label={t('appShapeFill')}
               data-tip={t('appShapeFill')}
               split={hasPaint(selectedShape.fillColor)}
               display={
@@ -2363,7 +2376,7 @@ function Ribbon({
               onPick={(hex) => onCommand(`shape-fill:${hex ?? 'none'}`)}
             />
             <ColorDropdown
-              label="Shape outline"
+              label={t('appShapeOutline')}
               data-tip={t('appShapeOutline')}
               split={hasPaint(selectedShape.lineColor)}
               display={
@@ -2535,7 +2548,7 @@ function Ribbon({
               {t('appShapes')}
               <CaretIcon />
               <ShapeGallerySelect
-                label="Shapes"
+                label={t('appShapes')}
                 onPick={(prst) => onCommand(`insert-shape:${prst}`)}
               />
             </span>
@@ -2967,7 +2980,7 @@ function Ribbon({
             </span>
             <MenuSelect
               cover
-              label="AutoSum"
+              label={t('appAutoSum')}
               options={autoSumOptions(t)}
               onPick={(value) => onCommand(`autofn:${value}`)}
             />
@@ -3628,7 +3641,7 @@ function Ribbon({
           <div className="inline-tools">
             <EditableMenuSelect
               className="select-like font-name"
-              label="Font family"
+              label={t('appFontFamilyTip')}
               data-tip={t('appFontFamilyTip')}
               value={echoFamily}
               options={familyOptions}
@@ -3638,7 +3651,7 @@ function Ribbon({
             />
             <EditableMenuSelect
               className="select-like font-size"
-              label="Font size"
+              label={t('appFontSizeTip')}
               data-tip={t('appFontSizeTip')}
               value={String(echoSize)}
               options={sizeOptions.map((size) => ({ value: String(size), label: String(size) }))}
@@ -3730,7 +3743,7 @@ function Ribbon({
           </div>
           <div className="inline-tools font-color-tools">
             <ColorDropdown
-              label="Font color"
+              label={t('appFontColor')}
               data-tip={t('appFontColor')}
               split
               display={
@@ -3746,7 +3759,7 @@ function Ribbon({
               }}
             />
             <ColorDropdown
-              label="Fill color"
+              label={t('appFillColor')}
               data-tip={t('appFillColor')}
               split
               display={
@@ -3764,7 +3777,7 @@ function Ribbon({
             />
             <MenuSelect
               className="select-like compact"
-              label="Borders"
+              label={t('appBorders')}
               data-tip={t('appBorders')}
               display={
                 <>
@@ -3791,7 +3804,7 @@ function Ribbon({
               onPick={(value) => onCommand(`border:${value}:${borderColor}`)}
             />
             <ColorDropdown
-              label="Border color"
+              label={t('appBorderColor')}
               data-tip={t('appBorderColor')}
               display={
                 <span className="swatch-letter">
@@ -3852,7 +3865,7 @@ function Ribbon({
             </button>
             <MenuSelect
               className="select-like compact"
-              label="Orientation"
+              label={t('dlgFcOrientation')}
               data-tip={t('dlgFcOrientation')}
               display={<ToolSymbol symbol="text-direction" />}
               options={[
@@ -3912,7 +3925,7 @@ function Ribbon({
             </button>
             <MenuSelect
               className="select-like compact"
-              label="Merge cells"
+              label={t('appMergeCells')}
               data-tip={t('appMergeCells')}
               display={
                 <>
@@ -3994,7 +4007,7 @@ function Ribbon({
             <CaretIcon />
             <MenuSelect
               cover
-              label="Format as Table"
+              label={t('appFormatAsTable')}
               options={[
                 { value: 'TableStyleLight1', label: t('appTableStyleLight1') },
                 { value: 'TableStyleLight9', label: t('appTableStyleLight9') },
@@ -4012,7 +4025,7 @@ function Ribbon({
             <CaretIcon />
             <MenuSelect
               cover
-              label="Cell Styles"
+              label={t('appCellStyles')}
               options={[
                 { value: 'good', label: t('appStyleGood') },
                 { value: 'bad', label: t('appStyleBad') },
@@ -4093,7 +4106,7 @@ function Ribbon({
             </button>
             <MenuSelect
               className="select-like compact"
-              label="Format"
+              label={t('appFormatMenu')}
               data-tip={t('appFormatMenu')}
               display={
                 <>
@@ -4116,7 +4129,7 @@ function Ribbon({
           <div className="inline-tools">
             <MenuSelect
               className="select-like compact"
-              label="AutoSum"
+              label={t('appAutoSum')}
               data-tip={t('appAutoSumTitle')}
               display={
                 <>
@@ -4128,7 +4141,7 @@ function Ribbon({
             />
             <MenuSelect
               className="select-like compact"
-              label="Sort & Filter"
+              label={t('appGroupSortFilter')}
               data-tip={t('appGroupSortFilter')}
               display={
                 <>
@@ -4147,7 +4160,7 @@ function Ribbon({
             />
             <MenuSelect
               className="select-like compact"
-              label="Fill"
+              label={t('appFillMenu')}
               data-tip={t('appFillMenu')}
               display={
                 <>
@@ -4168,7 +4181,7 @@ function Ribbon({
           <div className="inline-tools">
             <MenuSelect
               className="select-like compact"
-              label="Clear"
+              label={t('appClear')}
               data-tip={t('appClear')}
               display={
                 <>
@@ -4274,6 +4287,55 @@ function useEscapeClose(open: boolean, close: () => void): void {
   }, [open])
 }
 
+function useRibbonList(open: boolean, setOpen: (next: boolean) => void, onOpen?: () => void) {
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const initialKey = useRef('')
+  useDismissablePopover(open, () => setOpen(false), { inside: () => [wrapRef.current] })
+  useEscapeClose(open, () => setOpen(false))
+
+  function move(key: string) {
+    const options = Array.from(wrapRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]:enabled') ?? [])
+    if (!options.length) return
+    const current = options.findIndex(el => el === document.activeElement)
+    const selected = options.findIndex(el => el.getAttribute('aria-selected') === 'true')
+    const last = options.length - 1
+    const delta = key === 'ArrowUp' ? -1 : 1
+    const index = key === 'Home' ? 0 : key === 'End' ? last
+      : current >= 0 ? (current + delta + options.length) % options.length
+      : selected >= 0 ? selected : delta < 0 ? last : 0
+    options[index]?.focus()
+  }
+
+  useLayoutEffect(() => {
+    if (open && initialKey.current) move(initialKey.current)
+    initialKey.current = ''
+  }, [open])
+
+  function onKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return
+    const { key } = event
+    const input = event.target instanceof HTMLInputElement
+    if (key === 'Escape' && open && !input) {
+      event.preventDefault()
+      event.stopPropagation()
+      setOpen(false)
+      wrapRef.current?.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')?.focus()
+      return
+    }
+    if (key !== 'ArrowDown' && key !== 'ArrowUp' && !(open && !input && (key === 'Home' || key === 'End'))) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (open) move(key)
+    else {
+      initialKey.current = key
+      onOpen?.()
+      setOpen(true)
+    }
+  }
+
+  return { ref: wrapRef, onKeyDown }
+}
+
 function MenuSelect({
   label,
   'data-tip': tip,
@@ -4305,12 +4367,9 @@ function MenuSelect({
   readonly onPick: (value: string) => void
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
-  const wrapRef = useRef<HTMLDivElement>(null)
-
-  useDismissablePopover(open, () => setOpen(false), { inside: () => [wrapRef.current] })
-  useEscapeClose(open, () => setOpen(false))
+  const menu = useRibbonList(open, setOpen)
   return (
-    <div ref={wrapRef} className={`menu-select${cover ? ' menu-select-cover' : ''}`}>
+    <div {...menu} className={`menu-select${cover ? ' menu-select-cover' : ''}`}>
       <button
         type="button"
         className={cover ? 'cover-select' : className}
@@ -4374,12 +4433,9 @@ function ShapeGallerySelect({
 }): React.JSX.Element {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
-  const wrapRef = useRef<HTMLDivElement>(null)
-
-  useDismissablePopover(open, () => setOpen(false), { inside: () => [wrapRef.current] })
-  useEscapeClose(open, () => setOpen(false))
+  const menu = useRibbonList(open, setOpen)
   return (
-    <div ref={wrapRef} className="menu-select menu-select-cover">
+    <div {...menu} className="menu-select menu-select-cover">
       <button
         type="button"
         className="cover-select"
@@ -4399,6 +4455,8 @@ function ShapeGallerySelect({
                     type="button"
                     key={s.prst}
                     className="rb-shape-cell"
+                    role="option"
+                    aria-selected={false}
                     data-tip={t(s.labelKey as StringKey)}
                     aria-label={t(s.labelKey as StringKey)}
                     onClick={() => {
@@ -4447,17 +4505,14 @@ function EditableMenuSelect({
     draftRef.current = next
     setDraftState(next)
   }
-  const wrapRef = useRef<HTMLDivElement>(null)
-
-  useDismissablePopover(open, () => setOpen(false), { inside: () => [wrapRef.current] })
-  useEscapeClose(open, () => setOpen(false))
+  const menu = useRibbonList(open, setOpen, onOpen)
   const commitDraft = (): void => {
     const text = draftRef.current?.trim()
     if (text && text !== value) commit(text)
     setDraft(null)
   }
   return (
-    <div ref={wrapRef} className="menu-select">
+    <div {...menu} className="menu-select">
       <span className={`${className ?? ''} menu-select-edit`} data-tip={tip}>
         <input
           value={draft ?? value}
@@ -4465,6 +4520,7 @@ function EditableMenuSelect({
           onFocus={(event) => event.currentTarget.select()}
           onChange={(event) => setDraft(event.currentTarget.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return
             if (event.key === 'Enter') {
               event.currentTarget.blur()
             } else if (event.key === 'Escape') {
@@ -4474,7 +4530,7 @@ function EditableMenuSelect({
           }}
           onBlur={(event) => {
 
-            if (wrapRef.current?.contains(event.relatedTarget as Node)) return
+            if (menu.ref.current?.contains(event.relatedTarget as Node)) return
             commitDraft()
           }}
         />
@@ -4541,7 +4597,7 @@ function NumberFormatSelect({
   return (
     <MenuSelect
       className="select-like"
-      label="Number format"
+      label={t('appCtxNumberFormat')}
       data-tip={pattern || t('dlgFcNumGeneral')}
       value={current}
       display={localized(current)}
@@ -4595,32 +4651,22 @@ export function RibbonDeck({
     const deck = deckRef.current
     const host = groupsRef.current
     if (!deck || !host) return
-    const measure = (): void => {
-      if (deck.clientWidth === 0) return
+    const measure = (width: number): void => {
       const sections = Array.from(host.children) as HTMLElement[]
       if (!sections.length) return
 
-      deck.classList.add('ribbon-deck-measuring')
-
-      const scale = deck.offsetWidth ? deck.getBoundingClientRect().width / deck.offsetWidth : 1
+      // Only global overflow takes the groups out of normal flow.
+      if (layoutRef.current.all) deck.classList.add('ribbon-deck-measuring')
+      sections.forEach((section) => section.classList.remove('ribbon-group-collapsed'))
+      const outerWidth = deck.offsetWidth
+      const scale = outerWidth ? deck.getBoundingClientRect().width / outerWidth : 1
       const measuredWidth = (section: HTMLElement): number =>
         section.getBoundingClientRect().width / (scale || 1)
-      sections.forEach((section) => section.classList.remove('ribbon-group-collapsed'))
       const expandedWidths = sections.map(measuredWidth)
-      sections.forEach((section) => section.classList.add('ribbon-group-collapsed'))
-      const collapsedWidths = sections.map(measuredWidth)
-      sections.forEach((section, index) =>
-        section.classList.toggle(
-          'ribbon-group-collapsed',
-          layoutRef.current.collapsed.includes(index),
-        ),
-      )
-      deck.classList.remove('ribbon-deck-measuring')
-
       const deckStyle = getComputedStyle(deck)
       const groupStyle = getComputedStyle(host)
       const available =
-        deck.clientWidth -
+        width -
         parseFloat(deckStyle.paddingLeft) -
         parseFloat(deckStyle.paddingRight) -
         Math.max(2, sections.length / 2)
@@ -4628,12 +4674,19 @@ export function RibbonDeck({
       let required =
         expandedWidths.reduce((sum, width) => sum + width, 0) + gap * (sections.length - 1)
       const collapsed: number[] = []
-      for (let index = sections.length - 1; index >= 0 && required > available; index -= 1) {
-        const saved = expandedWidths[index]! - collapsedWidths[index]!
-        if (saved <= 0) continue
-        required -= saved
-        collapsed.push(index)
+      if (required > available) {
+        sections.forEach((section) => section.classList.add('ribbon-group-collapsed'))
+        for (let index = sections.length - 1; index >= 0 && required > available; index -= 1) {
+          const saved = expandedWidths[index]! - measuredWidth(sections[index]!)
+          if (saved <= 0) continue
+          required -= saved
+          collapsed.push(index)
+        }
+        sections.forEach((section, index) =>
+          section.classList.toggle('ribbon-group-collapsed', required > available || collapsed.includes(index)),
+        )
       }
+      deck.classList.remove('ribbon-deck-measuring')
       const all = required > available
       const next = {
         collapsed: all ? sections.map((_, index) => index) : collapsed.sort((a, b) => a - b),
@@ -4644,17 +4697,15 @@ export function RibbonDeck({
         layoutRef.current = next
         setLayout(next)
       }
-      if (!all) setAllOpen(false)
+      if (current.all && !all) setAllOpen(false)
     }
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(deck)
-    document.fonts?.addEventListener('loadingdone', measure)
-    return () => {
-      observer.disconnect()
-      document.fonts?.removeEventListener('loadingdone', measure)
-    }
-  }, [children])
+    return observeRibbonLayout(deck, host, measure)
+  }, [home])
+
+  const groupStates = useMemo(() => {
+    const common = { available: !layout.all || allOpen, onAction: () => setAllOpen(false) }
+    return { folded: { ...common, collapsed: true }, expanded: { ...common, collapsed: false } }
+  }, [layout.all, allOpen])
 
   const toolsLabel = t('appGroupTableTools')
   return (
@@ -4686,11 +4737,7 @@ export function RibbonDeck({
         {Children.toArray(children).map((child, index) => (
           <RibbonResponsiveContext.Provider
             key={index}
-            value={{
-              collapsed: layout.collapsed.includes(index),
-              available: !layout.all || allOpen,
-              onAction: () => setAllOpen(false),
-            }}
+            value={layout.collapsed.includes(index) ? groupStates.folded : groupStates.expanded}
           >
             {child}
           </RibbonResponsiveContext.Provider>
@@ -4714,9 +4761,13 @@ export function RibbonGroup({
   const { collapsed, available, onAction } = useContext(RibbonResponsiveContext)
   const [open, setOpen] = useState(false)
   const groupRef = useRef<HTMLElement>(null)
-  useDismissablePopover(open && collapsed && available, () => setOpen(false), {
+  const expanded = open && collapsed && available
+  useDismissablePopover(expanded, () => setOpen(false), {
     inside: () => [groupRef.current],
-    escape: true,
+  })
+  useEscapeToClose(expanded, () => {
+    setOpen(false)
+    groupRef.current?.querySelector<HTMLButtonElement>('.ribbon-group-disclosure')?.focus({ preventScroll: true })
   })
   useEffect(() => {
     if (!collapsed || !available) setOpen(false)

@@ -761,9 +761,9 @@ export const CjkPunctShrinkExtension = Extension.create({
           init: () => DecorationSet.empty,
           apply(tr, old) {
             noteFloatTransaction(tr)
-            const meta = tr.getMeta(cjkPunctShrinkPluginKey) as Decoration[] | undefined
-            if (meta)
-              return meta.length > 0 ? DecorationSet.create(tr.doc, meta) : DecorationSet.empty
+            const meta = tr.getMeta(cjkPunctShrinkPluginKey) as readonly Decoration[] | undefined
+            // DecorationSet.create consumes its array. Selection validation can replay this transaction.
+            if (meta) return DecorationSet.create(tr.doc, [...meta])
             return old.map(tr.mapping, tr.doc)
           },
         },

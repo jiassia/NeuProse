@@ -1,7 +1,7 @@
 export const zh = {
   title: 'AI 自动排版',
   template: '场景模板',
-  research: '中文科研稿 · 段落规则（试用）',
+  research: '中文长文档 · 段落规则（试用）',
   official: '短公文 · 段落规则（试用）',
   scope: '修改范围',
   document: '全文',

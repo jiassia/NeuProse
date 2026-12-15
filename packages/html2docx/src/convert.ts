@@ -206,14 +206,20 @@ export async function convertHtmlToDocx(
       window.scrollTo(0, maxY)
       await wait(100)
       const imageWaits = [...document.images].map((image) => {
-        if (image.complete && image.naturalWidth > 0) {
-          return image.decode?.().catch(() => {})
+        if (image.complete) {
+          // A broken image can already have fired its error event.
+          return image.naturalWidth > 0 ? image.decode?.().catch(() => {}) : undefined
         }
         return new Promise<void>((resolve) => {
-          const finish = () => resolve()
-          image.addEventListener('load', finish, { once: true })
-          image.addEventListener('error', finish, { once: true })
-          setTimeout(finish, 15000)
+          const finish = () => {
+            clearTimeout(timer)
+            image.removeEventListener('load', finish)
+            image.removeEventListener('error', finish)
+            resolve()
+          }
+          const timer = setTimeout(finish, 15000)
+          image.addEventListener('load', finish)
+          image.addEventListener('error', finish)
         })
       })
       await Promise.all(imageWaits)

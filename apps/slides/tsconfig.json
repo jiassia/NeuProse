@@ -20,6 +20,9 @@
       "@neuprose/pptx-ops/font-size": ["../../packages/pptx-ops/src/font-size.ts"],
       "@neuprose/pptx-render": ["../../packages/pptx-render/src/index.ts"],
       "@neuprose/pipelines/slides": ["../../packages/pipelines/src/slides/index.ts"],
+      "@neuprose/pipelines/slides/speaking-plan": [
+        "../../packages/pipelines/src/slides/speaking-plan.ts"
+      ],
       "@neuprose/pipelines/slides/layout-audit": [
         "../../packages/pipelines/src/slides/layout-audit.ts"
       ],

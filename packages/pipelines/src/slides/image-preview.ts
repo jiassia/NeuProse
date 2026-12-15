@@ -127,6 +127,7 @@ function validText(value: unknown, max: number, required: boolean): value is str
     typeof value === 'string' &&
     value.length <= max &&
     (!required || (value.length > 0 && value.trim() === value)) &&
+    // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
     !/[^\u0009\u000a\u000d\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u.test(value)
   )
 }

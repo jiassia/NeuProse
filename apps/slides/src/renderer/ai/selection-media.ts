@@ -1,6 +1,6 @@
 function safeMetadata(value: string | undefined): string | undefined {
   const text = value?.trim()
-  if (!text || text.length > 300 || /(?:https?:|file:|data:|javascript:|www\.|aislides-|[\\/<>\[\]{}])/i.test(text)) return undefined
+  if (!text || text.length > 300 || /(?:https?:|file:|data:|javascript:|www\.|aislides-|[\\/<>[\]{}])/i.test(text)) return undefined
   return text
 }
 

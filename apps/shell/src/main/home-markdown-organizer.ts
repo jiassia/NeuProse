@@ -16,6 +16,7 @@ function pathInput(input: string, empty = false) {
   if (typeof input !== 'string' || !input || input.length > 1024) throw new Error('Choose a project-relative path.')
   const path = input.replaceAll('\\', '/')
   if (path.split('/').some(part => !part || part.length > 150 || part.startsWith('.') || part.startsWith('~$') ||
+      // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
       /[<>:"|?*\x00-\x1f]/.test(part) || /[. ]$/.test(part) ||
       /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(part)))
     throw new Error('Invalid Markdown project path: ' + path)
@@ -158,7 +159,7 @@ export function createHomeMarkdownOrganizer(isRoot: (path: string) => boolean) {
         for (const file of files) {
           try {
             const checked = await verifyUndo(prepared.root, [file])
-            if (readStatus(checked[0]!.actual)?.ctimeNs !== checked[0]!.ctimeNs) throw new Error('Output changed.')
+            if (readStatus(checked[0]!.actual)?.ctimeNs !== checked[0]!.ctimeNs) throw new Error('Output changed.', { cause: error })
             unlinkSync(file.actual)
           } catch { left.push(file.path) }
         }

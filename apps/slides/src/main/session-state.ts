@@ -22,7 +22,7 @@ import { createSystemFontMetrics, resetFontRegistry } from './fonts'
 import { tiffToPng } from './tiff-decode'
 import { neutralizeJpegOrientation } from './jpeg-orientation'
 import { displayMime } from './media-mime'
-import type { NativeDraftPreview, SlideUpdate } from '../shared/ipc'
+import type { NativeDraftPreview, ResearchDemoGuidePages, SlideEvidenceStatus, SlideUpdate } from '../shared/ipc'
 import type { NativeDraftPreviewState } from './native-draft-preview'
 
 export interface RuntimePaths {
@@ -30,6 +30,8 @@ export interface RuntimePaths {
   rendererDevUrl?: string | undefined
   rendererFilePath?: string | undefined
 
+  openEvidence?: (deckPath: string, source: import('@neuprose/pipelines/slides').ResearchLocation, sender: WebContents) => Promise<SlideEvidenceStatus>
+  researchDemoGuide?: (deckPath: string) => ResearchDemoGuidePages | null
   openGeneratedPath?: (path: string) => boolean
 }
 
@@ -43,6 +45,8 @@ export function configureSlidesRuntime(paths: RuntimePaths): void {
   runtime.preloadPath = paths.preloadPath
   runtime.rendererDevUrl = paths.rendererDevUrl
   runtime.rendererFilePath = paths.rendererFilePath
+  runtime.openEvidence = paths.openEvidence
+  runtime.researchDemoGuide = paths.researchDemoGuide
   runtime.openGeneratedPath = paths.openGeneratedPath
 }
 
@@ -271,7 +275,7 @@ function queueNativeDraftPreview(
     const pending = session.nativeDraftPreviewBroadcast
     session.nativeDraftPreviewBroadcast = undefined
     if (!pending) return
-    let current = true
+    let current: boolean
     try {
       current = pending.isCurrent?.() ?? true
     } catch {

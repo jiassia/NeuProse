@@ -1,15 +1,33 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown, Shield, ShieldAlert, ShieldCheck } from 'lucide-react'
-import type { Lang } from '@neuprose/i18n'
+import { MenuPopover, type MenuLeafItem } from '../menu'
+import { Check, ChevronDown, FileText, Folder, Shield, ShieldAlert, ShieldCheck, Star } from 'lucide-react'
+import { ribbonCommonEn, ribbonCommonZh, ribbonCommonzhTW, type Lang } from '@neuprose/i18n'
+import { extensionManagerLabels } from '../i18n/strings-extension-manager'
 import { PanelIcon } from './panel-icons'
-import { AiV3ToolPalette } from './AiV3ToolPalette'
+import { AiV3ToolPalette, type PaletteKeys } from './AiV3ToolPalette'
 import { usePromptPrediction } from '../inline-completion'
 import { tV3Panel } from './i18n/strings-panel'
 import type { AiV3PanelProps, DocumentKind, QuotedMessageItem } from './types'
 
+// Read only the token up to the caret. Text to its right belongs to the draft.
+function slashAtCaret(input: HTMLTextAreaElement) {
+  const { value, selectionStart: caret, selectionEnd } = input
+  if (caret !== selectionEnd) return null
+  const match = /(?:^|\s)([/／])([^\s/／]*)$/u.exec(value.slice(0, caret))
+  if (!match) return null
+  const query = match[2]!
+  const start = caret - query.length - 1
+  return { input, value, caret, query, draft: value.slice(0, start) + value.slice(caret) }
+}
+
 export interface AiV3ComposerProps {
+  readonly onOpenScope?: ((button: HTMLButtonElement) => void) | undefined
+  readonly heading?: string | undefined
+  readonly placeholder?: string | undefined
+  readonly starters?: React.ReactNode
   readonly fileRail?: React.ReactNode
+  readonly attachmentPrompt?: string | undefined
 
   readonly prompt: string
 
@@ -18,9 +36,11 @@ export interface AiV3ComposerProps {
   readonly onSend: AiV3PanelProps['onSend']
 
   readonly onStop?: (() => void) | undefined
+  readonly stopping?: boolean
 
   readonly busy: boolean
   readonly disabled?: boolean | undefined
+  readonly scopeName?: string | undefined
   readonly editTarget?: AiV3PanelProps['editTarget']
   readonly activeEditTarget?: AiV3PanelProps['activeEditTarget']
   /** Shown instead of the "no edit target" line while a folder conversation has no explicit target. */
@@ -58,7 +78,6 @@ export interface AiV3ComposerProps {
   readonly promptScopeKey?: string | undefined
 }
 
-const MAX_INPUT_HEIGHT = 156
 
 function Chip({
   icon,
@@ -117,147 +136,75 @@ function QuoteCard({
   )
 }
 
+const fileLabels = {
+  zh: ribbonCommonZh.ribbonTabFile,
+  'zh-TW': ribbonCommonzhTW.ribbonTabFile,
+  en: ribbonCommonEn.ribbonTabFile,
+} satisfies Record<Lang, string>
+
 function AddMenu({
+  lang,
   onPickAttachments,
   onPickDirectory,
   onOpenSkillsModal,
   onOpenTools,
 }: {
+  readonly lang: Lang
   readonly onPickAttachments?: (() => void) | undefined
   readonly onPickDirectory?: (() => void) | undefined
   readonly onOpenSkillsModal?: (() => void) | undefined
   readonly onOpenTools?: (() => void) | undefined
 }) {
-  const [open, setOpen] = useState(false)
-  const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({})
-  const rootRef = useRef<HTMLDivElement>(null)
-  const triggerRef = useRef<HTMLButtonElement>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
-
-  const updateMenuPosition = useCallback(() => {
-    const rect = triggerRef.current?.getBoundingClientRect()
-    if (!rect) return
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - 248))
-    const bottom = Math.max(8, window.innerHeight - rect.top + 8)
-    setMenuStyle({ left, bottom })
-  }, [])
-
-  useEffect(() => {
-    if (!open) return
-    updateMenuPosition()
-    const dismiss = (event: PointerEvent) => {
-      const target = event.target as Node
-      if (!rootRef.current?.contains(target) && !menuRef.current?.contains(target)) {
-        setOpen(false)
-      }
-    }
-    const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        setOpen(false)
-        triggerRef.current?.focus()
-      }
-    }
-    document.addEventListener('pointerdown', dismiss)
-    document.addEventListener('keydown', key)
-    window.addEventListener('resize', updateMenuPosition)
-    return () => {
-      document.removeEventListener('pointerdown', dismiss)
-      document.removeEventListener('keydown', key)
-      window.removeEventListener('resize', updateMenuPosition)
-    }
-  }, [open, updateMenuPosition])
-  const items = [
-    onOpenTools && { icon: 'terminal' as const, label: '快捷工具…', run: onOpenTools, testId: 'agent-add-tools' },
-    onPickAttachments && { icon: 'paperclip' as const, label: '添加文件…', run: onPickAttachments, testId: 'agent-add-attachment' },
-    onPickDirectory && { icon: 'folder' as const, label: '添加文件夹…', run: onPickDirectory, testId: 'agent-add-folder' },
-    onOpenSkillsModal && { icon: 'sparkles' as const, label: '使用技能…', run: onOpenSkillsModal, testId: 'agent-add-skill' },
-  ].filter(Boolean) as { icon: 'paperclip' | 'folder' | 'sparkles' | 'terminal'; label: string; run: () => void; testId: string }[]
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
+  const initialFocus = useRef<'first' | 'last' | undefined>(undefined)
+  const close = () => setAnchor(null)
+  const { tools, skillItem } = React.useMemo(() => extensionManagerLabels(lang), [lang])
+  const items: MenuLeafItem[] = []
+  const add = (id: string, icon: React.ComponentProps<typeof PanelIcon>['name'], label: string, compactLabel: string, run?: () => void) => {
+    if (run) items.push({ id, testId: 'agent-add-' + id, label, compactLabel, icon: <PanelIcon name={icon} size={16} />, onSelect: run })
+  }
+  add('attachment', 'paperclip', tV3Panel(lang, 'agentFile'), fileLabels[lang], onPickAttachments)
+  add('folder', 'folder', tV3Panel(lang, 'agentDirectory'), tV3Panel(lang, 'folderHeader'), onPickDirectory)
+  add('tools', 'terminal', tV3Panel(lang, 'agentTools'), tools, onOpenTools)
+  add('skill', 'sparkles', tV3Panel(lang, 'agentSkill'), skillItem, onOpenSkillsModal)
   if (!items.length) return null
+  const label = tV3Panel(lang, 'agentAdd')
   return (
-    <div className="asp-menu-anchor" ref={rootRef}>
+    <div className="asp-menu-anchor">
       <button
-        ref={triggerRef}
         type="button"
         className="asp-tool-btn"
-        aria-label="添加"
-        title="快捷工具、文件、文件夹或技能"
+        aria-label={label}
+        title={label}
         aria-haspopup="menu"
-        aria-expanded={open}
+        aria-expanded={!!anchor}
         data-testid="agent-add-menu"
-        onClick={() => {
-          if (!open) updateMenuPosition()
-          setOpen((v) => !v)
+        onClick={event => {
+          initialFocus.current = event.detail === 0 ? 'first' : undefined
+          setAnchor(anchor ? null : event.currentTarget)
         }}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-            event.preventDefault()
-            updateMenuPosition()
-            setOpen(true)
-            requestAnimationFrame(() => {
-              const menuButtons = Array.from(
-                menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [],
-              )
-              const target = event.key === 'ArrowUp' ? menuButtons[menuButtons.length - 1] : menuButtons[0]
-              target?.focus()
-            })
-          }
+        onKeyDown={event => {
+          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+          event.preventDefault()
+          initialFocus.current = event.key === 'ArrowUp' ? 'last' : 'first'
+          setAnchor(event.currentTarget)
         }}
       >
-        <PanelIcon name="plus" size={16} />
+        <PanelIcon name="plus" size={18} />
       </button>
-      {open &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            ref={menuRef}
-            className="asp-menu asp-menu-up asp-menu-portal"
-            role="menu"
-            aria-label="添加"
-            style={menuStyle}
-            onKeyDown={(event) => {
-              if (
-                event.key !== 'ArrowDown' &&
-                event.key !== 'ArrowUp' &&
-                event.key !== 'Home' &&
-                event.key !== 'End'
-              )
-                return
-              event.preventDefault()
-              const buttons = Array.from(
-                event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-              )
-              if (!buttons.length) return
-              const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
-              const next =
-                event.key === 'Home'
-                  ? 0
-                  : event.key === 'End'
-                    ? buttons.length - 1
-                    : (current + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) %
-                      buttons.length
-              buttons[next]?.focus()
-            }}
-          >
-            {items.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                role="menuitem"
-                className="asp-menu-item"
-                data-testid={item.testId}
-                onClick={() => {
-                  setOpen(false)
-                  item.run()
-                }}
-              >
-                <PanelIcon name={item.icon} size={15} />
-                <span>{item.label}</span>
-              </button>
-            ))}
-          </div>,
-          document.body,
-        )}
+      {typeof document !== 'undefined' && createPortal(
+        <MenuPopover
+          open={!!anchor}
+          anchorEl={anchor}
+          avoidOverlap={anchor?.closest<HTMLElement>('.asp-composer-card')}
+          initialFocus={initialFocus.current}
+          className="asp-add-menu"
+          ariaLabel={label}
+          items={items}
+          onClose={close}
+        />,
+        document.body,
+      )}
     </div>
   )
 }
@@ -274,7 +221,6 @@ function CommandModeDropdown({
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
-  const isZh = lang === 'zh' || lang === 'zh-TW'
 
   useEffect(() => {
     if (!open) return
@@ -304,35 +250,29 @@ function CommandModeDropdown({
     {
       value: 'ask',
       label: tV3Panel(lang, 'commandModeAsk'),
-      desc: isZh ? '执行命令前先确认，在沙箱内运行' : 'Confirm before running commands (sandboxed)',
+      desc: tV3Panel(lang, 'agentAskRule'),
     },
     {
       value: 'auto',
       label: tV3Panel(lang, 'commandModeAuto'),
-      desc: isZh ? '沙箱内自动运行，省心安全（推荐）' : 'Run commands automatically in sandbox',
+      desc: tV3Panel(lang, 'agentAutoRule'),
     },
     {
       value: 'full',
       label: tV3Panel(lang, 'commandModeFull'),
-      desc: isZh ? '不受沙箱限制，仅用于可信任务' : 'Unrestricted access — trusted tasks only',
+      desc: tV3Panel(lang, 'agentFullRule'),
     },
   ]
 
-  const currentLabel =
-    mode === 'full'
-      ? tV3Panel(lang, 'commandModeFull')
-      : mode === 'ask'
-        ? tV3Panel(lang, 'commandModeAsk')
-        : tV3Panel(lang, 'commandModeAuto')
-
+  const currentLabel = options.find(option => option.value === mode)!.label
   const currentTip = tV3Panel(
     lang,
     mode === 'full' ? 'commandModeTipFull' : mode === 'ask' ? 'commandModeTipAsk' : 'commandModeTipAuto',
   )
 
   const interactive = Boolean(onChange)
-  const modeMenuTitle = isZh ? '执行审批模式' : 'Execution approval'
-  const modeAriaLabel = isZh ? `${modeMenuTitle}：${currentLabel}` : `${modeMenuTitle}: ${currentLabel}`
+  const modeMenuTitle = tV3Panel(lang, 'agentApproval')
+  const modeAriaLabel = modeMenuTitle + (lang === 'en' ? ': ' : '：') + currentLabel
 
   const renderModeIcon = (value: 'ask' | 'auto' | 'full', size = 13) => {
     if (value === 'full') return <ShieldAlert size={size} strokeWidth={1.75} aria-hidden="true" />
@@ -395,7 +335,7 @@ function CommandModeDropdown({
         <div
           className="asp-menu asp-menu-up asp-mode-menu"
           role="menu"
-          aria-label={isZh ? '选择命令审批方式' : 'Select command approval mode'}
+          aria-label={tV3Panel(lang, 'agentChooseApproval')}
           onKeyDown={(event) => {
             if (
               event.key !== 'ArrowDown' &&
@@ -456,13 +396,60 @@ function CommandModeDropdown({
   )
 }
 
+type SurfaceProps = { centered: boolean; children: React.ReactNode }
+
+// Capture only a change of placement, before React changes the surrounding
+// layout. A second move starts at the visible position of the first one.
+class ComposerSurface extends React.Component<SurfaceProps, {}, DOMRect | null> {
+  private readonly card = React.createRef<HTMLDivElement>()
+  private move?: Animation
+
+  getSnapshotBeforeUpdate(previous: SurfaceProps) {
+    const el = this.card.current
+    if (previous.centered === this.props.centered || !el?.animate ||
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return null
+    return el.getBoundingClientRect()
+  }
+
+  componentDidUpdate(previous: SurfaceProps, _state: unknown, before?: DOMRect | null) {
+    if (previous.centered === this.props.centered) return
+    this.move?.cancel()
+    const el = this.card.current
+    if (!el || !before?.width) return
+    const after = el.getBoundingClientRect()
+    if (!after.width) return
+    const dx = (before.left + before.right - after.left - after.right) / 2
+    const dy = before.top - after.top
+    if (Math.abs(dx) + Math.abs(dy) < 1) return
+    const style = getComputedStyle(el)
+    const duration = parseFloat(style.getPropertyValue('--as-motion-sheet'))
+    if (!(duration > 0)) return
+    this.move = el.animate(
+      [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
+      { duration, easing: style.getPropertyValue('--as-ease-out').trim() || 'ease-out' },
+    )
+  }
+
+  componentWillUnmount() { this.move?.cancel() }
+
+  render() {
+    return <div className="ai-v3-composer-shell asp-composer-card" ref={this.card}>{this.props.children}</div>
+  }
+}
+
 export function AiV3Composer({
+  onOpenScope,
+  heading,
+  placeholder,
+  starters,
   prompt,
   onPromptChange,
   onSend,
   onStop,
+  stopping = false,
   busy,
   disabled = false,
+  scopeName,
   editTarget,
   activeEditTarget,
   workspaceScopeLabel,
@@ -471,6 +458,7 @@ export function AiV3Composer({
   onDismissQuotedMessage,
   attachments = [],
   fileRail,
+  attachmentPrompt,
   onPickAttachments,
   onPickDirectory,
   onRemoveAttachment,
@@ -487,72 +475,104 @@ export function AiV3Composer({
   promptScopeKey,
 }: AiV3ComposerProps): React.JSX.Element {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
-  const [palette, setPalette] = useState<{ query: string } | null>(null)
-  const openPalette = onListTools ? (query = '') => setPalette({ query }) : undefined
+  const composing = useRef(false)
+  const paletteKeys = useRef<PaletteKeys>(null)
+  const [buttonOpen, setButtonOpen] = useState(false)
+  const [slash, setSlash] = useState<ReturnType<typeof slashAtCaret>>(null)
+  // Keep the current list mounted while an IME edits provisional text.
+  const inline = slash?.value === prompt || composing.current ? slash : null
+  const closePalette = () => {
+    setSlash(null)
+    setButtonOpen(false)
+  }
+  const openPalette = onListTools ? () => {
+    setSlash(null)
+    setButtonOpen(true)
+  } : undefined
+  const previousScope = useRef(promptScopeKey)
+  useEffect(() => {
+    // The first conversation id can arrive after the user has already typed "/".
+    if (previousScope.current && previousScope.current !== promptScopeKey) closePalette()
+    previousScope.current = promptScopeKey
+  }, [promptScopeKey])
+  useEffect(() => {
+    if (slash && slash.value !== prompt && !composing.current) setSlash(null)
+  }, [prompt, slash])
   usePromptPrediction({
     ref: textareaRef,
-    blocked: busy || disabled || palette !== null,
+    blocked: busy || disabled || buttonOpen || !!slash,
     scopeKey: `agent:${promptScopeKey ?? ''}`,
   })
 
-  useEffect(() => {
-    const el = textareaRef.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, MAX_INPUT_HEIGHT)}px`
-  }, [prompt])
-
-  const canSend = !disabled && Boolean(prompt.trim())
+  const trimmed = prompt.trim() || attachmentPrompt || ''
+  const bareSlash = /(?:^|\s)[/／]\s*$/u.test(prompt)
+  const canSend = !disabled && !inline && !bareSlash && Boolean(trimmed)
   // The task model (writing vs long-form planning) is matched automatically per run in useAgentRuntime.send.
-  const submit = (text: string) => onSend(text)
   const send = () => {
-    if (canSend) submit(prompt.trim())
+    if (canSend && !composing.current) onSend(trimmed)
   }
   const focusInput = () => textareaRef.current?.focus()
+  const scope = editTarget
+    ? tV3Panel(lang, 'agentTarget', { name: editTarget.title })
+    : workspaceScopeLabel ?? scopeName ?? tV3Panel(lang, 'agentNoTarget')
+  const ScopeIcon = editTarget || documentKind !== 'workspace' ? FileText : workspaceScopeLabel ? Folder : Star
+  const scopeLabel = <>
+    <ScopeIcon size={13} aria-hidden="true" />
+    <span title={scope}>{scope}</span>
+  </>
+  const sendLabel = tV3Panel(lang, busy ? 'agentSendMore' : 'agentSend')
 
   return (
     <div className="ai-v3-composer asp-composer">
-      {palette && onListTools && (
+      {heading && <h2 className="asp-heading">{heading}</h2>}
+      {(buttonOpen || inline) && createPortal(
         <AiV3ToolPalette
+          key={promptScopeKey}
           documentKind={documentKind}
+          lang={lang}
+          inline={inline}
+          keysRef={paletteKeys}
           loadTools={onListTools}
-          initialQuery={palette.query}
-          onInvoke={submit}
+          onDismiss={closePalette}
+          onInvoke={onSend}
           onCreateTool={
             onOpenExtensions
               ? () => {
-                  setPalette(null)
+                  closePalette()
                   onOpenExtensions()
                 }
               : undefined
           }
-          onClose={(restoreQuery) => {
-            setPalette(null)
-            if (restoreQuery !== undefined && !prompt) onPromptChange(`/${restoreQuery}`)
-            requestAnimationFrame(() => focusInput())
+          onClose={() => {
+            closePalette()
+            focusInput()
           }}
-        />
+        />,
+        textareaRef.current?.closest('.asp-panel') ?? document.body,
       )}
-      {editTarget !== undefined && (
-        <div
-          className={`ai-v3-composer-target${!editTarget && workspaceScopeLabel ? ' is-workspace-scope' : ''}`}
-          aria-live="polite"
-        >
-          <span title={editTarget?.title ?? workspaceScopeLabel}>
-            {editTarget
-              ? `本轮编辑：${editTarget.title}`
-              : (workspaceScopeLabel ?? '未选定编辑目标')}
-          </span>
-          {activeEditTarget && activeEditTarget.documentId !== editTarget?.documentId && (
-            <span title={activeEditTarget.title}>运行中的编辑目标：{activeEditTarget.title}</span>
-          )}
-        </div>
-      )}
-      <div className="ai-v3-composer-shell asp-composer-card">
+      <ComposerSurface centered={Boolean(heading)}>
+        {(scopeName || editTarget !== undefined || commandMode) && (
+          <div className="asp-context-row">
+            {onOpenScope ? (
+              <button type="button" className="ai-v3-composer-target" data-testid="agent-scope"
+                title={tV3Panel(lang, 'agentScope')} aria-haspopup="dialog"
+                onClick={event => onOpenScope(event.currentTarget)}>
+                {scopeLabel}
+                <ChevronDown size={12} aria-hidden="true" />
+              </button>
+            ) : <div className="ai-v3-composer-target" aria-live="polite">{scopeLabel}</div>}
+            {commandMode && <CommandModeDropdown mode={commandMode} lang={lang} onChange={onChangeCommandMode} />}
+          </div>
+        )}
+        {activeEditTarget && activeEditTarget.documentId !== editTarget?.documentId && (
+          <div className="asp-running-target" title={activeEditTarget.title}>
+            {tV3Panel(lang, 'agentRunningTarget', { name: activeEditTarget.title })}
+          </div>
+        )}
         {scopeQuote && (
           <QuoteCard
             label={scopeQuote.label}
-            dismissLabel="清除选区引用"
+            dismissLabel={tV3Panel(lang, 'agentClearSelection')}
             onDismiss={
               scopeQuote.onDismiss
                 ? () => {
@@ -563,11 +583,11 @@ export function AiV3Composer({
             }
           >
             {scopeQuote.preview != null ? (
-              <div className="ai-v3-composer-quote-preview asp-quote-body" role="region" aria-label="引用内容预览" tabIndex={0}>
+              <div className="ai-v3-composer-quote-preview asp-quote-body" role="region" aria-label={tV3Panel(lang, 'agentQuotePreview')} tabIndex={0}>
                 {scopeQuote.preview}
               </div>
             ) : scopeQuote.excerpt ? (
-              <div className="ai-v3-composer-quote-excerpt asp-quote-body" role="region" aria-label="引用内容" tabIndex={0}>
+              <div className="ai-v3-composer-quote-excerpt asp-quote-body" role="region" aria-label={tV3Panel(lang, 'agentQuoteBody')} tabIndex={0}>
                 {scopeQuote.excerpt}
               </div>
             ) : null}
@@ -576,8 +596,8 @@ export function AiV3Composer({
 
         {quotedMessage && (
           <QuoteCard
-            label={`引用 · ${quotedMessage.label}`}
-            dismissLabel="清除消息引用"
+            label={tV3Panel(lang, 'agentQuote', { name: quotedMessage.label })}
+            dismissLabel={tV3Panel(lang, 'agentClearMessage')}
             onDismiss={
               onDismissQuotedMessage
                 ? () => {
@@ -587,7 +607,7 @@ export function AiV3Composer({
                 : undefined
             }
           >
-            <div className="ai-v3-composer-quote-excerpt asp-quote-body" role="region" aria-label="引用消息内容" tabIndex={0}>
+            <div className="ai-v3-composer-quote-excerpt asp-quote-body" role="region" aria-label={tV3Panel(lang, 'agentQuoteMessage')} tabIndex={0}>
               {quotedMessage.excerpt}
             </div>
           </QuoteCard>
@@ -600,7 +620,7 @@ export function AiV3Composer({
                 key={`att-${idx}`}
                 icon="paperclip"
                 label={att.name}
-                removeLabel={`移除附件 ${att.name}`}
+                removeLabel={tV3Panel(lang, 'agentRemoveFile', { name: att.name })}
                 onRemove={onRemoveAttachment ? () => onRemoveAttachment(idx) : undefined}
               />
             ))}
@@ -610,82 +630,114 @@ export function AiV3Composer({
                 icon="sparkles"
                 label={sk.name}
                 className="ai-v3-skill-chip is-skill"
-                removeLabel={`移除技能 ${sk.name}`}
+                removeLabel={tV3Panel(lang, 'agentRemoveSkill', { name: sk.name })}
                 onRemove={onRemoveSkill ? () => onRemoveSkill(sk.id) : undefined}
               />
             ))}
           </div>
         )}
 
+        {fileRail}
         <textarea
           ref={textareaRef}
           className="ai-v3-textarea asp-input"
-          aria-label="输入指令"
-          placeholder={busy ? '补充要求，Agent 会在当前任务中采纳' : '描述你想完成的工作'}
+          data-menu-input=""
+          aria-label={tV3Panel(lang, 'agentInput')}
+          aria-keyshortcuts="Enter"
+          placeholder={attachmentPrompt ?? placeholder ?? tV3Panel(lang, busy ? 'agentFollow' : 'agentPlaceholder')}
           value={prompt}
+          onCompositionStart={() => { composing.current = true }}
+          onCompositionEnd={event => {
+            composing.current = false
+            setSlash(slashAtCaret(event.currentTarget))
+          }}
+          onSelect={event => {
+            if (!inline || composing.current) return
+            const input = event.currentTarget
+            if (input.value === inline.value && (input.selectionStart !== inline.caret || input.selectionEnd !== inline.caret))
+              setSlash(slashAtCaret(input))
+          }}
+          onBlur={() => { composing.current = false }}
           onChange={(e) => {
-
-            if (openPalette && !prompt && e.target.value === '/') {
-              openPalette()
-              return
+            const input = e.currentTarget
+            const event = e.nativeEvent as InputEvent
+            const firstInsert = !prompt && !composing.current && !event.isComposing
+            // Chromium can leave the caret at zero if typing starts while
+            // the dock is opening. Only repair a fresh, complete insertion.
+            if (firstInsert && input.value && event.inputType === 'insertText' &&
+                event.data === input.value && input.selectionEnd === 0) {
+              input.setSelectionRange(input.value.length, input.value.length)
             }
-            onPromptChange(e.target.value)
+            onPromptChange(input.value)
+            if (!composing.current && !event.isComposing) setSlash(slashAtCaret(input))
           }}
           onKeyDown={(e) => {
-            // Alt+Enter may be the suggestion accept key; an accepted suggestion is already defaultPrevented.
-            if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.defaultPrevented && !e.nativeEvent.isComposing) {
+            if (composing.current || e.nativeEvent.isComposing || e.keyCode === 229 || e.defaultPrevented) return
+            if (inline && e.key === 'Tab') closePalette()
+            if (inline && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey &&
+                ['ArrowUp', 'ArrowDown', 'Escape', 'Enter'].includes(e.key)) {
               e.preventDefault()
-              send()
+              e.stopPropagation()
+              if (e.key !== 'Enter' || !e.repeat) paletteKeys.current?.(e.key)
+              return
+            }
+            if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
+              e.preventDefault()
+              if (e.repeat) return
+              if (bareSlash) setSlash(slashAtCaret(e.currentTarget))
+              else send()
             }
           }}
           rows={1}
         />
 
-        {fileRail}
         <div className="ai-v3-composer-toolbar asp-composer-bar">
           <div className="asp-composer-leading">
             <AddMenu
+              lang={lang}
               onPickAttachments={onPickAttachments}
               onPickDirectory={onPickDirectory}
               onOpenSkillsModal={onOpenSkillsModal}
               onOpenTools={openPalette}
             />
+            {onPickAttachments && (
+              <button type="button" className="asp-tool-btn asp-attach-direct" data-testid="agent-attach-direct"
+                onClick={onPickAttachments} title={tV3Panel(lang, 'agentAttachHint')} aria-label={tV3Panel(lang, 'agentFile')}>
+                <PanelIcon name="paperclip" size={17} />
+              </button>
+            )}
             {renderModelPicker && <div className="asp-model-slot">{renderModelPicker()}</div>}
           </div>
           <div className="asp-composer-trailing">
-            {commandMode && (
-              <CommandModeDropdown
-                mode={commandMode}
-                lang={lang}
-                onChange={onChangeCommandMode}
-              />
-            )}
             {busy && onStop && (
               <button
                 type="button"
                 className="ai-v3-send-stop-btn stop asp-round-btn is-stop"
                 onClick={onStop}
-                title="停止任务"
-                aria-label="停止任务"
+                disabled={stopping}
+                aria-busy={stopping}
+                title={tV3Panel(lang, stopping ? 'agentStateStopping' : 'agentStop')}
+                aria-label={tV3Panel(lang, stopping ? 'agentStateStopping' : 'agentStop')}
                 data-testid="agent-stop"
               >
                 <PanelIcon name="stop" size={14} />
               </button>
             )}
-            <button
+            {(!busy || !onStop || trimmed) && <button
               type="button"
               className="ai-v3-send-stop-btn send asp-round-btn is-send"
               data-testid="agent-send"
               onClick={send}
               disabled={!canSend}
-              title={busy ? '发送补充要求' : '发送（Enter）'}
-              aria-label={busy ? '发送补充要求' : '发送指令'}
+              title={busy ? sendLabel : tV3Panel(lang, 'agentKeys')}
+              aria-label={sendLabel}
             >
-              <PanelIcon name="arrow-up" size={16} />
-            </button>
+              <PanelIcon name="arrow-up" size={19} />
+            </button>}
           </div>
         </div>
-      </div>
+      </ComposerSurface>
+      {starters}
     </div>
   )
 }

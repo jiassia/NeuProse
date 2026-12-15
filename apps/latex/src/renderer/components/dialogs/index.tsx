@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import type { Lang } from '@neuprose/i18n'
-import { Dropdown } from '@neuprose/ui'
+import { ComboBox, Dropdown } from '@neuprose/ui'
 import { LATEX_TEMPLATES } from '../../templates'
 import type { LatexTemplate } from '../../templates'
 import { labelsFor } from './dialog-strings'
@@ -184,7 +184,6 @@ export function FigureWizardModal({ lang, onClose, onInsert, paths = [], onImpor
   paths?: readonly string[]; onImport?: () => Promise<string | null>
 }) {
   const labels = labelsFor(lang)
-  const pathList = useId()
   const [path, setPath] = useState('')
   const [width, setWidth] = useState('80')
   const [caption, setCaption] = useState('')
@@ -214,9 +213,9 @@ export function FigureWizardModal({ lang, onClose, onInsert, paths = [], onImpor
       <div className="latex-dialog__body">
         <p>{labels.figureHelp}</p>
         <div className="latex-dialog__row latex-dialog__path-row">
-          <label className="latex-dialog__field">{labels.figurePath}<input data-dialog-initial required value={path} list={images.length ? pathList : undefined}
-            placeholder="figures/example.png" onChange={event => setPath(event.target.value)} /></label>
-          {images.length > 0 && <datalist id={pathList}>{images.map(item => <option key={item} value={item} />)}</datalist>}
+          <label className="latex-dialog__field">{labels.figurePath}<ComboBox data-dialog-initial required
+            aria-label={labels.figurePath} value={path} suggestions={images}
+            placeholder="figures/example.png" onValueChange={setPath} /></label>
           {onImport && <button type="button" onClick={() => { void importImage() }} disabled={importing}>{importing ? labels.importing : labels.importImage}</button>}
         </div>
         <label className="latex-dialog__field">{labels.figureWidth}<input type="number" min={1} max={100} required value={width} onChange={event => setWidth(event.target.value)} /></label>

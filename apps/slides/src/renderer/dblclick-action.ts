@@ -6,6 +6,7 @@ export type DblClickAction =
   | { kind: 'enterGroup' }
   | { kind: 'editCell' }
   | { kind: 'playMedia' }
+  | { kind: 'editChart' }
   | { kind: 'openTab'; tab: ContextTab }
 
 export interface DblClickContext {
@@ -23,6 +24,7 @@ export function dblClickActionFor(node: RenderNode, ctx: DblClickContext): DblCl
   if (!ctx.insideGroup) {
     if (node.type === 'group' && ctx.canEnterGroup) return { kind: 'enterGroup' }
     if (node.type === 'table' && ctx.hitCell) return { kind: 'editCell' }
+    if (node.type === 'chart') return { kind: 'editChart' }
     if (node.type === 'picture' && node.media && ctx.canPlayMedia) return { kind: 'playMedia' }
   }
   const tab = contextualTabFor(node)

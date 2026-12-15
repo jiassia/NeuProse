@@ -15,7 +15,6 @@ import type { AgentWorkspaceGuard } from '../../../../packages/electron-utils/sr
 import type { AccessPolicy, AccessRight } from './agent-access-policy'
 import { atomicCopyFile } from './atomic-write'
 import { renameStaysInApp } from './app-routing'
-import { isInsideRoot } from './folder-tree'
 import { pageRecentPaths } from './recent-files'
 import { isValidRawRenameName } from './rename-validation'
 import { duplicateDocumentFile } from './tab-duplicate'

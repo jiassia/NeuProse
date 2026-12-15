@@ -11,6 +11,7 @@ import {
   insertBlankSlide,
   matchesElementRef,
   openPptx,
+  reserveTemplateSlides,
   savePptx,
   setSlideNotes,
   setSlideSize,
@@ -581,18 +582,25 @@ export function createNativePresentationHost(
             )
         }
       }
+      const configuredDeps = options.compilerDeps?.(context, input.scene) ?? {}
       let baseBytes: Uint8Array = previous.bytes
       let slideMap = previous.native.slideMap
       if (!previous.native.scene) {
-        const reserved = await openPptx(await createBlankPptx())
-        setSlideSize(
-          reserved,
-          Math.round(scene.canvas.width * 12700),
-          Math.round(scene.canvas.height * 12700),
-        )
-        while (reserved.deck.slides.length < scene.slides.length) {
-          if (!insertBlankSlide(reserved, reserved.deck.slides.length - 1))
-            throw new Error('NATIVE_COMPILE_FAILED: cannot reserve generated page slots')
+        const template = configuredDeps.templateBytes
+        const reserved = await openPptx(template ?? await createBlankPptx())
+        if (template) {
+          if (!reserveTemplateSlides(reserved, scene.slides.length))
+            throw new Error('NATIVE_COMPILE_FAILED: cannot reserve template page slots')
+        } else {
+          setSlideSize(
+            reserved,
+            Math.round(scene.canvas.width * 12700),
+            Math.round(scene.canvas.height * 12700),
+          )
+          while (reserved.deck.slides.length < scene.slides.length) {
+            if (!insertBlankSlide(reserved, reserved.deck.slides.length - 1))
+              throw new Error('NATIVE_COMPILE_FAILED: cannot reserve generated page slots')
+          }
         }
         baseBytes = await savePptx(reserved)
         slideMap = Object.fromEntries(
@@ -602,7 +610,6 @@ export function createNativePresentationHost(
           ]),
         )
       }
-      const configuredDeps = options.compilerDeps?.(context, input.scene) ?? {}
       const usedAssets = new Set(
         scene.slides.filter((page) => selected.has(page.id)).flatMap((page) =>
           page.elements.flatMap((element) => (element.type === 'image' ? [element.assetRef] : [])),
@@ -992,8 +999,12 @@ export function createNativePresentationHost(
       for (const [index, slideId] of staged.native.slideIds.entries())
         if (!visibleIds.includes(slideId)) {
           const slide = immutable.deck.slides[index]!
+          const generated = staged.native.objectMap.filter((item) => item.slideId === slideId)
           for (const element of [...slide.elements])
-            if (!deleteElement(immutable, slide, element.id))
+            if (
+              generated.some((item) => matchesElementRef(element, item.nativeId)) &&
+              !deleteElement(immutable, slide, element.id)
+            )
               throw new Error('NATIVE_COMPILE_FAILED: cannot prepare a generation placeholder')
           setSlideNotes(immutable, index, '')
         }

@@ -1,0 +1,15 @@
+NeuProse Lab Meeting Demo
+
+paper.pdf is the publisher's version of:
+Wilson G, Bryan J, Cranston K, Kitzes J, Nederbragt L, Teal TK (2017).
+Good enough practices in scientific computing. PLOS Computational Biology 13(6): e1005510.
+https://doi.org/10.1371/journal.pcbi.1005510
+Copyright © 2017 Wilson et al. Creative Commons Attribution 4.0 International.
+https://creativecommons.org/licenses/by/4.0/
+Publisher PDF: https://journals.plos.org/ploscompbiol/article/file?id=10.1371/journal.pcbi.1005510&type=printable
+PDF SHA-256: ed60d4b71c36d650757c7adfe1d52afb5b6b125b7b747f74f79d5ad80e94c017
+
+Slide 3 crops Figure 1 from physical page 5 at 288 DPI. The figure is reproduced in full and the surrounding page is omitted. The Excel workbook transcribes its six illustrative values, without rounding or unit conversion. The chart and table on slide 4 use that transcription.
+
+The Word note, its illustration and relative-difference check, the lab template, and the slide design are original NeuProse demo materials. The check is an illustration of reproducible data handling based on the paper's example values. The original NeuProse materials follow the repository license.
+https://github.com/jiassia/NeuProse/blob/main/LICENSE

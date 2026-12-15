@@ -34,7 +34,7 @@ export function useSpringValue(target: number, options?: SpringOptions): number 
     }
     spring.setTarget(target)
     if (spring.settled) {
-      setValue(spring.value)
+      setValue(spring.snap())
       return
     }
 
@@ -53,27 +53,17 @@ export function useSpringValue(target: number, options?: SpringOptions): number 
     return () => cancelAnimationFrame(rafId)
   }, [target, reduced])
 
-  return value
+  return reduced ? Math.min(options?.max ?? Infinity, Math.max(options?.min ?? -Infinity, target)) : value
 }
 
 export function useTokenPacemaker(authoritativeText: string, streaming: boolean): string {
   const reduced = useReducedMotion()
   const pacemakerRef = useRef<TokenPacemaker | null>(null)
-  const prevAuthRef = useRef<string>(authoritativeText)
+  const prevAuthRef = useRef<string | null>(null)
   const rafRef = useRef<number>(0)
   const streamingRef = useRef<boolean>(streaming && !reduced)
   streamingRef.current = streaming && !reduced
   const [displayText, setDisplayText] = useState<string>(authoritativeText)
-
-  if (!pacemakerRef.current) {
-    pacemakerRef.current = new TokenPacemaker({
-      intervalMs: 16,
-      targetLagMs: 76,
-      maxLagMs: 240,
-      reducedMotion: reduced,
-      onDisplay: (next) => setDisplayText(next),
-    })
-  }
 
   const ensureLoop = () => {
     if (!streamingRef.current || rafRef.current !== 0) return
@@ -90,49 +80,40 @@ export function useTokenPacemaker(authoritativeText: string, streaming: boolean)
   }
 
   useEffect(() => {
-    pacemakerRef.current?.setReducedMotion(reduced)
-  }, [reduced])
-
-  useEffect(() => {
-    const pm = pacemakerRef.current!
-    const now = performance.now()
     if (!streaming || reduced) {
-      if (rafRef.current !== 0) {
-        cancelAnimationFrame(rafRef.current)
-        rafRef.current = 0
-      }
-      pm.reset(authoritativeText, now)
-      prevAuthRef.current = authoritativeText
-      setDisplayText(authoritativeText)
+      if (rafRef.current !== 0) cancelAnimationFrame(rafRef.current)
+      rafRef.current = 0
+      pacemakerRef.current = null
+      prevAuthRef.current = null
       return
     }
+    const pm = pacemakerRef.current ??= new TokenPacemaker({
+      intervalMs: 32,
+      targetLagMs: 64,
+      maxLagMs: 160,
+      onDisplay: setDisplayText,
+    })
+    const now = performance.now()
     const prev = prevAuthRef.current
-    if (authoritativeText.startsWith(prev) && authoritativeText.length > prev.length) {
+    // The first chunk is already visible. Seed the pacemaker with it before appending.
+    if (prev !== null && authoritativeText.startsWith(prev) && authoritativeText.length > prev.length) {
       const delta = authoritativeText.slice(prev.length)
-      pm.append(delta, now)
-      ensureLoop()
+      if (pm.append(delta, now).pendingGraphemes) ensureLoop()
     } else if (authoritativeText !== prev) {
+      if (rafRef.current !== 0) cancelAnimationFrame(rafRef.current)
+      rafRef.current = 0
       pm.reset(authoritativeText, now)
+      if (!authoritativeText) setDisplayText(authoritativeText)
     }
     prevAuthRef.current = authoritativeText
   }, [authoritativeText, streaming, reduced])
 
-  useEffect(() => {
-    if (!streaming || reduced) {
-      if (rafRef.current !== 0) {
-        cancelAnimationFrame(rafRef.current)
-        rafRef.current = 0
-      }
-      return
-    }
-    ensureLoop()
-    return () => {
-      if (rafRef.current !== 0) {
-        cancelAnimationFrame(rafRef.current)
-        rafRef.current = 0
-      }
-    }
-  }, [streaming, reduced])
+  useEffect(() => () => {
+    if (rafRef.current !== 0) cancelAnimationFrame(rafRef.current)
+    rafRef.current = 0
+  }, [])
 
-  return streaming && !reduced ? displayText : authoritativeText
+  return streaming && !reduced && prevAuthRef.current !== null && authoritativeText.startsWith(displayText)
+    ? displayText
+    : authoritativeText
 }

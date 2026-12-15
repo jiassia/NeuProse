@@ -1949,6 +1949,12 @@ function runSyncTool(
         output: `Replaced the selected text in block ${blockIndex}: "${clipText(oldText, 200)}" → "${clipText(newText, 200)}". The rest of the block is unchanged; the new text is now selected.`,
         mutated: true,
         summary: t('aiSumReplaceSelection'),
+        data: {
+          replacementChanged: oldText !== newText,
+          ...(nodes.every(node => node.isText && node.marks.some(mark => mark.attrs.fontAscii === 'Times New Roman'))
+            ? { replacementFont: 'Times New Roman' } : {}),
+          liveEditNotice: t('aiSelectionUpdated'),
+        },
       }
     }
 

@@ -1,43 +1,26 @@
-import React, { useEffect, useState } from 'react'
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useAgentClock } from './useAgentClock'
+import { tV3Panel } from './i18n/strings-panel'
 import type { Lang } from '@neuprose/i18n'
 import { ActivityRing, PanelIcon } from './panel-icons'
 import { AiV3SubagentCard } from './AiV3SubagentCard'
 import { formatSubagentDuration, formatTokenCount } from './subagent-format'
 import {
-  sortSubagentsForDisplay,
+  subagentBucket,
   subagentDisplayName,
   summarizeSubagentGroup,
   type SubagentGroupSummary,
 } from './subagent-group'
 import type { SubagentTask } from './types'
 
-export function subagentGroupTitle(summary: SubagentGroupSummary, subs: readonly SubagentTask[]): string {
+export function subagentGroupTitle(summary: SubagentGroupSummary, subs: readonly SubagentTask[], lang: Lang = 'zh'): string {
   const { total, counts } = summary
   if (total === 1) {
-    const name = subagentDisplayName(subs[0]!)
-    const state =
-      counts.running > 0
-        ? '运行中'
-        : counts.starting > 0
-          ? '准备中'
-          : counts.failed > 0
-            ? '失败'
-            : counts.stopped > 0
-              ? '已停止'
-              : '已完成'
-    return `${name} · ${state}`
+    const key = counts.running ? 'subagentActive' : counts.starting ? 'subagentReady'
+      : counts.failed ? 'toolErrorBadge' : counts.stopped ? 'subagentStopped' : 'subagentDone'
+    return `${subagentDisplayName(subs[0]!)} · ${tV3Panel(lang, key)}`
   }
-  if (summary.state === 'running' && counts.running === 0) return `正在启动 ${total} 个子代理`
-  if (summary.state === 'completed' && counts.completed === total) return `${total} 个子代理已完成`
-
-  const parts = [
-    counts.failed ? `${counts.failed} 失败` : '',
-    counts.running ? `${counts.running} 运行中` : '',
-    counts.starting ? `${counts.starting} 准备中` : '',
-    counts.completed ? `${counts.completed} 完成` : '',
-    counts.stopped ? `${counts.stopped} 已停止` : '',
-  ].filter(Boolean)
-  return [`${total} 个子代理`, ...parts].join(' · ')
+  return tV3Panel(lang, 'subagentProgress', { done: counts.completed, total })
 }
 
 export interface AiV3SubagentGroupProps {
@@ -63,24 +46,30 @@ export function AiV3SubagentGroup({
   onOpenTranscript,
   onOpenFile,
 }: AiV3SubagentGroupProps): React.JSX.Element {
-  const [open, setOpen] = useState(false)
+  const [expanded, setExpanded] = useState<boolean>()
   const [openChild, setOpenChild] = useState<string | null>(null)
-  const [nowMs, setNowMs] = useState(() => Date.now())
-  const summary = summarizeSubagentGroup(subagents, nowMs)
-  const running = summary.state === 'running'
-
-  useEffect(() => {
-    if (!running) return
-    setNowMs(Date.now())
-    const timer = window.setInterval(() => setNowMs(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [running])
-
-  const title = subagentGroupTitle(summary, subagents)
+  const running = subagents.some(sub => {
+    const state = subagentBucket(sub)
+    return state === 'running' || state === 'starting'
+  })
+  const nowMs = useAgentClock(running)
+  const summary = useMemo(() => summarizeSubagentGroup(subagents, nowMs, lang), [subagents, nowMs, lang])
+  const open = expanded ?? (running && subagents.length > 1)
+  const title = subagentGroupTitle(summary, subagents, lang)
+  const { failed, stopped } = summary.counts
+  const stoppedText = stopped && summary.total > 1 ? `${tV3Panel(lang, 'subagentStopped')} ${stopped}` : ''
+  const progress = stoppedText ? `${title} · ${stoppedText}` : title
+  const accessible = failed && summary.total > 1 ? `${progress} · ${tV3Panel(lang, 'toolErrorBadge')} ${failed}` : progress
+  const listRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!list || !failed || openChild || list.scrollTop || list.contains(document.activeElement)) return
+    const error = list.querySelector('.status-failed, .status-interrupted')
+    if (error) list.scrollTop += Math.max(0, error.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom)
+  }, [failed, open, openChild])
   const tokens = formatTokenCount(summary.totalTokens)
   const span = summary.spanMs !== undefined ? formatSubagentDuration(summary.spanMs) : undefined
   const listId = `${groupId}-subagents`
-  const ordered = sortSubagentsForDisplay(subagents)
 
   return (
     <div
@@ -93,8 +82,8 @@ export function AiV3SubagentGroup({
         className="asp-agent-group-row"
         aria-expanded={open}
         aria-controls={listId}
-        aria-label={`${title}${span ? `，用时 ${span}` : ''}`}
-        onClick={() => setOpen((v) => !v)}
+        aria-label={span ? `${accessible} · ${tV3Panel(lang, 'subagentRunTime', { time: span })}` : accessible}
+        onClick={() => setExpanded(!open)}
       >
         <span className="asp-lead-slot" aria-hidden="true">
           <span className={`asp-lead-glyph asp-status is-${summary.state}`}>
@@ -113,17 +102,17 @@ export function AiV3SubagentGroup({
           </span>
         </span>
         <span className="asp-agent-group-text">
-          <span className={`asp-agent-group-title${running ? ' asp-shimmer' : ''}`}>{title}</span>
-          {running && summary.latest && (
+          <span className="asp-agent-group-title">{progress}</span>
+          {!open && running && summary.latest && (
             <span className="asp-agent-group-live">
-              {summary.latest.name}：{summary.latest.label}
+              {summary.latest.name} · {summary.latest.label}
             </span>
           )}
         </span>
         {summary.counts.failed > 0 && (
           <span className="ai-v3-tool-error-capsule">
             <span className="ai-v3-tool-error-dot" aria-hidden="true" />
-            <span>失败</span>
+            <span>{tV3Panel(lang, 'toolErrorBadge')} {summary.counts.failed}</span>
           </span>
         )}
         <span className="asp-metrics">
@@ -132,11 +121,11 @@ export function AiV3SubagentGroup({
         </span>
       </button>
       <span className="asp-sr-live" role="status" aria-live="polite">
-        {running ? '' : title}
+        {running && !failed ? '' : accessible}
       </span>
       {open && (
-        <div className="asp-agent-list" id={listId} role="list" data-testid="turn-inline-subagents">
-          {ordered.map((sub) => (
+        <div ref={listRef} className="asp-agent-list" id={listId} role="list" data-testid="turn-inline-subagents">
+          {subagents.map((sub) => (
             <AiV3SubagentCard
               key={sub.id}
               subagent={sub}
@@ -148,7 +137,10 @@ export function AiV3SubagentGroup({
               onOpenTranscript={onOpenTranscript}
               onOpenFile={onOpenFile}
               expanded={openChild === sub.id}
-              onToggleExpanded={() => setOpenChild((cur) => (cur === sub.id ? null : sub.id))}
+              onToggleExpanded={() => {
+                setExpanded(true)
+                setOpenChild(cur => cur === sub.id ? null : sub.id)
+              }}
             />
           ))}
         </div>

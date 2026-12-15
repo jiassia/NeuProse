@@ -88,12 +88,11 @@
   padding: 5px var(--as-space-md);
   transition:
     background-color var(--as-motion-fast) var(--as-ease-exit),
-    color var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+    color var(--as-motion-fast) var(--as-ease-exit);
 }
 
 .ai-v3-extensions .ai-v3-extensions-segmented [role='tab']:active:not(:disabled) {
-  transform: scale(0.97);
+  opacity: 0.82;
 }
 
 .ai-v3-extensions-segmented [role='tab'][aria-selected='true'] {
@@ -142,8 +141,7 @@
   font-weight: 500;
   transition:
     background var(--as-motion-fast) var(--as-ease-exit),
-    border-color var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+    border-color var(--as-motion-fast) var(--as-ease-exit);
 }
 
 .ai-v3-extensions button:where(:not(.gs-dd-btn, .gs-dd-item, [role='switch'], .as-v2-modal-close)):hover:not(:disabled) {
@@ -207,19 +205,8 @@
   flex: 1 1 200px;
 }
 
-.ai-v3-marketplace-toolbar select {
-  font: inherit;
-  font-size: var(--as-text-control);
-  background: var(--as-surface);
-  color: var(--as-text);
-  border: 1px solid var(--as-border);
-  border-radius: var(--as-radius-field);
-  padding: 6px 11px;
-}
-
-.ai-v3-marketplace-toolbar select:focus-visible {
-  outline: 2px solid var(--as-focus);
-  outline-offset: 2px;
+.ai-v3-marketplace-toolbar > .gs-dd {
+  min-width: 128px;
 }
 
 .ai-v3-extensions .ai-v3-marketplace-list {
@@ -473,7 +460,7 @@
   color: var(--as-text);
   box-shadow: var(--as-shadow-dialog);
   overflow-y: auto;
-  animation: as-pop-in var(--as-motion-sheet) var(--as-spring-sheet) both;
+  animation: as-pop-in var(--as-motion-sheet) var(--as-spring-ease) both;
 }
 
 .ai-v3-extensions-sheet-header {

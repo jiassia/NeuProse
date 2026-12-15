@@ -16,9 +16,13 @@ export function InsetSection({
   groupClassName,
   children,
 }: InsetSectionProps): React.JSX.Element {
+  const headingId = React.useId()
   return (
-    <section className={`as-v2-inset-section${className ? ` ${className}` : ''}`}>
-      {title !== undefined ? <h3 className="as-v2-inset-section-title">{title}</h3> : null}
+    <section
+      aria-labelledby={title != null ? headingId : undefined}
+      className={`as-v2-inset-section${className ? ` ${className}` : ''}`}
+    >
+      {title != null ? <h3 id={headingId} className="as-v2-inset-section-title">{title}</h3> : null}
       <div className={`as-v2-inset-group${groupClassName ? ` ${groupClassName}` : ''}`}>
         {children}
       </div>
@@ -101,7 +105,7 @@ export function InsetRow({
       {trailing !== undefined || showChevron ? (
         <div className="as-v2-inset-row-control">
           {trailing}
-          {showChevron ? <V2Icon name="chevron-right" size={14} /> : null}
+          {showChevron ? <V2Icon name="chevron-right" size={14} strokeWidth={1.8} /> : null}
         </div>
       ) : null}
     </>

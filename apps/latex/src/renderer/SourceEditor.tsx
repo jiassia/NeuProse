@@ -35,6 +35,8 @@ import {
   highlightSpecialChars,
   keymap,
   lineNumbers,
+  ViewPlugin,
+  type ViewUpdate,
 } from '@codemirror/view'
 import {
   createLatexLanguageExtensions,
@@ -97,6 +99,43 @@ const syncLine = StateField.define({
   },
   provide: (field) => EditorView.decorations.from(field),
 })
+// Keep feedback in the mounted view, never in cached file states or undo history.
+const clearAgentCue = StateEffect.define<void>()
+const agentCue = ViewPlugin.fromClass(class {
+  decorations = Decoration.none
+  private timer?: ReturnType<typeof setTimeout>
+
+  update(update: ViewUpdate) {
+    if (!update.docChanged && !update.transactions.some(tr => tr.effects.some(e => e.is(clearAgentCue)))) return
+    clearTimeout(this.timer)
+    this.decorations = Decoration.none
+    if (!update.docChanged || isLatexComposing(update.view)) return
+    const agent = update.transactions.some(tr => tr.isUserEvent('input.agent'))
+    const accepted = update.transactions.some(tr =>
+      tr.isUserEvent('input.complete') && getActiveGhost(tr.startState)?.source === 'ai')
+    if (!agent && !accepted) return
+
+    const lines = new Set<number>()
+    update.changes.iterChangedRanges((_a, _b, from, to) => {
+      if (lines.size >= 24) return
+      if (accepted && to > from) {
+        this.decorations = this.decorations.update({
+          add: [Decoration.mark({ class: 'latex-ai-accepted' }).range(from, to)],
+        })
+      } else {
+        lines.add(update.state.doc.lineAt(from).from)
+      }
+    })
+    if (lines.size) {
+      const edge = Decoration.line({ class: 'latex-agent-edit' })
+      this.decorations = this.decorations.update({ add: Array.from(lines, pos => edge.range(pos)), sort: true })
+    }
+    this.timer = setTimeout(() => update.view.dispatch({ effects: clearAgentCue.of() }), 950)
+  }
+
+  destroy() { clearTimeout(this.timer) }
+}, { decorations: plugin => plugin.decorations })
+
 const mathDisplay = new Compartment()
 const wrapDisplay = new Compartment()
 const fontDisplay = new Compartment()
@@ -163,6 +202,7 @@ export function createSourceState(
       keymap.of(editorKeys),
       formatKeys.of(disabled),
       syncLine,
+      agentCue,
       createLatexLanguageExtensions({
         getCompletionData: options.getCompletionData,
         mathHover: false,

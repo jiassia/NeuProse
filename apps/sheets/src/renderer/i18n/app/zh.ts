@@ -425,6 +425,8 @@ export const zh = {
   appGridlinesHidden: '网格线已隐藏。',
   appGridlinesShown: '网格线已显示。',
   appShowingFormulas: '正在显示公式——再次切换显示数值。',
+  appAgentPendingOps: 'Agent 正在准备 {count} 项修改',
+  appAgentCellsUpdated: 'Agent 已更新 {range}',
   appShowingFormulasActive: '正在显示公式',
   appShowingValues: '正在显示计算结果。',
   appTraceNoFormula: '追踪引用单元格：活动单元格没有公式。',

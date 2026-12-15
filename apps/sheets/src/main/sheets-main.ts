@@ -97,7 +97,7 @@ import {
 } from '@neuprose/electron-utils'
 import { createMainProcessProxyDispatcher } from '@neuprose/electron-utils/main-proxy'
 import { fetchRemoteTable } from '@neuprose/electron-utils/remote-table'
-import { createI18n, getUiLang, type Lang, normalizeLang, setUiLang } from '@neuprose/i18n'
+import { createI18n, getUiLang, normalizeLang, setUiLang } from '@neuprose/i18n'
 import { ProjectStore } from '@neuprose/project-store'
 
 import {
@@ -572,6 +572,14 @@ const MAX_REMOTE_IMAGE_BYTES = 20 * 1024 * 1024
 const pendingImports = new ImportRegistry()
 
 const sheetsTabs = new Map<number, SheetsTabSession>()
+export function sheetsOpenedSourceSha256(wcId: number, path: string): string | undefined {
+  const entry = sheetsTabs.get(wcId)
+  if (entry?.currentPath !== path) return undefined
+  const sessions = [...entry.sessions.values()].filter(session => !session.committedNeedsReopen &&
+    !session.restoreTarget && !session.unsavedNew && (session.csvSourcePath ?? session.path) === path)
+  const session = sessions.length === 1 ? sessions[0] : undefined
+  return session?.csvImport ? session.csvSourceSha : session?.sha256
+}
 export function sheetsFilePath(webContentsId: number, openingPath?: string): string | undefined {
   const entry = sheetsTabs.get(webContentsId),
     current = entry?.currentPath ?? openingPath
@@ -1660,7 +1668,7 @@ export function registerSheetsIpc(): void {
       } catch (error) {
         const message = 'SAVE_COMMITTED_REOPEN: ' + sourcePath + '\nThe new password was saved; reopen with it. (' + String(error) + ')'
         entry.sessions.set(sessionId, { ...session, password: newPassword, committedPath: sourcePath, committedNeedsReopen: message })
-        throw new Error(message)
+        throw new Error(message, { cause: error })
       }
       const sha256 = createHash('sha256').update(encryptedBytes).digest('hex')
       entry.sessions.set(sessionId, { ...session, password: newPassword, sha256 })
@@ -2653,7 +2661,7 @@ export function registerSheetsIpc(): void {
         '\nFile was saved. Reopen it before continuing; do not repeat this save. (' + String(error) + ')'
       const old = entry.sessions.get(request.sessionId)
       if (old) entry.sessions.set(request.sessionId, { ...old, committedNeedsReopen: message, committedPath: publishedPath })
-      throw new Error(message)
+      throw new Error(message, { cause: error })
     } finally {
       releaseTarget?.()
       releaseSource()

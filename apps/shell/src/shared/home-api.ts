@@ -162,7 +162,19 @@ export interface UserSkillEntry {
 
 export type SettingsSection = 'aiModel' | 'general' | 'skills' | 'extensions'
 
+export interface HomeWeather {
+  condition: 'clear' | 'cloud' | 'rain' | 'snow' | 'fog' | 'storm'
+  /** Degrees Celsius. */
+  temperature: number
+  /** Local wall-clock minutes (0–1439). Both are omitted if unavailable. */
+  sunrise?: number
+  sunset?: number
+}
+
 export interface HomeApi {
+
+  /** Only request after the user opts into local weather on Home. */
+  homeWeather(): Promise<HomeWeather | null>
 
   recents(query?: RecentQuery): Promise<RecentPage>
 
@@ -491,6 +503,7 @@ export interface MoveResult {
 }
 
 export const HOME_CHANNELS = {
+  homeWeather: 'home:weather',
   recents: 'home:recents',
   searchFiles: 'home:search-files',
   starred: 'home:starred',

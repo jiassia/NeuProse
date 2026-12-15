@@ -99,7 +99,7 @@ function portable(ref: Ref): Ref {
 }
 function evidenceTable(reports: CheckResult[], record: string, english: boolean): string {
   const cell = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/[\\|`*_\[\]]/g, char => '\\' + char).replace(/[\r\n]+/g, ' ')
+    .replace(/[\\|`*_[\]]/g, char => '\\' + char).replace(/[\r\n]+/g, ' ')
   const where = (ref: Ref) => {
     const label = cell(ref.path) + (ref.page ? ' · p. ' + ref.page : ' · ¶ ' + ref.paragraph)
     return (ref.citationHref ? '[' + label + '](' + ref.citationHref + ')' : label) + ' · ' + cell(ref.version)

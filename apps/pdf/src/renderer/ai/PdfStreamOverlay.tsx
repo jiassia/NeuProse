@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react'
 import {
   extractAllStreamingJsonStrings,
   extractStreamingJsonInt,
-  useTokenPacemaker,
   type AgentToolArgumentProjection,
 } from '@neuprose/ui'
 
@@ -13,7 +12,9 @@ export function publishPdfStreams(streams: readonly AgentToolArgumentProjection[
   const next = extractPdfStreamPreview(streams)
   if (
     next?.callId === currentPdfPreview?.callId &&
-    next?.text.length === currentPdfPreview?.text.length &&
+    next?.text === currentPdfPreview?.text &&
+    next?.pageNumber === currentPdfPreview?.pageNumber &&
+    next?.operationLabel === currentPdfPreview?.operationLabel &&
     next?.closed === currentPdfPreview?.closed
   ) {
     return
@@ -90,7 +91,6 @@ export function PdfStreamOverlay(): React.JSX.Element | null {
       pdfStreamListeners.delete(setPreview)
     }
   }, [])
-  const pacedText = useTokenPacemaker(preview?.text ?? '', Boolean(preview && !preview.closed))
   if (!preview) return null
 
   return (
@@ -102,8 +102,8 @@ export function PdfStreamOverlay(): React.JSX.Element | null {
           <span className="pdf-stream-page">第 {preview.pageNumber} 页</span>
         )}
       </div>
-      <div className="pdf-stream-body">
-        {pacedText}
+      <div className="pdf-stream-body" aria-live="off">
+        {preview.text}
         {!preview.closed && <span className="pdf-stream-caret" aria-hidden="true" />}
       </div>
     </aside>

@@ -4,7 +4,7 @@ import { defineConfig } from 'electron-vite'
 
 export default defineConfig({
   main: {
-    build: { rollupOptions: { external: ['node:sqlite'] } },
+    build: { externalizeDeps: { exclude: ['@neuprose/pptx-ops'] }, rollupOptions: { external: ['node:sqlite'] } },
   },
   preload: {
     build: {

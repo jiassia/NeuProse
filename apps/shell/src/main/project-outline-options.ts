@@ -54,7 +54,7 @@ export function outlineOptionsTool(deps: {
           }
           if (!material.lines.some(line => line.includes(ref.quote))) throw new RuntimeError('CONFLICT', 'The outline quotes a passage that is absent from ' + file.path)
           const href = posix.relative(posix.dirname(out.path), file.path).split('/').map(encodeURIComponent).join('/') + (ref.page ? '#page=' + ref.page : '')
-          lines.push('- [' + file.path.replace(/[\\\[\]]/g, '\\$&') + '](<' + href + '>) · ' + material.version, '  > ' + ref.quote)
+          lines.push('- [' + file.path.replace(/[\\[\]]/g, '\\$&') + '](<' + href + '>) · ' + material.version, '  > ' + ref.quote)
           sources.push({ path: file.path, absolutePath: file.actual, version: material.version, ...(ref.page ? { page: ref.page } : {}) })
         }
         lines.push('', zh ? '### 待补材料' : '### Missing material', ...option.missing.map((s: string) => '- ' + s))

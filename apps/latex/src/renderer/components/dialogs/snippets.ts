@@ -8,6 +8,7 @@ export const validLabel = (value: string) => /^[a-zA-Z0-9:_.-]+$/.test(value)
 
 export function relativePath(value: string): string | null {
   const clean = value.trim().replace(/\\/g, '/')
+  // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
   if (!clean || /[\u0000-\u001f:*?"<>|]/.test(clean) || clean.split('/').some(part => !part || part === '.' || part === '..')) return null
   return clean
 }

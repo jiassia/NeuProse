@@ -63,7 +63,7 @@ export function buildPrintHtml(editorRoot: HTMLElement, title: string): string {
     el.removeAttribute('contenteditable')
 
   for (const bar of clone.querySelectorAll(
-    '.md-codeblock-bar, .md-diagram-error, .ProseMirror-separator',
+    '.md-codeblock-bar, .md-diagram-error, .ProseMirror-separator, .ai-stream-draft-widget, .ai-original-text, [data-md-source-comment]',
   ))
     bar.remove()
 

@@ -6,6 +6,7 @@ import { mathSource } from '../editor/math-source'
 export function projectedMarkdownPicture(node: Node): string | null {
   if (node.type.name !== 'image' || node.attrs.redact || node.marks.some((mark) => mark.type.name === 'redaction')) return null
   const alt = typeof node.attrs.alt === 'string'
+    // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
     ? node.attrs.alt.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim()
     : ''
   const source = typeof node.attrs.src === 'string' ? node.attrs.src.trim() : ''

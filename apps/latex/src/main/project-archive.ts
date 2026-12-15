@@ -55,6 +55,7 @@ function validName(name: string): void {
       part === '.' ||
       part === '..' ||
       Buffer.byteLength(part, 'utf8') > 255 ||
+      // eslint-disable-next-line no-control-regex -- This pattern intentionally matches control characters.
       /[\u0000-\u001f\u007f<>:"|?*]/u.test(part) ||
       /[ .]$/u.test(part) ||
       /^(?:con|conin\$|conout\$|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(part)

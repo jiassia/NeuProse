@@ -60,7 +60,7 @@ export async function renderNativeWordPreview(bytes: ArrayBuffer): Promise<Buffe
   } catch (error) {
     const timedOut = error instanceof Error && 'killed' in error && error.killed
     throw new Error(timedOut ? 'Microsoft Word page rendering timed out.' :
-      'Microsoft Word could not render this DOCX. Check that desktop Word is installed and opens the document.')
+      'Microsoft Word could not render this DOCX. Check that desktop Word is installed and opens the document.', { cause: error })
   } finally {
     if (directory) await rm(directory, { recursive: true, force: true }).catch(() => {})
     rendering = false

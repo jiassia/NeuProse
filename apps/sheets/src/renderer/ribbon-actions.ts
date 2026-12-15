@@ -24,6 +24,7 @@ import {
 } from '@univerjs/docs-ui'
 import { IRenderManagerService, SHEET_VIEWPORT_KEY } from '@univerjs/engine-render'
 import { SheetSkeletonManagerService } from '@univerjs/preset-sheets-core'
+import { SetRangeValuesCommand, splitRangeText } from '@univerjs/sheets'
 import { columnLabel, formatAddress } from '@neuprose/xlsx-gateway/domain/cell-address'
 import type { WorkbookOperation } from '@neuprose/xlsx-gateway/domain/workbook-dsl'
 import type { ApplyOutcome } from '@neuprose/xlsx-gateway/domain/workbook.types'
@@ -1026,8 +1027,12 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
 
       if (!worksheet) return
       const next = !sheetIsRightToLeft(worksheet)
-      applyRightToLeftView(runtime, next)
-      ctx.setMessage(next ? t('appRightToLeftOn') : t('appRightToLeftOff'))
+      void applyRightToLeftView(runtime, next).then(
+        (ok) => {
+          if (!ok) ctx.setMessage(t('appCommandFailed'))
+        },
+        () => ctx.setMessage(t('appCommandFailed')),
+      )
       return
     }
     case 'trace-precedents':
@@ -1917,15 +1922,24 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
         const startRow = range.getRow()
         const startColumn = range.getColumn()
 
+        // Keep untouched rows out of the mutation, but undo the entire compaction at once.
+        const value: Record<number, Record<number, ICellData>> = {}
         for (const [offset, row] of rows.entries()) {
           const current = values[offset]
           if (current && row.every((value, index) => value === current[index])) continue
-          worksheet
-            .getRange(startRow + offset, startColumn, 1, range.getWidth())
-
-            .setValues([[...row]] as unknown as ICellData[][])
+          const line: Record<number, ICellData> = {}
+          row.forEach((v, index) => {
+            if (current?.[index] !== v) line[startColumn + index] = { v, f: null, si: null, p: null }
+          })
+          value[startRow + offset] = line
         }
-        ctx.setMessage(t('appDuplicatesRemoved', { count: removed }))
+        const applied = runtime.univerAPI.syncExecuteCommand(SetRangeValuesCommand.id, {
+          unitId: worksheet.getSheet().getUnitId(),
+          subUnitId: sheetId,
+          range: range.getRange(),
+          value,
+        })
+        ctx.setMessage(applied ? t('appDuplicatesRemoved', { count: removed }) : t('appCommandFailed'))
         return
       }
       case 'link-set':
@@ -2105,16 +2119,36 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
         }
         const delimiter = Number(argument)
         if (!Number.isInteger(delimiter) || delimiter <= 0) return
-        ctx.setMessage(t('appSplitIntoColumns'))
-        void runtime.univerAPI.executeCommand('sheet.command.split-text-to-columns', {
-          range: {
-            startRow: range.getRow(),
-            endRow: range.getRow() + range.getHeight() - 1,
-            startColumn: range.getColumn(),
-            endColumn: range.getColumn(),
-          },
-          delimiter,
+        // Univer's splitter returns relative row offsets and a column count. Its bundled
+        // command uses both as inclusive sheet coordinates, truncating non-top selections.
+        const sheet = worksheet.getSheet()
+        const { startRow, startColumn } = range.getRange()
+        const { rs, maxLength, lastRow } = splitRangeText(sheet, range.getRange(), delimiter)
+        if (maxLength < 2) return
+        const endColumn = startColumn + maxLength - 1
+        const target = { unitId: sheet.getUnitId(), subUnitId: worksheet.getSheetId() }
+        if (endColumn >= 16384 || (endColumn >= worksheet.getMaxColumns() &&
+          !runtime.univerAPI.syncExecuteCommand('sheet.mutation.set-worksheet-column-count', {
+            ...target, columnCount: endColumn + 1,
+          }))) {
+          ctx.setMessage(t('appCommandFailed'))
+          return
+        }
+        const value: Record<number, Record<number, ICellData>> = {}
+        rs.forEach((parts, offset) => {
+          if (!parts || parts.length < 2) return
+          const line: Record<number, ICellData> = {}
+          parts.forEach((part, index) => {
+            line[startColumn + index] = { v: part || null, p: null, f: null, si: null }
+          })
+          value[startRow + offset] = line
         })
+        const applied = runtime.univerAPI.syncExecuteCommand(SetRangeValuesCommand.id, {
+          ...target,
+          range: { startRow, endRow: startRow + lastRow, startColumn, endColumn },
+          value,
+        })
+        ctx.setMessage(applied ? t('appSplitIntoColumns') : t('appCommandFailed'))
         return
       }
       case 'border': {

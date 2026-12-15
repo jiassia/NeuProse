@@ -1,7 +1,7 @@
 import { BooleanNumber, ICommandService } from '@univerjs/core'
 import { IRenderManagerService } from '@univerjs/engine-render'
 import { SetWorksheetRightToLeftCommand, SetWorksheetRightToLeftMutation } from '@univerjs/sheets'
-import { SheetSkeletonManagerService } from '@univerjs/sheets-ui'
+import { HeaderFreezeRenderController, SheetSkeletonManagerService } from '@univerjs/sheets-ui'
 
 import type { UniverRuntime } from './univer-state'
 
@@ -11,14 +11,6 @@ interface RtlWorksheetLike {
 
 interface InjectorLike {
   get<T>(token: unknown): T
-}
-
-interface SkeletonManagerLike {
-  reCalculate(): void
-}
-
-interface RenderUnitLike {
-  with<T>(token: unknown): T
 }
 
 export function sheetIsRightToLeft(worksheet: RtlWorksheetLike | null | undefined): boolean {
@@ -48,30 +40,32 @@ export function installRightToLeftCommand(runtime: UniverRuntime): void {
   }
 }
 
-export function applyRightToLeftView(runtime: UniverRuntime, rtl: boolean): void {
+export async function applyRightToLeftView(runtime: UniverRuntime, rtl: boolean): Promise<boolean> {
   const workbook = runtime.univerAPI.getActiveWorkbook()
   const worksheet = workbook?.getActiveSheet()
-  if (!workbook || !worksheet) return
-  runtime.univerAPI.syncExecuteCommand('sheet.command.set-worksheet-right-to-left', {
+  if (!workbook || !worksheet) return false
+  return runtime.univerAPI.executeCommand(SetWorksheetRightToLeftCommand.id, {
     unitId: workbook.getId(),
     subUnitId: worksheet.getSheetId(),
     rightToLeft: rtl ? BooleanNumber.TRUE : BooleanNumber.FALSE,
   })
 }
 
-export function refreshSheetRender(runtime: UniverRuntime | null | undefined): void {
-  if (!runtime) return
-  try {
-    const workbook = runtime.univerAPI.getActiveWorkbook()
-    if (!workbook) return
-    const injector = (
-      runtime.univer as unknown as { __getInjector(): InjectorLike }
-    ).__getInjector()
-    const render = injector
-      .get<{ getRenderById(id: string): RenderUnitLike | null }>(IRenderManagerService)
-      .getRenderById(workbook.getId())
-    render?.with<SkeletonManagerLike>(SheetSkeletonManagerService).reCalculate()
-  } catch {
-
-  }
+export function refreshSheetRender(runtime: UniverRuntime, sheetId: string): void {
+  const workbook = runtime.univerAPI.getActiveWorkbook()
+  if (!workbook) return
+  const render = runtime.univer
+    .__getInjector()
+    .get(IRenderManagerService)
+    .getRenderById(workbook.getId())
+  if (!render) return
+  // Direction changes move the header viewports even without frozen panes.
+  // Reuse the same controller hook as sheet activation, then notify selection
+  // renderers of the new coordinates. reCalculate() alone emits no change.
+  const panes = render.with(HeaderFreezeRenderController) as unknown as { _refreshCurrent(): void }
+  panes._refreshCurrent()
+  const manager = render.with(SheetSkeletonManagerService)
+  const target = { sheetId, commandId: SetWorksheetRightToLeftMutation.id }
+  manager.makeDirty(target)
+  manager.setCurrent(target)
 }

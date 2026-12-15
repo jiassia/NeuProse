@@ -9,7 +9,9 @@ import {
   VIEWPORT_SAFE_MARGIN,
   V2Icon,
   clampAnchorMenuPosition,
+  observeRibbonWidth,
   useDismissablePopover,
+  useEscapeToClose,
   useRibbonCollapse,
   type ClampedMenuBox,
 } from '@neuprose/ui'
@@ -288,7 +290,7 @@ function IconBtn({
       aria-haspopup={hasPopup}
       aria-expanded={expanded}
       disabled={disabled}
-      onMouseDown={(e) => e.preventDefault()}
+      onMouseDown={hasPopup === 'dialog' ? undefined : (e) => e.preventDefault()}
       onClick={onClick}
     >
       <span className="md-ribbon-icon" aria-hidden="true">
@@ -326,7 +328,10 @@ function RibbonGroup({
       wrapRef.current,
       id === 'view' ? document.querySelector('.md-theme-menu') : null,
     ],
-    escape: true,
+  })
+  useEscapeToClose(popupOpen, () => {
+    setOpen(false)
+    wrapRef.current?.querySelector<HTMLButtonElement>('.md-ribbon-group-trigger')?.focus({ preventScroll: true })
   })
   useEffect(() => {
     if (!collapsed) setOpen(false)
@@ -349,7 +354,17 @@ function RibbonGroup({
           aria-expanded={popupOpen}
           aria-controls={`md-ribbon-${id}-actions`}
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => setOpen((value) => !value)}
+          onKeyDown={(e) => {
+            // Escape on the group trigger dismisses that group too. Leave
+            // the event available for an open portalled menu to handle.
+            if (popupOpen && e.key === 'Escape' && !e.nativeEvent.isComposing) setOpen(false)
+          }}
+          onClick={(event) => {
+            // Keep the selection on mousedown, then give the group keyboard
+            // ownership before ProseMirror can consume Escape.
+            if (!popupOpen) event.currentTarget.focus({ preventScroll: true })
+            setOpen((value) => !value)
+          }}
         >
           <span className="md-ribbon-group-icon" aria-hidden="true">
             <V2Icon name={RIBBON_GROUP_ICONS[id]} size={20} />
@@ -368,6 +383,10 @@ function RibbonGroup({
         hidden={collapsed && !popupOpen}
         role={popupOpen ? 'dialog' : undefined}
         aria-label={popupOpen ? label : undefined}
+        onClick={popupOpen && id === 'insert' ? (event) => {
+          // Insert commands return focus to the document or open a dialog.
+          if ((event.target as Element).closest('button:enabled')) setOpen(false)
+        } : undefined}
       >
         {children}
       </div>
@@ -417,11 +436,11 @@ export function Ribbon({
     collapse: t('ribbonCollapse'),
     expand: t('ribbonExpand'),
   })
-  const [ribbonWidth, setRibbonWidth] = useState<number | null>(null)
+  const [widthBand, setWidthBand] = useState(Infinity)
   const [quickOpen, setQuickOpen] = useState(false)
   const quickRef = useRef<HTMLDivElement | null>(null)
-  const compactQuick = ribbonWidth !== null && ribbonWidth < 1100
-  const compactGroup = (threshold: number) => ribbonWidth !== null && ribbonWidth < threshold
+  const compactGroup = (threshold: number) => widthBand < threshold
+  const compactQuick = compactGroup(1100)
   useDismissablePopover(compactQuick && quickOpen, () => setQuickOpen(false), {
     inside: () => [quickRef.current],
     escape: true,
@@ -429,21 +448,16 @@ export function Ribbon({
   useEffect(() => {
     if (!compactQuick) setQuickOpen(false)
   }, [compactQuick])
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = collapse.rootRef.current
     if (!element) return
-    const update = () => {
-      const width = element.getBoundingClientRect().width
-      if (width > 0) setRibbonWidth(width)
-    }
-    update()
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
-    observer?.observe(element)
-    window.addEventListener('resize', update)
-    return () => {
-      observer?.disconnect()
-      window.removeEventListener('resize', update)
-    }
+    // Only crossing a threshold changes the rendered controls.
+    let previous = Infinity
+    return observeRibbonWidth(element, (width) => {
+      const band = [1120, 1100, 940, 660, 620, 540].find(limit => width >= limit) ?? 0
+      if (previous !== band) setWidthBand(band)
+      previous = band
+    }, () => element.getBoundingClientRect().width)
   }, [collapse.rootRef])
   const [linkOpen, setLinkOpen] = useState(false)
   const [linkUrl, setLinkUrl] = useState('')

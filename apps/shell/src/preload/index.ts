@@ -22,7 +22,6 @@ import type {
   RecentEntry,
   RecentPage,
   RenameResult,
-  UiLanguage,
   SettingsSection,
   FileSearchPage,
 } from '../shared/home-api'
@@ -80,6 +79,14 @@ ipcRenderer.on(HOME_CHANNELS.openSettings, (_event, target: { section: SettingsS
 })
 
 const homeApi: HomeApi = {
+  async homeWeather() {
+    try {
+      return await ipcRenderer.invoke(HOME_CHANNELS.homeWeather)
+    } catch {
+      // Other shell surfaces share this preload but have no weather handler.
+      return null
+    }
+  },
   async recents(query) {
     return asRecentPage(await ipcRenderer.invoke(HOME_CHANNELS.recents, query))
   },

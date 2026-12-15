@@ -241,8 +241,7 @@
   cursor: pointer;
   transition:
     background var(--as-motion-fast) var(--as-ease-exit),
-    border-color var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+    border-color var(--as-motion-fast) var(--as-spring-ease);
 }
 
 .word-template-new {
@@ -258,7 +257,6 @@
 .word-template-card > .word-template-apply:not([aria-disabled='true']):active,
 .word-template-new:active {
   background: var(--as-ribbon-btn-active);
-  transform: scale(0.97);
 }
 
 .word-template-apply[aria-disabled='true'] {
@@ -754,18 +752,16 @@
   cursor: pointer;
   transition:
     border-color var(--as-motion-fast) var(--as-ease-exit),
-    box-shadow var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+    background-color var(--as-motion-fast) var(--as-spring-ease);
 }
 
 .wt-card:not([data-unavailable]) .wt-card-main:hover {
   border-color: var(--border-hover);
-  box-shadow: var(--as-shadow-card);
-  transform: translateY(-1px);
+  background: var(--as-surface-subtle);
 }
 
 .wt-card:not([data-unavailable]) .wt-card-main:active {
-  transform: scale(0.985);
+  background: var(--as-ribbon-btn-active);
 }
 
 .wt-card[data-unavailable] .wt-card-main {
@@ -813,15 +809,11 @@
   color: var(--as-on-action);
   box-shadow: var(--as-shadow-island);
   opacity: 0;
-  transform: scale(0.8);
-  transition:
-    opacity var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+  transition: opacity var(--as-motion-fast) var(--as-spring-ease);
 }
 
 .wt-card[data-selected='true'] .wt-card-check {
   opacity: 1;
-  transform: none;
 }
 
 .wt-card-body {
@@ -1090,8 +1082,7 @@
   cursor: pointer;
   transition:
     background var(--as-motion-fast) var(--as-ease-exit),
-    border-color var(--as-motion-fast) var(--as-ease-exit),
-    transform var(--as-motion-fast) var(--as-spring-press);
+    border-color var(--as-motion-fast) var(--as-spring-ease);
 }
 
 .wt-method:hover {
@@ -1100,7 +1091,7 @@
 }
 
 .wt-method:active {
-  transform: scale(0.99);
+  background: var(--as-ribbon-btn-active);
 }
 
 .wt-method:focus-visible {
@@ -1500,17 +1491,7 @@
   .wt-rail-item,
   .wt-journal-chevron,
   .wt-journal > summary {
-    transition: opacity 60ms linear;
-  }
-  .word-template-card > .word-template-apply:active,
-  .word-template-new:active,
-  .wt-card:not([data-unavailable]) .wt-card-main:hover,
-  .wt-card:not([data-unavailable]) .wt-card-main:active,
-  .wt-method:active {
-    transform: none;
-  }
-  .wt-card-check {
-    transform: none;
+    transition: none;
   }
   .word-format-spinner,
   .wt-skeleton {

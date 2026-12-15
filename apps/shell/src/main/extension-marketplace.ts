@@ -3,7 +3,12 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { isIP } from 'node:net'
 import { join } from 'node:path'
 import { parseSkillFrontmatter } from '@neuprose/agent-core'
+import { LANGS, type Lang } from '@neuprose/i18n'
 import seed from '../../../../marketplace/catalog.json'
+import type {
+  MarketplaceCopy,
+  MarketplaceLocalizations,
+} from '../../../../packages/agent-runtime/src/extension-contracts'
 import { importSkillMd, importSkillZip } from './imported-skills'
 
 const repo = 'https://github.com/jiassia/NeuProse'
@@ -21,10 +26,9 @@ type SkillPackage =
   | { format: 'markdown'; markdown: string }
   | { format: 'markdown' | 'zip'; url: string; sha256: string }
 
-interface CatalogMetadata {
+interface CatalogMetadata extends MarketplaceCopy {
   id: string
-  name: string
-  description: string
+  localizations?: MarketplaceLocalizations
   publisher: string
   official: boolean
   version: string
@@ -50,6 +54,21 @@ function field(value: unknown, limit: number): string {
   if (typeof value !== 'string' || !value.trim() || value.length > limit || value.includes('\0'))
     invalid()
   return value.trim()
+}
+
+function parseLocalization(value: unknown): MarketplaceLocalizations {
+  const copy = record(value)
+  for (const key of Object.keys(copy)) if (!LANGS.includes(key as Lang)) invalid()
+  const localizations: MarketplaceLocalizations = {}
+  for (const lang of LANGS) {
+    if (!Object.hasOwn(copy, lang)) continue
+    const translation = record(copy[lang])
+    localizations[lang] = {
+      name: field(translation.name, 120),
+      description: field(translation.description, 1000),
+    }
+  }
+  return localizations
 }
 
 function https(value: unknown): URL {
@@ -83,12 +102,15 @@ function parseSkillPackage(value: unknown, official: boolean): SkillPackage {
   return { format, url: url.href, sha256 }
 }
 
-export function parseMarketplaceCatalog(input: unknown): CatalogEntry[] {
+function parseCatalog(input: unknown): { generation: number; items: CatalogEntry[] } {
   const catalog = record(input)
   if (catalog.schemaVersion !== 1 || !Array.isArray(catalog.items) || catalog.items.length > 500)
     invalid()
+  const generation = catalog.generation === undefined ? 0 : catalog.generation
+  if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 0)
+    invalid()
   const ids = new Set<string>()
-  return catalog.items.map((value): CatalogEntry => {
+  const items = catalog.items.map((value): CatalogEntry => {
     const item = record(value)
     const id = field(item.id, 64)
     if (!MARKETPLACE_ID.test(id) || ids.has(id) || typeof item.official !== 'boolean') invalid()
@@ -97,6 +119,9 @@ export function parseMarketplaceCatalog(input: unknown): CatalogEntry[] {
       id,
       name: field(item.name, 120),
       description: field(item.description, 1000),
+      ...(item.localizations === undefined
+        ? {}
+        : { localizations: parseLocalization(item.localizations) }),
       publisher: field(item.publisher, 120),
       official: item.official,
       version: field(item.version, 64),
@@ -117,6 +142,11 @@ export function parseMarketplaceCatalog(input: unknown): CatalogEntry[] {
       invalid()
     return { ...metadata, kind: 'mcp', endpoint: endpoint.href, requiresToken: item.requiresToken }
   })
+  return { generation, items }
+}
+
+export function parseMarketplaceCatalog(input: unknown): CatalogEntry[] {
+  return parseCatalog(input).items
 }
 
 const digest = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex')
@@ -154,7 +184,7 @@ async function fetchBytes(fetcher: MarketplaceFetch, url: string, limit: number,
 }
 
 export class ExtensionMarketplace {
-  private items = parseMarketplaceCatalog(seed)
+  private catalog = parseCatalog(seed)
   private offline = true
   private checkedUntil = 0
   private request: Promise<void> | undefined
@@ -168,11 +198,11 @@ export class ExtensionMarketplace {
       })
     }
     await this.request
-    return { items: this.items, offline: this.offline }
+    return { items: this.catalog.items, offline: this.offline }
   }
 
   entry(id: string) {
-    const item = this.items.find((entry) => entry.id === id)
+    const item = this.catalog.items.find((entry) => entry.id === id)
     if (!item) throw new Error('MARKETPLACE_ITEM_MISSING')
     return item
   }
@@ -180,7 +210,9 @@ export class ExtensionMarketplace {
   private async refresh() {
     try {
       const bytes = await fetchBytes(this.fetcher, MARKETPLACE_CATALOG_URL, MAX_CATALOG_BYTES, 5000)
-      this.items = parseMarketplaceCatalog(JSON.parse(bytes.toString('utf8')))
+      const remote = parseCatalog(JSON.parse(bytes.toString('utf8')))
+      if (remote.generation < this.catalog.generation) invalid()
+      this.catalog = remote
       this.offline = false
     } catch {
       this.offline = true
@@ -207,7 +239,7 @@ export class ExtensionMarketplace {
         )
       } catch (error) {
         if (error instanceof Error && error.message === 'MARKETPLACE_SIZE_LIMIT') throw error
-        throw new Error('MARKETPLACE_DOWNLOAD_FAILED')
+        throw new Error('MARKETPLACE_DOWNLOAD_FAILED', { cause: error })
       }
       if (digest(bytes) !== source.sha256) throw new Error('MARKETPLACE_CHECKSUM_MISMATCH')
     }

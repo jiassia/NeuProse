@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Dropdown, InsetGroup, InsetRow, SwitchToggle } from '@neuprose/ui'
+import { ComboBox, Dropdown, InsetGroup, InsetRow, SwitchToggle } from '@neuprose/ui'
 import { completionCapability, customEndpointLabel, COMPLETION_SERVICES, completionService, isProviderConfigured, normalizeCompletionSettings, resolveCompletionTarget } from '@neuprose/ai-provider/browser'
 import type { AiCompletionSettings, AiSettings } from '@neuprose/ai-provider'
 import { useI18n } from './locale'
@@ -135,11 +135,10 @@ export function CompletionSettings({ settings, setSettings }: {
           />
         } />}
         {selection.provider && service?.id !== 'sapling' && <InsetRow className="set-field" label={label('模型', 'Model')} control={
-          <input className="as-v2-input as-v2-input--compact set-input" aria-label={label('补全模型', 'Completion model')} list="completion-model-options"
-            value={selection.model} placeholder={label('输入或选择模型 ID', 'Enter or select model ID')} spellCheck={false}
-            onChange={event => update({ model: event.target.value })} />
+          <ComboBox className="as-v2-input as-v2-input--compact set-input" aria-label={label('补全模型', 'Completion model')}
+            value={selection.model} suggestions={models} placeholder={label('输入或选择模型 ID', 'Enter or select model ID')}
+            spellCheck={false} onValueChange={model => update({ model })} />
         } />}
-        <datalist id="completion-model-options">{models.map(model => <option key={model} value={model} />)}</datalist>
         {selection.provider && !service && <InsetRow className="set-field" label={label('思考程度', 'Thinking level')} description={status} control={
           <Dropdown className="set-dd" value={selection.thinking} ariaLabel={label('补全思考程度', 'Completion thinking level')}
             options={[

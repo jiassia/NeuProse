@@ -125,7 +125,24 @@ export function SlideShowView({
   const gridRef = useRef(grid)
   gridRef.current = grid
 
+  const showRef = useRef<HTMLDivElement>(null)
   const menuClickRef = useRef(false)
+  useEffect(() => {
+    const onPress = (event: PointerEvent) => {
+      const target = event.target
+      menuClickRef.current = menuRef.current !== null && event.button === 0 &&
+        target instanceof Element && !!showRef.current?.contains(target) &&
+        !target.closest('.ctx-menu')
+    }
+    const clearPress = () => { menuClickRef.current = false }
+    // Register before the context menu opens so its outside-press listener can close it safely.
+    window.addEventListener('pointerdown', onPress, true)
+    window.addEventListener('pointercancel', clearPress, true)
+    return () => {
+      window.removeEventListener('pointerdown', onPress, true)
+      window.removeEventListener('pointercancel', clearPress, true)
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -499,12 +516,9 @@ export function SlideShowView({
 
   return (
     <div
+      ref={showRef}
       className="slideshow"
       onClick={onRootClick}
-      onMouseDownCapture={(e) => {
-        menuClickRef.current =
-          menu != null && e.button === 0 && !(e.target as Element).closest('.ctx-menu')
-      }}
       onClickCapture={(e) => {
         if (!menuClickRef.current) return
         menuClickRef.current = false

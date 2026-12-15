@@ -6,6 +6,7 @@ export type NoteInput = Extract<DrawingInput, { kind: 'note' }>
 
 export interface SavedNoteAnnot {
   pageIndex: number
+  hasAppearance?: boolean
 
   objNum: number
   type: 'note'
@@ -81,6 +82,7 @@ export function parsePdfDate(s: string | null | undefined): number | null {
 
 export interface PdfJsAnnotData {
   id: string
+  hasAppearance?: boolean
   annotationType: number
   rect: number[]
   color?: { [i: number]: number; length: number } | null
@@ -105,6 +107,7 @@ export function toSavedNote(a: PdfJsAnnotData, pageIndex: number): SavedNoteAnno
       : null
   return {
     pageIndex,
+    hasAppearance: a.hasAppearance,
     objNum: Number(objNum[1]),
     type: 'note',
     rect: [a.rect[0]!, a.rect[1]!, a.rect[2]!, a.rect[3]!],

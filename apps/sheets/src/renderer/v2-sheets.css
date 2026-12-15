@@ -7,6 +7,42 @@
   font-size: var(--as-text-compact);
 }
 
+@media screen {
+  #univer-container.sheet-cell-editing [data-u-comp='formula-bar'] {
+    border-bottom-color: var(--accent) !important;
+  }
+
+  .sheet-agent-edit-location {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .sheet-agent-edit-location > span {
+    display: block;
+    overflow: hidden;
+    padding-inline: 6px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--accent-dark);
+    background: var(--accent-soft);
+    border-radius: var(--as-radius-compact);
+  }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  #univer-container [data-u-comp='formula-bar'] {
+    transition: border-bottom-color var(--as-motion-fast) ease-out;
+  }
+
+  .sheet-agent-edit-location > span {
+    animation: sheet-agent-edit-in var(--as-motion-fast) ease-out;
+  }
+}
+
+@keyframes sheet-agent-edit-in {
+  from { opacity: 0; }
+}
+
 #univer-container [data-u-comp='defined-name'] {
   border-right-color: var(--as-separator) !important;
   font-family: var(--as-font-ui);
@@ -126,13 +162,25 @@
 
 .univer-popup,
 [data-u-context-menu-submenu] {
-  color-scheme: light;
   max-width: calc(100vw - 16px);
   border-radius: var(--as-radius-smallCard) !important;
 }
 
-.univer-dark .univer-popup,
-.univer-dark [data-u-context-menu-submenu] {
+/* Workbook dark mode is independent of the app. Keep Canvas overrides
+   for workbook popups only; command menus inherit the UI theme. */
+.univer-popup:where(:not(:has(> section > .univer-overflow-y-auto))) {
+  color-scheme: light;
+  --as-surface: Canvas;
+  --as-glass-card: var(--as-surface);
+  --as-text: CanvasText;
+  --as-secondary: color-mix(in srgb, CanvasText 67%, Canvas);
+  --as-separator: color-mix(in srgb, CanvasText 13%, Canvas);
+  --as-glass-border: var(--as-separator);
+  --as-border: color-mix(in srgb, CanvasText 22%, Canvas);
+  --as-ribbon-btn-hover: color-mix(in srgb, CanvasText 9%, Canvas);
+}
+
+.univer-dark .univer-popup:where(:not(:has(> section > .univer-overflow-y-auto))) {
   color-scheme: dark;
 }
 
@@ -158,16 +206,16 @@ body .univer-z-\[1001\] > div {
   max-width: calc(100vw - 16px);
   max-height: min(520px, calc(100vh - 24px)) !important;
   padding: var(--as-menu-padding) !important;
-  border: 1px solid var(--as-glass-border) !important;
-  border-radius: var(--as-radius-smallCard) !important;
-  background: var(--as-glass-card) !important;
-  backdrop-filter: var(--as-glass-blur-popover);
-  -webkit-backdrop-filter: var(--as-glass-blur-popover);
-  box-shadow: var(--as-shadow-popover) !important;
+  border: 1px solid var(--as-glass-edge) !important;
+  border-radius: var(--as-radius-inspector) !important;
+  background: var(--as-glass-fill) !important;
+  backdrop-filter: var(--as-glass-filter);
+  -webkit-backdrop-filter: var(--as-glass-filter);
+  box-shadow: var(--as-glass-shadow) !important;
   color: var(--as-text) !important;
   font-family: var(--as-font-ui);
   font-size: var(--as-text-control) !important;
-  gap: 1px !important;
+  gap: var(--as-space-micro) !important;
 }
 
 .univer-popup > section > .univer-overflow-y-auto::-webkit-scrollbar,
@@ -199,7 +247,7 @@ body .univer-z-\[1001\] > div {
 }
 
 :is(.univer-popup, [data-u-context-menu-submenu]) .univer-grid.univer-gap-1 {
-  gap: 1px !important;
+  gap: var(--as-space-micro) !important;
 }
 
 :is(.univer-popup, [data-u-context-menu-submenu]) .univer-py-1 {
@@ -219,27 +267,28 @@ body .univer-z-\[1001\] > div {
   :is([role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio'], [role='option']) {
   box-sizing: border-box;
   min-height: var(--as-menu-item-height) !important;
-  padding: 2px 10px !important;
+  padding: var(--as-space-xs) calc(var(--as-space-sm) + var(--as-space-micro)) !important;
   border-radius: var(--as-radius-field) !important;
   background: transparent !important;
   color: var(--as-text) !important;
   font-family: var(--as-font-ui);
   font-size: var(--as-text-control) !important;
   font-weight: 400;
-  line-height: 1.25;
+  line-height: 1.35;
   transition:
-    background var(--as-motion-fast) var(--as-spring-ease),
-    color var(--as-motion-fast) var(--as-spring-ease) !important;
+    background-color var(--as-motion-fast) var(--as-ease-exit),
+    color var(--as-motion-fast) var(--as-ease-exit);
 }
 
 :is(.univer-popup, [data-u-context-menu-submenu])
-  .univer-min-h-8.univer-w-full:hover:not(:disabled):not([aria-disabled='true']),
+  .univer-min-h-8.univer-w-full:is(:hover, [aria-expanded='true']):not(:disabled):not([aria-disabled='true']),
 [data-radix-popper-content-wrapper]
   :is([role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio'], [role='option']):is(
     :hover,
-    [data-highlighted]
-  ):not([data-disabled]) {
-  background: var(--as-menu-item-hover) !important;
+    [data-highlighted],
+    [aria-expanded='true']
+  ):not([data-disabled]):not(:disabled):not([aria-disabled='true']) {
+  background: var(--hover) !important;
   color: var(--as-text) !important;
 }
 
@@ -252,7 +301,7 @@ body .univer-z-\[1001\] > div {
     [role='option']
   ):focus-visible {
   outline: none;
-  background: var(--as-menu-item-hover) !important;
+  background: var(--hover) !important;
   box-shadow: inset 0 0 0 1.5px var(--as-focus-ring-strong);
 }
 
@@ -302,7 +351,7 @@ body .univer-z-\[1001\] > div {
 }
 
 :is(.univer-popup, [data-u-context-menu-submenu]) .univer-size-8:hover:not(:disabled) {
-  background: var(--as-menu-item-hover) !important;
+  background: var(--as-ribbon-btn-hover) !important;
 }
 
 :is(.univer-popup, [data-u-context-menu-submenu]) [data-u-comp='input-number'],

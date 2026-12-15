@@ -143,8 +143,21 @@ function servedHelper(driverPath: string, digest: string): ServedHelper {
 
 function serveRequest(helper: ServedHelper, encoded: string, timeoutMs: number): Promise<DriverResult> {
   const run = helper.queue.then(() => new Promise<DriverResult>((resolveReply, reject) => {
+    // An earlier queued request may have lost the pipe or timed out. Its
+    // exit event can precede this listener, so don't wait another 20 seconds.
+    if (helper.broken || helper.child.exitCode !== null || helper.child.signalCode !== null || !helper.child.stdin.writable) {
+      reject(new Error('Ownership helper unavailable'))
+      return
+    }
     let buffer = ''
-    const cleanup = () => { clearTimeout(timer); helper.child.stdout.off('data', onData); helper.child.off('exit', onExit) }
+    const cleanup = () => {
+      clearTimeout(timer)
+      helper.child.stdout.off('data', onData)
+      helper.child.off('exit', onExit)
+      helper.child.off('error', onExit)
+      helper.child.stdin.off('error', onExit)
+      helper.child.stdout.off('end', onExit)
+    }
     const onData = (chunk: string) => {
       buffer += chunk
       const end = buffer.indexOf('\n')
@@ -159,12 +172,15 @@ function serveRequest(helper: ServedHelper, encoded: string, timeoutMs: number):
         reject(error instanceof Error ? error : new Error('Invalid helper reply'))
       }
     }
-    const onExit = () => { cleanup(); reject(new Error('Ownership helper exited')) }
+    const onExit = () => { cleanup(); helper.broken = true; reject(new Error('Ownership helper exited')) }
 
     const timer = setTimeout(() => { cleanup(); helper.broken = true; helper.child.kill(); reject(new Error('Ownership helper timed out')) }, timeoutMs)
     helper.child.stdout.on('data', onData)
     helper.child.once('exit', onExit)
-    helper.child.stdin.write(encoded + '\n')
+    helper.child.once('error', onExit)
+    helper.child.stdin.once('error', onExit)
+    helper.child.stdout.once('end', onExit)
+    try { helper.child.stdin.write(encoded + '\n') } catch { onExit() }
   }))
   helper.queue = run.catch(() => undefined)
   return run

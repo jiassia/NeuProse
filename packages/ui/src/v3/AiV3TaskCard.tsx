@@ -37,7 +37,7 @@ const STATUS_CONFIG: Record<
 export function AiV3TaskCard({
   task,
   documentKind,
-  onStopTask,
+
   onUndoLastAction,
 }: AiV3TaskCardProps): React.JSX.Element {
   const statusMeta = STATUS_CONFIG[task.status] ?? STATUS_CONFIG.idle

@@ -10,6 +10,8 @@ export interface OpenFileResult {
   encrypted?: boolean
 
   recovered?: boolean
+  sourcePreview?: true
+  evidenceOpen?: true
 }
 
 export interface OpenFileNeedsPassword {

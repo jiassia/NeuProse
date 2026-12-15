@@ -1,6 +1,7 @@
-import { ChangeSet, type TokenEncoder } from '@tiptap/pm/changeset'
-import { DOMSerializer, type Mark, type Node as PmNode, type Slice } from '@tiptap/pm/model'
-import { StepMap } from '@tiptap/pm/transform'
+import { mapPending, paragraphChanges, resolveDecision, restoreDocument } from './decisions'
+import { reviewControls } from './controls'
+import { inlineComparison } from './comparison'
+import type { Node as PmNode, Slice } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 
@@ -13,6 +14,7 @@ export interface AiReviewChange {
   readonly from: number
   readonly to: number
 
+  readonly paragraph?: boolean
   readonly before: Slice
 }
 
@@ -53,6 +55,7 @@ export type AiReviewCommand =
       readonly meta?: AiReviewArmMeta | undefined
     }
   | { readonly type: 'disarm' }
+  | { readonly type: 'resolve'; action: 'keep' | 'revert'; index: number | undefined }
   | { readonly type: 'keep' }
   | { readonly type: 'revert' }
   | { readonly type: 'compare'; readonly on: boolean }
@@ -301,6 +304,9 @@ function reduce(
         current = {
           ...makeIdleState(state.highlightEnabled, state.runActive),
           phase: 'armed',
+          ...(state.phase === 'review' && command.meta?.runId && command.meta.runId === state.runId
+            ? { originalDoc: state.originalDoc, reviewId: state.reviewId }
+            : {}),
           callId: command.callId,
           runId: command.meta?.runId ?? state.runId,
           operationId: command.meta?.operationId ?? state.operationId,
@@ -313,6 +319,8 @@ function reduce(
         return state.phase === 'armed'
           ? { ...makeIdleState(state.highlightEnabled, state.runActive), reason: 'abandoned' }
           : state
+      case 'resolve':
+        return resolveDecision(state, tr, command.action, command.index)
       case 'keep':
         if (state.phase !== 'review') return state
         return state.highlightEnabled
@@ -379,68 +387,24 @@ function reduce(
   }
   if (!tr.docChanged) return current
   if (current.phase === 'armed') {
-    const d = resolveCapturedRange(
-      tr,
-      oldState.doc,
-      newState.doc,
-      current.replace,
-      current.replaceRange,
-    )
-    if (!d) return current
+    const original = current.originalDoc ?? oldState.doc
+    const d = resolveCapturedRange(tr, original, newState.doc, current.replace, current.replaceRange)
+    if (!d) return makeIdleState(current.highlightEnabled, current.runActive)
+    const blocks = current.replace && paragraphChanges(original, newState.doc)
     return {
       ...current,
       phase: 'review',
-      reviewId: `rev-${++reviewSequence}`,
-      originalDoc: oldState.doc,
+      reviewId: current.reviewId ?? `rev-${++reviewSequence}`,
+      originalDoc: original,
       committedAt: Date.now(),
-      comparing: false,
-      changes: [{ from: d.newFrom, to: d.newTo, before: oldState.doc.slice(d.oldFrom, d.oldTo) }],
+      comparing: current.replace,
+      changes: blocks || [{ from: d.newFrom, to: d.newTo, before: original.slice(d.oldFrom, d.oldTo) }],
     }
   }
-  if (current.phase !== 'review' && current.phase !== 'settling') return current
-  const mapped = current.changes
-    .map((c) => ({ ...c, from: tr.mapping.map(c.from, 1), to: tr.mapping.map(c.to, -1) }))
-    .filter((c) => c.to > c.from || c.before.size > 0)
-  if (
-    current.phase === 'review' &&
-    Date.now() - current.committedAt < AI_REVIEW_COMMIT_WINDOW_MS
-  ) {
-    const d = diffRange(oldState.doc, newState.doc)
-    if (d) {
-      const inside = mapped.some((c) => d.newFrom >= c.from && d.newTo <= c.to)
-      if (!inside)
-        mapped.push({
-          from: d.newFrom,
-          to: d.newTo,
-          before: oldState.doc.slice(d.oldFrom, d.oldTo),
-        })
-    }
-    return { ...current, changes: mapped }
-  }
-
-  if (!mapped.length || !current.highlightEnabled) {
-    return {
-      ...makeIdleState(current.highlightEnabled, current.runActive),
-      callId: current.callId,
-      reason: current.reason ?? 'edit',
-    }
-  }
-  return {
-    ...current,
-    changes: mapped,
-    originalDoc: undefined,
-    phase: 'settling',
-    comparing: false,
-    reason: current.reason ?? 'edit',
-  }
-}
-
-function textEnd(doc: PmNode, from: number, to: number): number {
-  for (let pos = Math.min(to, doc.content.size); pos > from; pos--) {
-    const $pos = doc.resolve(pos)
-    if ($pos.parent.inlineContent) return pos
-  }
-  return Math.min(to, doc.content.size)
+  if (current.phase === 'idle' || newState.doc.eq(oldState.doc)) return current
+  const pending = mapPending(current, tr)
+  if (pending) return pending
+  return { ...makeIdleState(current.highlightEnabled, current.runActive), reason: 'edit' }
 }
 
 export function keepAiReview(view: EditorView): void {
@@ -463,11 +427,7 @@ export function revertAiReview(view: EditorView): boolean {
     return false
   const tr = view.state.tr
   if (state.originalDoc) {
-    const original = state.originalDoc
-    const d = diffRange(tr.doc, original)
-    if (d) tr.replace(d.oldFrom, d.oldTo, original.slice(d.newFrom, d.newTo))
-    // 开放切片未必能恢复块属性；此时以完整的结构化快照为准。
-    if (!tr.doc.eq(original)) tr.replaceWith(0, tr.doc.content.size, original.content)
+    restoreDocument(tr, state.originalDoc)
   } else {
     for (const change of [...state.changes].sort((a, b) => b.from - a.from))
       tr.replace(change.from, change.to, change.before)
@@ -533,137 +493,45 @@ export function disarmAiReview(view: EditorView): void {
   )
 }
 
-function capsule(view: EditorView, state: AiReviewState, blockAnchor = false): HTMLElement {
-  const anchor = document.createElement('span')
-  anchor.className = blockAnchor ? 'ai-review-anchor is-block-anchor' : 'ai-review-anchor'
-  anchor.contentEditable = 'false'
-  const bar = document.createElement('span')
-  bar.className = state.phase === 'settling' ? 'ai-review-capsule is-settling' : 'ai-review-capsule'
-  bar.setAttribute('role', 'toolbar')
-  bar.setAttribute('aria-label', 'AI 改动')
-  const buttons: [string, string, () => void][] = [
-    ['keep', '保留', () => keepAiReview(view)],
-    ['compare', state.comparing ? '退出对比' : '对比', () => toggleAiReviewCompare(view)],
-    ['revert', '撤销', () => void revertAiReview(view)],
-  ]
-  for (const [action, label, run] of buttons) {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = `ai-review-btn is-${action}${action === 'compare' && state.comparing ? ' is-pressed' : ''}`
-    button.dataset.action = action
-    button.textContent = label
-    if (action === 'compare') button.setAttribute('aria-pressed', String(state.comparing))
-
-    button.addEventListener('mousedown', (event) => event.preventDefault())
-    button.addEventListener('click', (event) => {
-      event.preventDefault()
-      event.stopPropagation()
-      run()
-    })
-    bar.appendChild(button)
-  }
-  anchor.appendChild(bar)
-  return anchor
-}
-
-// 差异比较保留格式和节点属性，避免把换图或修改链接误认成未改动。
-const markKeys = new WeakMap<readonly Mark[], string>()
-function markKey(marks: readonly Mark[]): string {
-  if (!marks.length) return ''
-  let key = markKeys.get(marks)
-  if (key === undefined) {
-    key = JSON.stringify(marks.map((mark) => mark.toJSON()))
-    markKeys.set(marks, key)
-  }
-  return key
-}
-const reviewEncoder: TokenEncoder<string | number> = {
-  encodeCharacter: (code, marks) => marks.length ? `${code}:${markKey(marks)}` : code,
-  encodeNodeStart: (node) => `+${node.type.name}:${JSON.stringify(node.attrs)}:${markKey(node.marks)}`,
-  encodeNodeEnd: (node) => `-${node.type.name}`,
-  compareTokens: (a, b) => a === b,
-}
-
-function comparisonDecorations(original: PmNode, doc: PmNode, decos: Decoration[]): void {
-  const d = diffRange(original, doc)
-  if (!d) return
-  const map = new StepMap([d.oldFrom, d.oldTo - d.oldFrom, d.newTo - d.newFrom])
-  const changes = ChangeSet.create(original, undefined, reviewEncoder).addSteps(doc, [map], true).changes
-  for (const { fromA, toA, fromB, toB } of changes) {
-    if (fromA < toA) {
-      const before = original.slice(fromA, toA)
-      let visible = false
-      before.content.descendants((node) => { if (node.isText || node.isAtom) visible = true })
-      if (visible) decos.push(Decoration.widget(fromB, (view) => {
-        const owner = view.dom.ownerDocument
-        const holder = owner.createElement(doc.resolve(fromB).parent.inlineContent ? 'span' : 'div')
-        holder.className = 'ai-original-text'
-        holder.setAttribute('contenteditable', 'false')
-        holder.setAttribute('inert', '')
-        const base = DOMSerializer.fromSchema(doc.type.schema)
-        const serializers = { ...base.nodes }
-        // 某些自定义节点只提供 NodeView，不提供 HTML 序列化器；仍需保留可辨识的只读占位。
-        before.content.descendants((node) => {
-          if (!serializers[node.type.name]) serializers[node.type.name] = (n) => n.isLeaf
-            ? ['span', String(n.attrs.alt || n.attrs.label || n.type.name)]
-            : [n.isInline ? 'span' : 'div', 0]
-        })
-        const serializer = new DOMSerializer(serializers, base.marks)
-        holder.appendChild(serializer.serializeFragment(before.content, { document: owner }))
-        return holder
-      }, { side: -1, ignoreSelection: true, stopEvent: () => true }))
-    }
-    if (fromB < toB) doc.nodesBetween(fromB, toB, (node, pos) => {
-      if (node.isText) {
-        decos.push(Decoration.inline(Math.max(pos, fromB), Math.min(pos + node.nodeSize, toB), { class: 'ai-compare-added' }))
-      } else if (node.isAtom && pos >= fromB && pos + node.nodeSize <= toB) {
-        decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'ai-compare-added is-node' }))
-        return false
+function controls(view: EditorView, state: AiReviewState) {
+  return reviewControls(view, state, (action, index) => {
+    if (view.isDestroyed || AI_REVIEW_KEY.getState(view.state) !== state || state.runActive || !state.originalDoc) return
+    const tr = view.state.tr
+    if (action === 'revert') {
+      if (!view.editable) return
+      if (index === undefined || state.changes.length === 1) restoreDocument(tr, state.originalDoc)
+      else {
+        const change = state.changes[index]!
+        tr.replace(change.from, change.to, change.before)
       }
-      return true
-    })
-  }
+    }
+    // New text already belongs to the document. Accepting only removes
+    // decorations. No second write, delayed decision or receipt widget.
+    tr.setMeta(AI_REVIEW_KEY, { type: 'resolve', action, index } satisfies AiReviewCommand)
+    if (!tr.docChanged) tr.setMeta('addToHistory', false)
+    view.dispatch(tr)
+  })
 }
 
 function decorations(editorState: EditorState): DecorationSet {
   const state = AI_REVIEW_KEY.getState(editorState)
-  if (
-    !state ||
-    !state.highlightEnabled ||
-    (state.phase !== 'review' && state.phase !== 'settling') ||
-    !state.changes.length
-  )
-    return DecorationSet.empty
+  if (!state?.highlightEnabled || !state.changes.length) return DecorationSet.empty
   const doc = editorState.doc
   const decos: Decoration[] = []
-  const settling = state.phase === 'settling'
-  if (state.comparing && state.originalDoc) {
-    comparisonDecorations(state.originalDoc, doc, decos)
-  } else {
-    for (const change of state.changes) {
-      const from = Math.max(0, Math.min(doc.content.size, change.from))
-      const to = Math.max(from, Math.min(doc.content.size, change.to))
-      if (to > from) decos.push(Decoration.inline(from, to, {
-        class: settling ? 'ai-new-text is-settling' : 'ai-new-text',
+  for (const { from, to, before, paragraph } of state.changes) {
+    if (state.phase === 'review' && state.comparing) {
+      const original = paragraph ? before.content.firstChild : state.originalDoc
+      const next = paragraph ? doc.nodeAt(from) : doc
+      if (paragraph) decos.push(Decoration.node(from, to, { class: 'ai-review-block' }))
+      if (original && next) {
+        const range = diffRange(original, next)
+        if (range) inlineComparison(original, next, range, paragraph ? from + 1 : 0, decos)
+      }
+    } else if (to > from) {
+      decos.push(Decoration.inline(from, to, {
+        class: state.phase === 'settling' ? 'ai-new-text is-settling' : 'ai-new-text',
       }))
     }
-  }
-  {
-    const last = state.changes.reduce((a, b) => (b.to > a.to ? b : a))
-    const pos = textEnd(doc, last.from, Math.min(doc.content.size, last.to))
-    const blockAnchor = !doc.resolve(pos).parent.inlineContent
-    decos.push(
-      Decoration.widget(
-        pos,
-        (v) => capsule(v, AI_REVIEW_KEY.getState(v.state) ?? state, blockAnchor),
-        {
-          side: 1,
-          key: `ai-review-capsule-${state.phase}-${state.comparing ? 1 : 0}-${blockAnchor ? 1 : 0}-${state.changes.length}`,
-          stopEvent: () => true,
-          ignoreSelection: true,
-        },
-      ),
-    )
   }
   return DecorationSet.create(doc, decos)
 }
@@ -704,6 +572,8 @@ export function clearHighlightTextRuns(root: ParentNode): void {
 }
 
 export function createAiReviewPlugin(): Plugin<AiReviewState> {
+  // A selection or cursor update must not remount the comparison or replay its animation.
+  let cached: { review: AiReviewState | undefined; doc: PmNode; decorations: DecorationSet } | undefined
   return new Plugin<AiReviewState>({
     key: AI_REVIEW_KEY,
     state: {
@@ -711,7 +581,13 @@ export function createAiReviewPlugin(): Plugin<AiReviewState> {
       apply: (tr, value, oldState, newState) => reduce(value, tr, oldState, newState),
     },
     props: {
-      decorations: (state) => decorations(state),
+      decorations(state) {
+        const review = AI_REVIEW_KEY.getState(state)
+        if (!cached || cached.review !== review || cached.doc !== state.doc) {
+          cached = { review, doc: state.doc, decorations: decorations(state) }
+        }
+        return cached.decorations
+      },
     },
     view: (editorView) => {
       let timer: ReturnType<typeof setTimeout> | undefined
@@ -733,12 +609,20 @@ export function createAiReviewPlugin(): Plugin<AiReviewState> {
       }
       syncDocumentHighlightAttr(getAiReviewHighlightEnabled())
       const unsubscribeHighlight = subscribeAiReviewHighlightEnabled(syncHighlight)
+      let release: (() => void) | undefined
+      const refresh = (state?: AiReviewState) => {
+        release?.()
+        release = state?.phase === 'review' && state.highlightEnabled && state.changes.length
+          ? controls(editorView, state) : undefined
+      }
+      refresh(AI_REVIEW_KEY.getState(editorView.state))
 
       return {
         update(v, prevState) {
           const next = AI_REVIEW_KEY.getState(v.state)
           const prev = AI_REVIEW_KEY.getState(prevState)
           if (!next || next === prev) return
+          refresh(next)
           if (next.phase !== prev?.phase)
             emitAiChange({
               phase: next.phase,
@@ -759,13 +643,13 @@ export function createAiReviewPlugin(): Plugin<AiReviewState> {
             clearTimeout(reviewTimer)
             reviewTimer = undefined
           }
-          if (next.phase === 'review' && !next.comparing && !next.runActive && !reviewTimer) {
+          if (next.phase === 'review' && !next.replace && !next.comparing && !next.runActive && !reviewTimer) {
             const reviewId = next.reviewId
             const startSettling = () => {
               reviewTimer = undefined
               const current = AI_REVIEW_KEY.getState(v.state)
               if (destroyed || current?.phase !== 'review' || current.reviewId !== reviewId || current.comparing || current.runActive) return
-              if (v.dom.querySelector('.ai-review-capsule:hover, .ai-review-capsule:focus-within')) {
+              if (v.dom.ownerDocument.querySelector('.ai-review-toolbar:hover, .ai-review-toolbar:focus-within')) {
                 reviewTimer = setTimeout(startSettling, 500)
                 return
               }
@@ -787,6 +671,7 @@ export function createAiReviewPlugin(): Plugin<AiReviewState> {
         },
         destroy() {
           destroyed = true
+          release?.()
           unsubscribeHighlight()
           if (timer) clearTimeout(timer)
           if (reviewTimer) clearTimeout(reviewTimer)

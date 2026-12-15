@@ -126,7 +126,7 @@ function indexedPng(
   return { ihdr: [bitDepth, COLOR_INDEXED], extra, raw }
 }
 
-export function encodeRgbaPng(rgba: Uint8Array, width: number, height: number): Uint8Array {
+export function encodeRgbaPng(rgba: Uint8Array, width: number, height: number, dpi?: number): Uint8Array {
   if (rgba.length !== width * height * 4) {
     throw new Error(`rgba buffer is ${rgba.length} bytes, expected ${width * height * 4}`)
   }
@@ -175,6 +175,14 @@ export function encodeRgbaPng(rgba: Uint8Array, width: number, height: number): 
   header[8] = ihdr[0]
   header[9] = ihdr[1]
 
+  if (dpi !== undefined) {
+    const density = new Uint8Array(9)
+    const pixelsPerMeter = Math.round(dpi / 0.0254)
+    writeU32(density, 0, pixelsPerMeter)
+    writeU32(density, 4, pixelsPerMeter)
+    density[8] = 1
+    extra.push(chunk('pHYs', density))
+  }
   const signature = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
   const parts = [
     signature,

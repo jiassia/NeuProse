@@ -14,11 +14,11 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep, toNamespacedPath } from 'node:path'
 import { appendFile, copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { rendererUrl } from '@neuprose/electron-utils/renderer-scheme'
-import { drainElectronAiSettingsWrites } from '@neuprose/electron-utils/ai-settings-main'
+import { drainElectronAiSettingsWrites, loadElectronAiSettings } from '@neuprose/electron-utils/ai-settings-main'
 import {
   BrowserWindow,
   Menu,
@@ -131,7 +131,7 @@ import { registerUserSkillsIpc } from './user-cli'
 import { handleDroppedFiles } from './dropped-files'
 import { partitionDropPayload } from '@neuprose/electron-utils/drop-open'
 import { collectLaunchPaths } from './launch-paths'
-import { installDocumentAgentRuntime } from './document-agent-runtime'
+import { dshProviderFromSettings, installDocumentAgentRuntime } from './document-agent-runtime'
 import { installDeepSeekAccount } from './deepseek-account'
 import { installAgentExtensionIpc } from './agent-extension-service'
 import { createAgentPresentationService } from './agent-presentation-service'
@@ -140,6 +140,7 @@ import { createAgentMcpCredentials } from './agent-mcp-credentials'
 import { createAppUpdater, fetchGitHubRelease, installAppUpdaterIpc, type CancellationTokenLike, type UpdaterLike } from './app-updater'
 import { createAgentWorkflowService } from './agent-workflow-service'
 import { readAgentSourceSnapshot } from './agent-source-snapshot'
+import { homeDraftKind } from './agent-authoring'
 import { createHomeAgentWorkspace, HOME_KNOWLEDGE_WORKSPACE_KEY } from './home-agent-workspace'
 import {
   agentWorkspaceBinding,
@@ -187,6 +188,8 @@ import {
   setDocsSaveAsCopyHook,
   setDocsFileOpenedHook,
   docsFilePath,
+  docsIdentityEpoch,
+  docsOpenedSourceSha256,
   setSessionPathResolver,
   defaultSaveDir,
   uniquePathIn,
@@ -229,6 +232,7 @@ import {
   setSheetsShellWindow,
   setSheetsWorkbookOpenedHook,
   sheetsFilePath,
+  sheetsOpenedSourceSha256,
   startSheetsCaptureServer,
   stopSheetsSidecar,
   prepareSheetsAgentSave,
@@ -255,6 +259,7 @@ import {
   markPdfUntitledPath,
   pdfFileRenamed,
   pdfIsDirty,
+  pdfOpenedSourceSha256,
   requestPdfSaveAs,
   sendPdfPrintRequest,
   setPdfRenamedHook,
@@ -273,6 +278,7 @@ import {
   exportMarkdownPdfHeadless,
   markdownDiscardPendingAssets,
   markdownFileRenamed,
+  markdownOpenedSourceSha256,
   markdownReadText,
   markdownSaveToPath,
   requestMarkdownSave,
@@ -444,6 +450,16 @@ if (legacyOrCurrentUserData) {
   app.setPath('userData', userData)
 }
 
+// Chromium creates cache files and a process lock before the first window.
+// Use Win32 extended paths for those operations without changing the profile
+// path used by the CLI, persisted session identities or document tools.
+const profilePath = app.getPath('userData')
+const longProfile = process.platform === 'win32' && profilePath.length >= 248
+if (longProfile) {
+  mkdirSync(profilePath, { recursive: true })
+  app.setPath('sessionData', toNamespacedPath(profilePath))
+}
+
 const headlessArgv = parseHeadlessExportArgv(process.argv)
 if (headlessArgv.kind !== 'none') {
   setHeadlessMode(true)
@@ -512,6 +528,9 @@ configureSheetsRuntime({
 configureSlidesRuntime({
   preloadPath: join(SLIDES_OUT, 'preload', 'index.js'),
   rendererDevUrl: process.env.SLIDES_RENDERER_URL,
+  async openEvidence(deckPath, source, sender) {
+    return await documentAgentRuntime?.service.openVerifiedSource(deckPath, source, sender) ?? 'unavailable'
+  },
   rendererFilePath: join(SLIDES_OUT, 'renderer', 'index.html'),
   openGeneratedPath: (path) => openGeneratedDocument(path),
 })
@@ -716,16 +735,17 @@ const tMain = createI18n({
     menuFile: '文件',
     menuSectionNew: '新建',
     menuOpenInNewWindow: '在新窗口中打开',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Word',
+    menuNewSheet: 'Excel',
     untitledSheet: '未命名表格',
     untitledDoc: '未命名文档',
     untitledDeck: '未命名演示文稿',
     untitledMarkdown: '未命名 Markdown',
     untitledPdf: '未命名 PDF',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewPdf: 'AI PDF',
+    menuNewSlide: 'PowerPoint',
+    menuNewMarkdown: 'Markdown',
+    menuNewLatex: 'LaTeX',
+    menuNewPdf: 'PDF',
     menuExportPdf: '导出为 PDF…',
     menuExportImages: '导出为图片…',
     menuOpenInDocs: '转换为 Docs 文档并打开',
@@ -838,16 +858,17 @@ const tMain = createI18n({
     menuUiZoomOut: 'Interface Zoom Out',
     menuUiZoomReset: 'Reset Interface Zoom',
     menuOpenInNewWindow: 'Open in New Window',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Word',
+    menuNewSheet: 'Excel',
     untitledSheet: 'Untitled Spreadsheet',
     untitledDoc: 'Untitled Document',
     untitledDeck: 'Untitled Presentation',
     untitledMarkdown: 'Untitled Markdown',
     untitledPdf: 'Untitled PDF',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewPdf: 'AI PDF',
+    menuNewSlide: 'PowerPoint',
+    menuNewMarkdown: 'Markdown',
+    menuNewLatex: 'LaTeX',
+    menuNewPdf: 'PDF',
     menuExportPdf: 'Export as PDF…',
     menuExportImages: 'Export as Images…',
     menuOpenInDocs: 'Convert and Open in Docs',
@@ -962,16 +983,17 @@ const tMain = createI18n({
     menuFile: '檔案',
     menuSectionNew: '新增',
     menuOpenInNewWindow: '在新視窗中開啟',
-    menuNewDoc: 'AI Docs',
-    menuNewSheet: 'AI Sheets',
+    menuNewDoc: 'Word',
+    menuNewSheet: 'Excel',
     untitledSheet: '未命名試算表',
     untitledDoc: '未命名文件',
     untitledDeck: '未命名簡報',
     untitledMarkdown: '未命名 Markdown',
     untitledPdf: '未命名 PDF',
-    menuNewSlide: 'AI Slides',
-    menuNewMarkdown: 'AI Markdown',
-    menuNewPdf: 'AI PDF',
+    menuNewSlide: 'PowerPoint',
+    menuNewMarkdown: 'Markdown',
+    menuNewLatex: 'LaTeX',
+    menuNewPdf: 'PDF',
     menuExportPdf: '匯出為 PDF…',
     menuExportImages: '匯出為圖片…',
     menuOpenInDocs: '轉換為 Docs 文件並開啟',
@@ -1598,7 +1620,7 @@ function createShellWindow(): void {
       const target = manager.webContentsForTab(id)
       if (target === source || !target) throw new Error('另存文件已写入，但无法打开独立的 Word 标签。')
       manager.activateTab(id)
-      await documentAgentRuntime?.service.linkSavedCopy(source, target)
+      await documentAgentRuntime?.service.linkSavedCopy(source, target, path)
     },
   })
   setDocsFileSavedHook((wc, path) => {
@@ -1616,9 +1638,11 @@ function createShellWindow(): void {
     detachedSetFileFor(wcId, path)
     recordRecentFile(path)
     const { finalPath, moved } = applyPendingDir(wcId, path)
+    // Word confirms the open asynchronously, sometimes after the user has returned to Home.
+    if (!win.isDestroyed()) win.webContents.send(HOME_CHANNELS.recentsChanged)
     const wc = webContents.fromId(wcId)
     if (wc)
-      void Promise.resolve(moved).then(() => documentAgentRuntime?.service.notifySaved(wc, finalPath))
+      void Promise.resolve(moved).then(() => documentAgentRuntime?.service.notifyOpened(wc, finalPath))
         .catch(() => console.warn('[agent] opened document identity requires reconciliation'))
   })
 
@@ -1786,7 +1810,7 @@ function openGeneratedDocument(filePath: string): boolean {
   return openDocumentPath(filePath)
 }
 
-function routeDocumentPath(filePath: string): boolean {
+function routeDocumentPath(filePath: string, sourcePreview = false): boolean {
   if (!existsSync(filePath)) return false
 
   if (focusDetachedByPath(filePath)) return true
@@ -1794,7 +1818,7 @@ function routeDocumentPath(filePath: string): boolean {
   if (DOCX_RE.test(filePath)) {
     const existing = tabManager.findDocsTabByPath(filePath)
     if (existing) tabManager.activateTab(existing)
-    else tabManager.openDocsTab(filePath)
+    else tabManager.openDocsTab(filePath, { sourcePreview })
     return true
   }
   if (XLSX_RE.test(filePath)) {
@@ -3056,7 +3080,7 @@ function registerTabsIpc(): void {
         click: () => newMarkdownTab(),
       },
       {
-        label: 'LaTeX',
+        label: tm('menuNewLatex'),
         icon: menuIcons().md,
         click: () => newLatexTab(),
       },
@@ -3111,7 +3135,7 @@ function buildHomeMenu(): void {
         },
         { label: tm('menuNewSlide'), click: () => newSlideTab() },
         { label: tm('menuNewMarkdown'), click: () => newMarkdownTab() },
-        { label: 'LaTeX', click: () => newLatexTab() },
+        { label: tm('menuNewLatex'), click: () => newLatexTab() },
         { label: tm('menuNewPdf'), click: () => void newPdfTab() },
         { type: 'separator' },
         {
@@ -3787,7 +3811,7 @@ function installDockMenu(): void {
       },
       { label: tm('menuNewSlide'), click: () => newSlideTab() },
       { label: tm('menuNewMarkdown'), click: () => newMarkdownTab() },
-      { label: 'LaTeX', click: () => newLatexTab() },
+      { label: tm('menuNewLatex'), click: () => newLatexTab() },
       { label: tm('menuNewPdf'), click: () => void newPdfTab() },
     ]),
   )
@@ -3934,7 +3958,16 @@ app.whenReady().then(async () => {
     pendingLaunchPaths.length > 0
       ? { launchPath: pendingLaunchPaths[0], launchPaths: pendingLaunchPaths }
       : {}
-  let hasLock = app.requestSingleInstanceLock(lockData())
+  const requestProfileLock = () => {
+    if (!longProfile) return app.requestSingleInstanceLock(lockData())
+    app.setPath('userData', toNamespacedPath(profilePath))
+    try {
+      return app.requestSingleInstanceLock(lockData())
+    } finally {
+      app.setPath('userData', profilePath)
+    }
+  }
+  let hasLock = requestProfileLock()
   if (!hasLock && !app.isPackaged) {
 
     try {
@@ -3949,7 +3982,7 @@ app.whenReady().then(async () => {
     }
     for (let i = 0; i < 20 && !hasLock; i++) {
       await new Promise((r) => setTimeout(r, 150))
-      hasLock = app.requestSingleInstanceLock(lockData())
+      hasLock = requestProfileLock()
     }
   }
   if (!hasLock) {
@@ -3996,7 +4029,9 @@ app.whenReady().then(async () => {
         stableCreationKey: `latex-directory:${createHash('sha256').update(root).digest('hex')}`,
       }
     }
-    if (description.kind === 'docs') return { ...description, kind: 'docs' as const, filePath: docsFilePath(wc.id) }
+    if (description.kind === 'docs') return {
+      ...description, kind: 'docs' as const, filePath: docsFilePath(wc.id), nativeOpenEpoch: docsIdentityEpoch(wc),
+    }
     if (description.kind === 'sheets') return { ...description, kind: 'sheets' as const, filePath: sheetsFilePath(wc.id, description.filePath) }
     return { ...description, kind: description.kind as AgentDocumentKind }
   }
@@ -4222,7 +4257,20 @@ app.whenReady().then(async () => {
     listStarredFiles: () => readStarredFiles(),
     recordRecentFile: (path) => recordRecentFile(path),
     copySuffix: () => tm('copySuffix'),
-    openDocument: (path) => openDocumentPath(path),
+    openDocument: (path, sourcePreview) => routeDocumentPath(path, sourcePreview),
+    openSourceImage: async path => !(await shell.openPath(path)),
+    openedSourceSha256(wc, path) {
+      const descriptor = describeAgentDocument(wc)
+      const opened = descriptor?.filePath
+      if (!opened || canonicalPath(opened) !== canonicalPath(path)) return undefined
+      switch (descriptor.kind) {
+        case 'docs': return docsOpenedSourceSha256(wc.id, opened)
+        case 'sheets': return sheetsOpenedSourceSha256(wc.id, opened)
+        case 'pdf': return pdfOpenedSourceSha256(wc.id, opened)
+        case 'markdown': return markdownOpenedSourceSha256(wc.id, opened)
+      }
+      return undefined
+    },
     offerReturnToCitationOrigin: async (origin, message) => {
       const host = detachedWindowForWebContents(origin.id) ?? shellWindow
       if (!host || host.isDestroyed()) return
@@ -4440,13 +4488,25 @@ app.whenReady().then(async () => {
       (agentWorkflowService?.inspectSourceRun(run)?.targets.length ?? 0) > 0,
     readContextResource: (scope, resourceId) =>
       agentWorkflowService?.readContextResource(scope, resourceId),
+    inheritedResearchSelection: scope => agentWorkflowService?.readReferenceSelection(scope),
   })
   const readLiveSource = async (
     scope: import('../../../../packages/agent-runtime/src/types').ConversationScope,
     runId?: string,
   ) => {
     const wc = documentAgentRuntime!.service.webContentsFor(scope)
-    const source = await (async () => {
+    const rawSource = await (async () => {
+      // A standalone Home draft needs only the user's request. Never copy
+      // the starred library into a new editor for this purpose.
+      if (runId && !scope.projectWorkspaceId && describeAgentDocument(wc)?.kind === 'workspace') {
+        const text = documentAgentRuntime!.ledger.getInput(scope, runId).prompt
+        if (homeDraftKind(text)) {
+          const binding = agentWorkspaceBinding(wc)
+          if (!binding || binding.documentId !== scope.documentId || binding.workspaceId !== scope.workspaceId)
+            throw new RuntimeError('CAPABILITY_DENIED', 'Home source binding changed.')
+          return { binding, title: 'Home', text, revision: createHash('sha256').update(text).digest('hex'), complete: true as const }
+        }
+      }
       if (!scope.projectWorkspaceId || describeAgentDocument(wc)?.kind !== 'workspace')
         return readAgentSourceSnapshot(scope, () => ({ webContents: wc, title: documentAgentRuntime!.index.getDocument(scope.accountScope, scope.documentId).title }))
       const root = documentAgentRuntime!.index.taskDirectory(scope.accountScope, scope.projectWorkspaceId, scope.projectLocationVersion)
@@ -4478,6 +4538,8 @@ app.whenReady().then(async () => {
       }
       return snapshot
     })()
+    const researchSourceSelection = runId && (await import('./research-source-roles')).readResearchSourceSelection(documentAgentRuntime!.ledger, scope, runId)
+    const source = { ...rawSource, ...(researchSourceSelection ? { researchSourceSelection } : {}) }
     const documentKind = source.binding.kind
     if (documentKind === 'latex')
       throw new RuntimeError('CAPABILITY_UNSUPPORTED', 'LaTeX does not expose a presentation source snapshot')
@@ -4558,8 +4620,9 @@ app.whenReady().then(async () => {
       } else throw new Error(`UNSUPPORTED_KIND: cannot create ${input.kind} workflow target`)
       const wc = tabManager.webContentsForTab(tabId)
       if (!wc) throw new Error('HOST_UNAVAILABLE: new target editor was not created')
+      const bindingReady = documentAgentRuntime!.service.bindWorkflowTarget(wc, input.targetScope)
       tabManager.setTabTitleFor(wc.id, input.title)
-      await documentAgentRuntime!.service.bindWorkflowTarget(wc, input.targetScope)
+      await bindingReady
       if (input.kind === 'slides') {
         const deadline = Date.now() + 30_000
         while (!agentSlidesSessions.has(wc.id)) {
@@ -4568,7 +4631,11 @@ app.whenReady().then(async () => {
           await new Promise((resolve) => setTimeout(resolve, 25))
         }
       }
-      return { scope: input.targetScope, binding: agentWorkspaceBinding(wc) }
+      const binding = agentWorkspaceBinding(wc)
+      if (!binding || binding.kind !== input.kind ||
+          binding.documentId !== input.targetScope.documentId || binding.workspaceId !== input.targetScope.workspaceId)
+        throw new RuntimeError('CAPABILITY_DENIED', 'The native editor did not bind to the admitted workflow target.')
+      return { scope: input.targetScope, binding }
     },
     receiptIds: (run) =>
       documentAgentRuntime!.router

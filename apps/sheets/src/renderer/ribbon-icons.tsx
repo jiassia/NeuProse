@@ -13,11 +13,9 @@ import {
   ArrowDown,
   ArrowDownAZ,
   ArrowDownToLine,
-  ArrowDownUp,
   ArrowLeft,
   ArrowLeftRight,
   ArrowRight,
-  ArrowUp,
   ArrowUpAZ,
   ArrowUpDown,
   ArrowUpToLine,
@@ -79,7 +77,7 @@ import {
   RefreshCw,
   Rows3,
   Save,
-  SaveAll,
+  FilePenLine,
   ScatterChart,
   Scissors,
   Search,
@@ -248,7 +246,7 @@ export function SaveIcon(): ReactElement {
 }
 
 export function SaveAsIcon(): ReactElement {
-  return <Lucide icon={SaveAll} size={16} />
+  return <Lucide icon={FilePenLine} size={16} />
 }
 
 export function UndoIcon(): ReactElement {

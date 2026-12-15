@@ -90,7 +90,7 @@ export const galleryEn = {
   officialLimits:
     'Built-in short-notice rules include 28 pt exact body spacing. No full standard compliance is claimed.',
   researchLimits:
-    'Built-in research rules include 1.5× body spacing. They are generic across journals.',
+    'Body text uses 1.5 line spacing. This template is not specific to any journal.',
   privacy:
     'Click to format the whole document locally; save manually to write changes to the file. Page images are sent only if you choose Agent review.',
   tracked: 'Apply to an editable document with change tracking off.',

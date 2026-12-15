@@ -16,7 +16,7 @@ interface IndexedItem {
   w: number
   h: number
 
-  rot?: boolean
+  direction?: [number, number]
 
   font?: string
   region?: boolean
@@ -65,7 +65,10 @@ export async function buildSearchIndex(doc: PDFDocumentProxy): Promise<SearchInd
         if (it.transform) {
           const h = it.height || Math.hypot(it.transform[2] ?? 0, it.transform[3] ?? 0)
 
-          const rot = Math.abs(it.transform[1] ?? 0) > h * 1e-3
+          const dx = it.transform[0] ?? 0
+          const dy = it.transform[1] ?? 0
+          const baseline = Math.hypot(dx, dy)
+          const rotated = dx < 0 || Math.abs(dy) > baseline * 1e-3
           items.push({
             start: text.length,
             end: text.length + it.str.length,
@@ -73,7 +76,7 @@ export async function buildSearchIndex(doc: PDFDocumentProxy): Promise<SearchInd
             y: it.transform[5] ?? 0,
             w: it.width ?? 0,
             h,
-            ...(rot ? { rot: true } : {}),
+            ...(rotated ? { direction: [dx / baseline, dy / baseline] as [number, number] } : {}),
             ...(typeof it.fontName === 'string' ? { font: it.fontName } : {}),
           })
         }
@@ -138,12 +141,23 @@ export function searchInIndex(
           continue
         }
         const len = it.end - it.start
-        const lo = (Math.max(s, it.start) - it.start) / len
-        const hi = (Math.min(e, it.end) - it.start) / len
-        const x1 = it.x + it.w * lo
-        const x2 = it.x + it.w * hi
-        if (x2 - x1 < 0.01) continue
-        rects.push([x1, it.y, x2, it.y + it.h])
+        const lo = (it.w * (Math.max(s, it.start) - it.start)) / len
+        const hi = (it.w * (Math.min(e, it.end) - it.start)) / len
+        if (hi - lo < 0.01) continue
+        const [dx, dy] = it.direction ?? [1, 0]
+        const x1 = it.x + dx * lo
+        const y1 = it.y + dy * lo
+        const x2 = it.x + dx * hi
+        const y2 = it.y + dy * hi
+        // The text height points perpendicular to the baseline in PDF coordinates.
+        const riseX = -dy * it.h
+        const riseY = dx * it.h
+        rects.push([
+          Math.min(x1, x2) + Math.min(0, riseX),
+          Math.min(y1, y2) + Math.min(0, riseY),
+          Math.max(x1, x2) + Math.max(0, riseX),
+          Math.max(y1, y2) + Math.max(0, riseY),
+        ])
       }
       if (rects.length > 0 || index[pageIndex]?.pageOnly) matches.push({ pageIndex, rects })
     }
@@ -157,18 +171,19 @@ export function reviewedPageEntry(text: string): PageEntry {
 }
 
 export function withReviewedRegions(entry: PageEntry, regions: readonly PdfReviewedRegion[], replaceOcr = false): PageEntry {
-  if (!regions.length) return entry
+  const readingRegions = regions.filter(region => region.text || region.feedback?.unreadable)
+  if (!readingRegions.length) return entry
   const items: typeof entry.items = []
   let previous = 0, text = ''
   for (const item of entry.items) {
     const x = item.x + item.w / 2, y = item.y + item.h / 2
-    if (replaceOcr && regions.some(({ rect: [l, b, r, t] }) => x >= l && x <= r && y >= b && y <= t)) {
+    if (replaceOcr && readingRegions.some(({ rect: [l, b, r, t] }) => x >= l && x <= r && y >= b && y <= t)) {
       text += entry.text.slice(previous, item.start) + ' '.repeat(item.end - item.start)
       previous = item.end
     } else items.push(item)
   }
   text += entry.text.slice(previous)
-  for (const region of regions) {
+  for (const region of readingRegions) {
     if (region.feedback?.unreadable || !region.text) continue
     text += '\n\n'
     const start = text.length
