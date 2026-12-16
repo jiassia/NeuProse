@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://github.com/jiassia/NeuProse/releases"><b>下载</b></a> ·
   <a href="#-截图">截图</a> ·
+  <a href="#-实机演示">实机演示</a> ·
   <a href="#-主要特性">主要特性</a> ·
   <a href="#-参与开发">参与开发</a> ·
   <a href="https://github.com/jiassia/NeuProse/issues">反馈</a>
@@ -40,26 +41,82 @@ NeuProse 把六个编辑器和同一个 AI Agent 放在同一个工作区。直�
 
 # 🌠 截图
 
-**主页：选择文件夹，在中央输入框直接发起任务**
+**主页** · 从「快速开始」进入六个编辑器，或打开本地文件夹，把相关资料放在同一个工作区。
 
-<img src=".github/readme/home-light.png" width="100%" alt="NeuProse 主页" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/home-dark.png" />
+  <img src=".github/readme/home-light.png" width="100%" alt="NeuProse 1.5 主页上的文件入口和六个编辑器" />
+</picture>
 
-**工作区与 Agent：左侧是真实的文件树，右侧是这个文件夹的 Agent 会话**
+<details>
+<summary>展开查看工作区、表格、演示、PDF 和深色主题截图</summary>
 
-<img src=".github/readme/workspace-agent.png" width="100%" alt="工作区与 Agent" />
+**工作区与 Agent** · 左侧按类型筛选文件，右侧查看任务范围、输入要求，或直接选择常用任务。
+
+<img src=".github/readme/workspace-agent.png" width="100%" alt="海岚书店工作区的文件列表与 Agent 侧栏" />
 
 **编辑器与深色主题**
 
 <table>
   <tr>
-    <td width="50%" align="center"><img src=".github/readme/sheets.png" alt="表格" /><br /><b>表格</b> · <sub>数字格式、汇总行、原生图表</sub></td>
-    <td width="50%" align="center"><img src=".github/readme/slides.png" alt="演示" /><br /><b>演示</b> · <sub>高保真渲染、元素级编辑</sub></td>
+    <td width="50%" align="center"><img src=".github/readme/sheets.png" alt="上半年销售月报和月度销售额柱状图" /><br /><b>表格</b> · <sub>分类汇总与月度对比</sub></td>
+    <td width="50%" align="center"><img src=".github/readme/slides.png" alt="夜读会幻灯片封面和四页缩略图" /><br /><b>演示</b> · <sub>逐页浏览，单独编辑文字与形状</sub></td>
   </tr>
   <tr>
-    <td width="50%" align="center"><img src=".github/readme/pdf.png" alt="PDF" /><br /><b>PDF</b> · <sub>缩略图导航、批注、格式转换</sub></td>
+    <td width="50%" align="center"><img src=".github/readme/pdf.png" alt="夏日夜读会手册的第一页与缩略图导航" /><br /><b>PDF</b> · <sub>缩略图导航、全文搜索与批注</sub></td>
     <td width="50%" align="center"><img src=".github/readme/home-dark.png" alt="深色主题" /><br /><b>深色主题</b> · <sub>界面随主题切换，文档内容保持原样</sub></td>
   </tr>
 </table>
+
+</details>
+
+# 🎬 实机演示
+
+[Word](#word-翻译并审阅选段) · [表格](#表格-核对销售目标) · [演示](#演示-选中重叠的图形) · [PDF](#pdf-跨页查找关键词) · [Markdown](#markdown-更新筹备清单) · [LaTeX](#latex-在源码中预览公式) · [工作区](#工作区-筛选文件与填写任务)
+
+跟着「海岚书店」筹备一场夏日夜读会。以下动图录自 NeuProse 1.5 Windows 桌面版，使用虚构的示例文件。Word 演示调用了真实模型，剪去了部分等待时间。
+
+## Word 翻译并审阅选段
+
+选中邀请函的开场白，右键选择「插入到对话」，请 Agent 翻译成英文并保留邀请函的语气。看过译文后，让它替换选段。原文标红，译文标绿。点击「同意」采纳译文，标题和活动安排保持原样。
+
+<img src=".github/readme/word-edit.gif" width="100%" alt="把邀请函开场白发给 Agent 翻译，在 Word 中核对红绿修订并采纳译文" />
+
+## 表格 核对销售目标
+
+把 6 月图书销售额从 21,000 改为 34,000，当月合计随公式重算为 50,000。目标完成率从 **82.2%** 升到 **111.1%**，条件格式也从橙色变为绿色。撤销一次，就能恢复原来的数字和颜色。
+
+<img src=".github/readme/sheets-recalc.gif" width="100%" alt="修改 6 月图书销售额，查看合计、目标差额和完成率的变化，再撤销修改" />
+
+## 演示 选中重叠的图形
+
+封面上的太阳、书本和背景相互重叠。打开「图层预览」，逐层找到橙色太阳，点击「选中」后拖到左侧。书本和标题留在原位，撤销即可对比两种构图。
+
+<img src=".github/readme/slide-layers.gif" width="100%" alt="在图层预览中找到橙色太阳，单独移动它，再还原封面构图" />
+
+## PDF 跨页查找关键词
+
+打开活动手册，选择「适应页面」查看整页。搜索「读者」，用搜索框旁的箭头从第 3 页跳到第 4 页，两处匹配的文字都会高亮显示。
+
+<img src=".github/readme/pdf-search.gif" width="100%" alt="在 PDF 手册中搜索读者，依次查看阅读分享与交换书单两页的匹配结果" />
+
+## Markdown 更新筹备清单
+
+在可视化编辑器里勾选「布置露台灯光，检查音响」，再切到源码，补上一行 `- [ ] 准备茶水和备用座椅`。切回后，新任务就有了可勾选的复选框，原来的完成状态也保留着。
+
+<img src=".github/readme/markdown-edit.gif" width="100%" alt="在可视化清单中完成一项任务，切换到 Markdown 源码新增待办，再切回检查" />
+
+## LaTeX 在源码中预览公式
+
+从左侧大纲跳到对应小节，把鼠标悬停在公式源码上，就能检查月均到场人数的求和符号和同比增长率的分式。预览单个公式无需编译全文，生成完整 PDF 需先配置 TeX Live。
+
+<img src=".github/readme/latex-math.gif" width="100%" alt="从 LaTeX 大纲定位小节，悬停查看求和公式和增长率分式的排版" />
+
+## 工作区 筛选文件与填写任务
+
+在同一个文件夹里，按「表格」或「Markdown」筛选文件。找到筹备清单后，点击「检查遗漏」填入任务模板，再补充文件名和要求，例如「本次只看《活动筹备清单.md》，只列出未勾选的事项」。
+
+<img src=".github/readme/workspace-tasks.gif" width="100%" alt="按类型筛选书店工作区的文件，选择检查遗漏模板并在发送前补充任务要求" />
 
 # 🌟 主要特性
 
